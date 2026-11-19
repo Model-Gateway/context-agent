@@ -582,10 +582,9 @@ impl ContextConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentConfig {
-    /// Step budget of a task; 0 means no limit (the stall and tool-failure
-    /// guards still stop a run that is going nowhere).
+    /// Step budget of a task; 0 means no limit (the stall guard still stops
+    /// a run that is going nowhere).
     pub max_steps: u32,
-    pub max_consecutive_tool_failures: u32,
     pub command_timeout_secs: u64,
     /// Steps without new information or edits before the agent is considered
     /// stuck.
@@ -606,7 +605,6 @@ impl Default for AgentConfig {
     fn default() -> Self {
         Self {
             max_steps: 0,
-            max_consecutive_tool_failures: 5,
             command_timeout_secs: 600,
             stall_threshold: 8,
             max_parallel_agents: 4,

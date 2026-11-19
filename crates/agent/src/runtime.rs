@@ -275,7 +275,6 @@ struct RunState {
     /// Outcome of the last validation batch of this turn, if any; an edit
     /// clears it, so it describes the files as they are now.
     turn_validation: Option<bool>,
-    consecutive_failures: u32,
     recent_calls: VecDeque<(String, bool)>,
     steps_without_progress: u32,
     /// Consecutive replies cut off by the output limit after some text.
@@ -770,7 +769,6 @@ impl AgentRuntime {
             tool_calls: 0,
             steps: 0,
             turn_validation: None,
-            consecutive_failures: 0,
             recent_calls: VecDeque::new(),
             steps_without_progress: 0,
             continuation_nudges: 0,
@@ -1219,7 +1217,6 @@ impl AgentRuntime {
         // ----- execute tool calls in order ------------------------------------
         let mut any_progress = false;
         let mut nudge = false;
-        let mut early_exit: Option<StepOutcome> = None;
         // Images tools returned; they follow the whole batch of tool results
         // in one user message, as the chat format requires.
         let mut images: Vec<ctx_core::ImageInput> = Vec::new();
@@ -1244,10 +1241,7 @@ impl AgentRuntime {
             if run.recent_calls.len() > 12 {
                 run.recent_calls.pop_front();
             }
-            if is_error {
-                run.consecutive_failures += 1;
-            } else {
-                run.consecutive_failures = 0;
+            if !is_error {
                 any_progress = true;
             }
             if exec.output.effects.iter().any(|e| matches!(e, ToolEffect::FileCreated { .. } | ToolEffect::FileModified { .. })) {
@@ -1256,18 +1250,12 @@ impl AgentRuntime {
             if repeated >= 2 && is_error {
                 nudge = true;
             }
-            if run.consecutive_failures >= config.agent.max_consecutive_tool_failures && early_exit.is_none() {
-                early_exit = Some(StepOutcome::Blocked(format!("{} consecutive tool failures; last: {}", run.consecutive_failures, exec.output.summary)));
-            }
         }
         if !images.is_empty() {
             self.append(run, AgentMessage::User(UserMessage { text: TOOL_IMAGES_NOTE.to_string(), images, files: Vec::new() })).await;
         }
         if nudge {
             self.append(run, AgentMessage::user("[Context runtime] The same tool error has come back several times. Stop adjusting the same call: read the error closely and act on what it says (for example, read the lines or occurrences it points to, or use the option it suggests), search differently, or try a different method.")).await;
-        }
-        if let Some(outcome) = early_exit {
-            return Ok(outcome);
         }
         if any_progress {
             run.steps_without_progress = 0;
