@@ -726,14 +726,14 @@ final class AppState {
 
     // MARK: - Projects
 
-    /// NSOpenPanel (directories only) → `openProject(url:)`. `newProject`
-    /// lets the panel create the folder (Projects → New project).
+    /// NSOpenPanel (directories only, with New Folder) → `openProject(url:)`.
+    /// `newProject` (Projects → New project) only changes the wording.
     func chooseProject(newProject: Bool = false) async {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = newProject
+        panel.canCreateDirectories = true
         panel.prompt = newProject ? "Create" : "Open"
         panel.message = newProject ? "Choose or create a folder for the new project" : "Choose a repository folder"
         let response = await panel.begin()

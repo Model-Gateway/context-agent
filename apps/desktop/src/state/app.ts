@@ -1016,14 +1016,15 @@ async function reopenProjectsInPlace(): Promise<void> {
 // MARK: - Projects
 
 /// The directory picker (`NSOpenPanel`, directories only) → `openProject`.
-/// `newProject` lets the panel create the folder (Projects → New project).
+/// It always offers New Folder; `newProject` (Projects → New project) only
+/// changes the wording.
 async function chooseProject(newProject = false): Promise<void> {
   let picked: string | string[] | null = null
   try {
     picked = await openDialog({
       directory: true,
       multiple: false,
-      canCreateDirectories: newProject,
+      canCreateDirectories: true,
       title: newProject ? 'Choose or create a folder for the new project' : 'Choose a repository folder',
     })
   } catch {
