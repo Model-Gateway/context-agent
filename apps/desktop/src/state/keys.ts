@@ -12,6 +12,11 @@
 // sheets) stop Esc and Return before it, CodeMirror's own keymap (mod+S,
 // mod+F inside the editor) prevents the default, and IME composition never
 // reaches a command.
+//
+// Find: mod+F is "Find" in what is on screen (`find`: the Editor's find bar
+// on the Editor tab, the chat's everywhere else), mod+shift+F is "Find in
+// Files" (`findInFiles`: the palette with code matches first) and mod+K the
+// palette for everything.
 
 import { invoke } from '@tauri-apps/api/core'
 import { errorText } from '../backend/errors'
@@ -19,7 +24,7 @@ import { isMac, isModKey } from '../components/platform'
 import { toasts } from '../components/toasts'
 import { RecentProjects } from '../models/recentProject'
 import { useApp, type SidebarItem } from './app'
-import { closeSelectedDocument, saveSelectedDocument } from './editor'
+import { closeSelectedDocument, openEditorFind, saveSelectedDocument } from './editor'
 import { selectedChat, selectedProject } from './selectors'
 import { newWorktreeChat, sendInNewWorktree } from './worktrees'
 
@@ -63,6 +68,73 @@ export function findInChat(): void {
   state.setSidebarItem('chat')
   // The chat view mounts with the next render; tell it once it is there.
   requestAnimationFrame(() => window.setTimeout(dispatch, 0))
+}
+
+/// `AppCommands.find(appState:)`: mod+F, "Find" in what is on screen. On the
+/// Editor tab the text view's find bar opens, wherever the focus is; the
+/// Changes tab has no find bar of its own, so the key is left to the web
+/// view; everywhere else it is Find in Chat. `false` lets the event through.
+export function find(): boolean {
+  const state = useApp.getState()
+  if (selectedProject(state)) {
+    if (state.sidebarItem === 'editor') {
+      if (state.paletteVisible) state.setPaletteVisible(false)
+      return openEditorFind()
+    }
+    if (state.sidebarItem === 'changes') return false
+  }
+  findInChat()
+  return true
+}
+
+/** Selections longer than this are not a search query (Find in Files starts empty). */
+const SEED_LIMIT = 200
+
+/// The text selected in the focused control (a field's own selection, else
+/// the document's: the transcript, the editor), when it is one line of at
+/// most `SEED_LIMIT` characters: what Find in Files starts with.
+function selectionForSearch(): string | null {
+  let text = ''
+  const active = document.activeElement
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    if (active instanceof HTMLInputElement && active.type === 'password') return null
+    try {
+      const { selectionStart, selectionEnd } = active
+      if (selectionStart !== null && selectionEnd !== null && selectionEnd > selectionStart) text = active.value.slice(selectionStart, selectionEnd)
+    } catch {
+      // Fields without a text selection (number, email) throw.
+      return null
+    }
+  } else {
+    text = window.getSelection()?.toString() ?? ''
+  }
+  if (text.length > SEED_LIMIT || /[\r\n\u2028\u2029]/.test(text) || text.trim().length === 0) return null
+  return text
+}
+
+/// `AppCommands.findInFiles(appState:)`: mod+shift+F. Opens the palette in
+/// its files mode (code matches first) with the selected text as the query;
+/// an open palette switches to that mode, and one already in it closes.
+export function findInFiles(): void {
+  const state = useApp.getState()
+  if (!state.paletteVisible) {
+    state.showPalette('files', selectionForSearch())
+    return
+  }
+  if (state.paletteMode === 'files') {
+    state.setPaletteVisible(false)
+    state.focusComposer()
+    return
+  }
+  state.setPaletteMode('files')
+}
+
+/// mod+K: opens the palette for everything; one open as Find in Files
+/// switches to everything, and one already there closes.
+export function togglePalette(): void {
+  const state = useApp.getState()
+  if (state.paletteVisible && state.paletteMode === 'files') state.setPaletteMode('all')
+  else state.setPaletteVisible(!state.paletteVisible)
 }
 
 /** `AppCommands.copyTranscript(appState:)`: mod+shift+C, the whole transcript as Markdown. */
@@ -166,7 +238,8 @@ const SHORTCUTS: readonly Shortcut[] = [
   { mod: true, shift: true, key: 'w', run: () => closeSelectedDocument() },
   // Edit
   { mod: true, shift: true, key: 'c', run: () => copyTranscript() },
-  { mod: true, key: 'f', run: () => findInChat() },
+  { mod: true, key: 'f', run: () => find() },
+  { mod: true, shift: true, key: 'f', noRepeat: true, run: () => findInFiles() },
   // Chat
   { mod: true, key: 'enter', run: () => app().primaryAction() },
   { mod: true, shift: true, key: 'enter', run: () => void sendInNewWorktree() },
@@ -180,7 +253,7 @@ const SHORTCUTS: readonly Shortcut[] = [
   { mod: true, key: '2', run: () => showTab('changes') },
   { mod: true, key: '3', run: () => showTab('project') },
   { mod: true, key: '4', run: () => showTab('editor') },
-  { mod: true, key: 'k', noRepeat: true, run: () => app().setPaletteVisible(!app().paletteVisible) },
+  { mod: true, key: 'k', noRepeat: true, run: () => togglePalette() },
   // View
   { ...SIDEBAR_SHORTCUT, key: 's', noRepeat: true, run: () => app().toggleSidebar() },
   { mod: true, shift: true, key: 'i', noRepeat: true, run: () => app().toggleInspector() },

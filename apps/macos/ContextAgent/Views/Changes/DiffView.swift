@@ -113,6 +113,7 @@ private struct DiffBody: NSViewRepresentable {
         // the default one and loses the spacing around file headers.
         textView.isRichText = true
         textView.usesFindBar = true
+        textView.identifier = TextFind.identifier
         textView.isIncrementalSearchingEnabled = true
         textView.drawsBackground = false
         textView.font = Theme.Font.nsMono
@@ -197,6 +198,8 @@ private struct DiffBody: NSViewRepresentable {
         weak var gutter: DiffGutterView?
         weak var container: DiffContainerView?
         private var observer: NSObjectProtocol?
+        private var frameObserver: NSObjectProtocol?
+        private var findObserver: NSObjectProtocol?
 
         func attach(textView: DiffTextView, layoutManager: DiffLayoutManager, gutter: DiffGutterView, container: DiffContainerView) {
             self.textView = textView
@@ -207,13 +210,29 @@ private struct DiffBody: NSViewRepresentable {
             // The gutter follows the clip view: redraw on scroll.
             let clipView = container.scrollView.contentView
             clipView.postsBoundsChangedNotifications = true
-            observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clipView, queue: .main) { [weak gutter] _ in
+            observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clipView, queue: .main) { [weak gutter, weak container] _ in
                 gutter?.needsDisplay = true
+                // The find bar insets the clip view's content when it opens.
+                if let container, container.gutterNeedsLayout { container.needsLayout = true }
+            }
+            // The find bar (⌘F) takes the top of the scroll view: the gutter
+            // keeps to the text below it.
+            clipView.postsFrameChangedNotifications = true
+            frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: clipView, queue: .main) { [weak container] _ in
+                container?.needsLayout = true
+            }
+            // ⌘F on the Changes tab with the focus elsewhere (the file list, the commit field).
+            findObserver = NotificationCenter.default.addObserver(forName: TextFind.notification, object: nil, queue: .main) { [weak textView] _ in
+                MainActor.assumeIsolated {
+                    if let textView { TextFind.show(in: textView) }
+                }
             }
         }
 
         deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+            for observer in [observer, frameObserver, findObserver] {
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+            }
         }
 
         func show(_ document: DiffDocument, digits: Int, gutterWidth: CGFloat) {
@@ -410,10 +429,20 @@ fileprivate final class DiffContainerView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// Beside the text only: a find bar above it (which shrinks the clip
+    /// view or, on current systems, insets its content) stays clear.
+    private var gutterFrame: NSRect {
+        let clip = convert(scrollView.contentView.frame, from: scrollView)
+        let top = clip.minY + scrollView.contentView.contentInsets.top
+        return NSRect(x: 0, y: top, width: gutter.thickness, height: max(0, clip.maxY - top))
+    }
+
+    var gutterNeedsLayout: Bool { gutter.frame != gutterFrame }
+
     override func layout() {
         super.layout()
         scrollView.frame = bounds
-        let frame = NSRect(x: 0, y: 0, width: gutter.thickness, height: bounds.height)
+        let frame = gutterFrame
         if gutter.frame != frame { gutter.frame = frame }
         gutter.needsDisplay = true
     }

@@ -626,6 +626,25 @@ and go-to-definition (`exact`). `line` / `end_line` are 1-based. A blank
 `query` is an empty list; `limit` is clamped to 1 … 500. Nothing is read
 from disk: a file edited outside `file/write` is as stale as the index.
 
+### `files/grep` `{ "project_id", "query": "retry", "regex"?: false, "case_sensitive"?: false, "limit"?: 50, "per_file"?: <limit> }` → `{ "matches": [{"path":"src/net.rs","line":41,"column":12,"length":5,"text":"let retry = Backoff::new();","highlight_start":4,"highlight_end":9}], "truncated": false }`
+Find in files (the apps' search bar): the lines of the repository's files
+that contain `query`, read from disk over the same ignore-aware walk as
+`files/search` (cached for ten seconds, in path order), so unsaved editor
+buffers are not seen and nothing depends on the index. `query` is literal
+text unless `regex` (an invalid expression is `-32000` kind
+`invalid_argument`) and matches whatever the case unless `case_sensitive`;
+a blank `query` is an empty list. One entry per matching line, with its
+first match: `line` is 1-based, `column` (1-based) and `length` locate the
+match in the whole line, and `text` is the line without its indentation,
+clipped to 160 characters around the match (`…` marks a cut end) with the
+match at `highlight_start` ..< `highlight_end`. All four offsets count
+UTF-16 code units. `limit` is clamped to 1 … 500 and `per_file` (matching
+lines of one file) to 1 … `limit`; `truncated` says the search stopped at
+`limit`. Binary files and files over 2 MB are skipped. A newer `files/grep`
+of the same project supersedes one still running, which answers at once
+with the matches it has: clients ask per keystroke and read only the answer
+to their latest request.
+
 ### Language servers (`lsp/*`)
 The desktop editor's "type sense" beyond the index: one language server per
 project and language (`ctx_lsp::ServerCatalog`: rust-analyzer, pyright,

@@ -100,10 +100,16 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
 
-            Button("Find in Chat") {
-                AppCommands.findInChat(appState: appState)
+            // Ahead of the stock Edit → Find items, so ⌘F always lands here.
+            Button("Find") {
+                AppCommands.find(appState: appState)
             }
             .keyboardShortcut("f", modifiers: .command)
+
+            Button("Find in Files…") {
+                AppCommands.findInFiles(appState: appState)
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
         }
 
         CommandMenu("Chat") {
@@ -183,7 +189,7 @@ struct AppCommands: Commands {
             }
 
             Button("Command Palette") {
-                appState.paletteVisible.toggle()
+                AppCommands.togglePalette(appState: appState)
             }
             .keyboardShortcut("k", modifiers: .command)
         }
@@ -216,7 +222,59 @@ extension AppCommands {
         if item == .chat { appState.composerFocusToken += 1 }
     }
 
-    /// ⌘F: the visible `ChatView` listens for this notification.
+    /// ⌘F finds in the text in front of the user: a focused file, diff or
+    /// full tool output shows its own find bar, as do the Editor and Changes
+    /// tabs wherever the focus is; everywhere else it is Find in Chat.
+    @MainActor
+    static func find(appState: AppState) {
+        if let textView = TextFind.focused {
+            TextFind.show(in: textView)
+            return
+        }
+        // A sheet is up (a tool's full output): its text, or nothing; the
+        // tabs behind it are out of reach.
+        if let sheet = NSApp.keyWindow, sheet.sheetParent != nil {
+            if let textView = sheet.contentView.flatMap(TextFind.first(in:)) { TextFind.show(in: textView) }
+            return
+        }
+        switch appState.sidebarItem {
+        case .editor where appState.selectedProject != nil, .changes where appState.selectedProject != nil:
+            NotificationCenter.default.post(name: TextFind.notification, object: nil)
+        default:
+            findInChat(appState: appState)
+        }
+    }
+
+    /// ⌘⇧F: the search bar's palette with matching code first, starting
+    /// from the selected text. Pressed again, it closes.
+    @MainActor
+    static func findInFiles(appState: AppState) {
+        if appState.paletteVisible, appState.paletteMode == .files {
+            appState.paletteVisible = false
+            appState.composerFocusToken += 1
+            return
+        }
+        if appState.paletteVisible {
+            appState.paletteMode = .files
+            return
+        }
+        appState.showPalette(.files, seed: TextFind.selectedText ?? "")
+    }
+
+    /// ⌘K: the palette with chats and actions first; from Find in Files it
+    /// switches back instead of closing.
+    @MainActor
+    static func togglePalette(appState: AppState) {
+        if appState.paletteVisible, appState.paletteMode == .files {
+            appState.paletteMode = .all
+        } else if appState.paletteVisible {
+            appState.paletteVisible = false
+        } else {
+            appState.showPalette(.all)
+        }
+    }
+
+    /// Find in the visible chat: `ChatView` listens for this notification.
     @MainActor
     static func findInChat(appState: AppState) {
         guard appState.selectedChat != nil else { return }

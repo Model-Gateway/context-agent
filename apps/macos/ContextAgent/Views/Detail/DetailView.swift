@@ -135,13 +135,13 @@ struct TopBar: View {
             TabSwitcher(compact: layout.compactTabs)
                 .fixedSize()
             if let idealWidth = layout.paletteIdealWidth {
-                paletteField
+                paletteField(wide: idealWidth >= 220)
                     .frame(width: idealWidth)
             } else {
-                IconButton(Icons.search, label: "Search chats, opens the command palette") {
-                    appState.paletteVisible = true
+                IconButton(Icons.search, label: "Search chats and files, opens the command palette") {
+                    appState.showPalette()
                 }
-                .help("Search chats and actions (⌘K)")
+                .help("Search chats, files and actions (⌘K)")
             }
             trailing(layout)
                 .fixedSize()
@@ -149,20 +149,20 @@ struct TopBar: View {
     }
 
     /// Looks like the search field; clicking it opens the command palette.
-    private var paletteField: some View {
+    private func paletteField(wide: Bool) -> some View {
         Button {
-            appState.paletteVisible = true
+            appState.showPalette()
         } label: {
             // The field itself never takes clicks (it would focus its text
             // field); the shape gives the button something to hit, or the
             // click falls through to the title strip and drags the window.
-            SearchField("Search chats…", text: .constant(""), kbdHint: "⌘K")
+            SearchField(wide ? "Search chats and files…" : "Search…", text: .constant(""), kbdHint: "⌘K")
                 .allowsHitTesting(false)
                 .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help("Search chats and actions (⌘K)")
-        .accessibilityLabel("Search chats, opens the command palette")
+        .help("Search chats, files and actions (⌘K)")
+        .accessibilityLabel("Search chats and files, opens the command palette")
     }
 
     private func trailing(_ layout: Layout) -> some View {

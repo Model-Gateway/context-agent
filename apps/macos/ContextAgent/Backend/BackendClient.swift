@@ -592,6 +592,13 @@ final class BackendClient {
         return envelope.files
     }
 
+    /// `files/grep`: the lines of the project's files containing `query`
+    /// (literal, any case). A newer call for the project makes one still
+    /// running answer early, so only the latest answer is worth reading.
+    func filesGrep(projectId: String, query: String, limit: Int, perFile: Int) async throws -> FileMatches {
+        try await request("files/grep", params: .object(["project_id": .string(projectId), "query": .string(query), "limit": .number(Double(limit)), "per_file": .number(Double(perFile))]))
+    }
+
     func fileWrite(projectId: String, path: String, content: String, expectedHash: String? = nil) async throws -> FileWriteResult {
         try await request("file/write", params: object(["project_id": .string(projectId), "path": .string(path), "content": .string(content), "expected_hash": expectedHash.map { .string($0) }]))
     }

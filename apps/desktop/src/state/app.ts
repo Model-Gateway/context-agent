@@ -132,6 +132,10 @@ export function parseSidebarItem(raw: string | null | undefined): SidebarItem | 
   return raw != null && (SIDEBAR_ITEMS as readonly string[]).includes(raw) ? (raw as SidebarItem) : null
 }
 
+/// What the command palette is for: `all` (mod+K, the top bar's field: chats,
+/// actions, files, code) or `files` (Find in Files, mod+shift+F: code first).
+export type PaletteMode = 'all' | 'files'
+
 /** `InspectorTab` (AppState.swift). */
 export type InspectorTab = 'run' | 'files' | 'terminal' | 'agents' | 'browser'
 
@@ -237,6 +241,11 @@ export interface AppFields {
   inspectorWidth: number
   inspectorTab: InspectorTab
   paletteVisible: boolean
+  /// What the palette is for: everything (mod+K, the top bar's field) or Find
+  /// in Files (mod+shift+F: code matches first, more of them).
+  paletteMode: PaletteMode
+  /** The query an opening palette starts with (the selection Find in Files was pressed on). */
+  paletteSeed: string | null
   /** The model picker, anchored to the composer's model chip. */
   modelPickerVisible: boolean
   /** Bumped by newChat, send, select(session) and popover dismissal. */
@@ -303,7 +312,11 @@ export interface AppActions {
   toggleInspector: () => void
   setInspectorWidth: (width: number) => void
   setInspectorTab: (tab: InspectorTab) => void
+  /** Shows or hides the palette; an opening one is in `all` mode with an empty query. */
   setPaletteVisible: (visible: boolean) => void
+  /** Opens the palette in `mode` (or switches an open one to it), starting an opening one with `seed`. */
+  showPalette: (mode: PaletteMode, seed?: string | null) => void
+  setPaletteMode: (mode: PaletteMode) => void
   setModelPickerVisible: (visible: boolean) => void
   /** `composerFocusToken += 1`. */
   focusComposer: () => void
@@ -2925,7 +2938,9 @@ const actions: AppActions = {
   toggleInspector: () => setInspectorVisible(!get().inspectorVisible),
   setInspectorWidth,
   setInspectorTab: (tab) => patch({ inspectorTab: tab }),
-  setPaletteVisible: (visible) => patch({ paletteVisible: visible }),
+  setPaletteVisible: (visible) => patch(visible && !get().paletteVisible ? { paletteVisible: true, paletteMode: 'all', paletteSeed: null } : { paletteVisible: visible }),
+  showPalette: (mode, seed = null) => patch(get().paletteVisible ? { paletteMode: mode } : { paletteVisible: true, paletteMode: mode, paletteSeed: seed }),
+  setPaletteMode: (mode) => patch({ paletteMode: mode }),
   setModelPickerVisible: (visible) => patch({ modelPickerVisible: visible }),
   focusComposer,
   setPendingDraft,
@@ -3031,6 +3046,8 @@ function initialFields(): AppFields {
     inspectorWidth: getPref('inspectorWidth'),
     inspectorTab: 'run',
     paletteVisible: false,
+    paletteMode: 'all',
+    paletteSeed: null,
     modelPickerVisible: false,
     composerFocusToken: 0,
     pendingDraft: {},

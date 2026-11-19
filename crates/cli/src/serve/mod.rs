@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -474,8 +474,11 @@ struct RunningTask {
 struct Project {
     id: String,
     ctx: Arc<RepositoryContext>,
-    /// The repository's files for `@` completion (`files/search`).
+    /// The repository's files for `@` completion (`files/search`) and find
+    /// in files (`files/grep`).
     files: Arc<ctx_tools::mentions::FileIndex>,
+    /// Bumped by every `files/grep`; a search that is no longer the newest stops.
+    grep_generation: AtomicU64,
     /// Per-project configuration: the model may differ from the user level
     /// after `models/switch`.
     config: RwLock<Config>,
@@ -811,6 +814,7 @@ impl Server {
             "worktree/merge" => self.worktree_merge(parse(params)?).await,
             "file/read" => self.file_read(parse(params)?).await,
             "files/search" => self.files_search(parse(params)?).await,
+            "files/grep" => self.files_grep(parse(params)?).await,
             "fs/list" => self.fs_list(parse(params)?).await,
             "file/write" => self.file_write(parse(params)?).await,
             "symbols/find" => self.symbols_find(parse(params)?).await,
@@ -916,6 +920,28 @@ impl Server {
         let query = params.query;
         let paths = blocking(move || Ok(project.files.search(&query, limit))).await?;
         Ok(json!({"files": paths}))
+    }
+
+    /// `files/grep`: the lines of the repository's files that contain
+    /// `query` (the apps' find in files), over the same walk as
+    /// `files/search`. A newer `files/grep` of the project supersedes one
+    /// still running, which then answers with what it has: the client asks
+    /// again on every keystroke and only reads the latest answer.
+    async fn files_grep(&self, params: FilesGrepParams) -> RpcResult<Value> {
+        let project = self.project(&params.project_id)?;
+        if params.query.trim().is_empty() {
+            return Ok(json!({"matches": [], "truncated": false}));
+        }
+        let limit = params.limit.unwrap_or(50).clamp(1, 500);
+        let per_file = params.per_file.unwrap_or(limit).clamp(1, limit);
+        let generation = project.grep_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let (matches, truncated) = blocking(move || {
+            let search = ctx_tools::search::ContentSearch { query: &params.query, regex: params.regex, case_sensitive: params.case_sensitive, limit, per_file };
+            project.files.grep(&search, &|| project.grep_generation.load(Ordering::SeqCst) != generation)
+        })
+        .await?;
+        let matches: Vec<FileMatch> = matches.into_iter().map(|m| FileMatch { path: m.path, line: m.line, column: m.column, length: m.length, text: m.text, highlight_start: m.highlight_start, highlight_end: m.highlight_end }).collect();
+        Ok(json!({"matches": matches, "truncated": truncated}))
     }
 
     /// `mcp/install`: writes the catalog app's server entry (with the
@@ -1264,6 +1290,7 @@ impl Server {
         let project = Arc::new(Project {
             id: id.clone(),
             files: ctx_tools::mentions::FileIndex::new(ctx.indexer.clone()),
+            grep_generation: AtomicU64::new(0),
             ctx,
             profile: RwLock::new(config.permissions.profile),
             config: RwLock::new(config),

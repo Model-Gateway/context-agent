@@ -300,7 +300,7 @@ export class BackendClient {
   taskRun(projectId, sessionId, prompt, options); taskSteer(...); taskCancel(projectId, sessionId?)
   approvalRespond(...); questionRespond(...); browserRespond(...); permissionsSet(...)
   modelsList(projectId?); modelsSwitch(projectId, model); suggestNext(...); suggestStarters(...)
-  git*(…) for every git/* method; worktree*(…); fileRead; fileWrite; filesSearch; symbolsFind; lsp*(…); tasksList; memoryList; doctorRun
+  git*(…) for every git/* method; worktree*(…); fileRead; fileWrite; filesSearch; filesGrep(projectId, query, { limit, perFile }); symbolsFind; lsp*(…); tasksList; memoryList; doctorRun
   mcp*(…); spendSummary; pricingLookup; gateway*(…); shutdown()
 }
 export type BackendNotification =
@@ -321,7 +321,8 @@ One `zustand` store `useApp` holding what `AppState.swift` holds (see the
 macOS doc's "Declared types" and `AppState` listing): `connection`,
 `config`, `projects` (an ordered array of `ProjectState`), the selection,
 `sidebarItem`, `sidebarVisible`, `inspectorVisible`, `inspectorTab`,
-`inspectorWidth`, `paletteVisible`, `modelPickerVisible`,
+`inspectorWidth`, `paletteVisible` (with `paletteMode` `'all' | 'files'` and
+`paletteSeed`; `showPalette(mode, seed?)`, `setPaletteMode`), `modelPickerVisible`,
 `composerFocusToken`, `pendingDraft`, `pendingAttachments`, `rewindRequest`,
 `toasts`, and the same intents as methods: `startBackend`,
 `restartBackend`, `chooseProject`, `openProject`, `closeProject`,
@@ -429,7 +430,9 @@ position and size persist through `plugin-window-state`.
 Keyboard: `mod` is Ctrl on Windows/Linux and ⌘ on macOS. The macOS doc's
 shortcuts map as: ⌘⏎ → `mod+Enter` (primary action), ⌘⌫ → `mod+Backspace`
 (deny), ⌘K palette, ⌘, settings, ⌘N new chat, ⌘O open project, ⌘. cancel
-(`mod+.`), ⌘F find, ⌘S save, ⌘⇧W close editor tab, ⌘⇧I inspector, ⌃⌘S →
+(`mod+.`), ⌘F find (the Editor tab's find bar on the Editor tab, the web
+view's own on Changes, Find in Chat elsewhere), ⌘⇧F Find in Files (the
+palette in its `files` mode, seeded with the selected text), ⌘S save, ⌘⇧W close editor tab, ⌘⇧I inspector, ⌃⌘S →
 `ctrl+alt+S` sidebar on Windows (`ctrl+cmd+S` on macOS), ⌘⇧M model
 picker, ⌘⌥Z undo last turn, ⌘1–4 tabs. The `Kbd` component renders `Ctrl`
 / `⌘` by platform. `state/keys.ts` is the only owner of global key

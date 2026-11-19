@@ -80,6 +80,9 @@ export class EditorDocument {
   cursorColumn = 1
   /** Line to reveal once the text view exists (go to definition, open at line). */
   pendingLine: number | null = null
+  /// The match to select on `pendingLine` when it is revealed (a Find in
+  /// Files hit): `column` is 1-based, both count UTF-16 code units.
+  pendingSelection: { column: number; length: number } | null = null
   /// Bumped whenever `text` was replaced from outside the text view (load,
   /// reload), so the view knows to take it over.
   revision = 0
@@ -380,13 +383,20 @@ export function useUnsavedCount(project: ProjectState | null): number {
 // MARK: - Actions (the `AppState` extension)
 
 /// `openInEditor(path:line:in:)`: shows `path` in the Editor tab, loading it
-/// on first open, and reveals `line` (1-based) when given. Images and PDFs
-/// are shown straight from disk; everything else goes through `file/read`.
-export function openInEditor(path: string, project: ProjectState, line: number | null = null): void {
+/// on first open, and reveals `line` (1-based) when given, selecting
+/// `selection` on it (a Find in Files match) instead of placing the caret at
+/// its start. Images and PDFs are shown straight from disk; everything else
+/// goes through `file/read`.
+export function openInEditor(path: string, project: ProjectState, line: number | null = null, selection: { column: number; length: number } | null = null): void {
   const relative = isAbsolutePath(path) ? relativePath(path, project.root) : path.replace(/\\/g, '/')
   const workspace = editors(project)
   const { document, isNew } = workspace.open(relative)
-  if (line !== null) document.update((d) => (d.pendingLine = line))
+  if (line !== null) {
+    document.update((d) => {
+      d.pendingLine = line
+      d.pendingSelection = selection
+    })
+  }
   const app = useApp.getState()
   app.selectProject(project.id, false)
   app.setSidebarItem('editor')
@@ -734,6 +744,31 @@ export function jumpToDefinition(name: string, line: number, character: number, 
     }
     openInEditor(symbol.path, project, symbol.line)
   })()
+}
+
+// MARK: Find
+
+/// The find bar of the text view on screen: `CodeEditor` registers how to
+/// open it while it is mounted, so ⌘F / Ctrl+F reaches it from anywhere on
+/// the Editor tab (state/keys.ts), not only with the caret in the text.
+const findBarOpeners: (() => void)[] = []
+
+/** Registers the mounted text view's "open the find bar"; returns the function that removes it. */
+export function registerEditorFind(open: () => void): () => void {
+  findBarOpeners.push(open)
+  return () => {
+    const index = findBarOpeners.lastIndexOf(open)
+    if (index >= 0) findBarOpeners.splice(index, 1)
+  }
+}
+
+/// Opens the find bar of the Editor tab's text view and gives it the focus;
+/// false when no text document is showing (an image, the empty state).
+export function openEditorFind(): boolean {
+  const open = findBarOpeners[findBarOpeners.length - 1]
+  if (!open) return false
+  open()
+  return true
 }
 
 /** `showFilesTab()`: opens the Inspector Files tab (the Editor's empty state). */

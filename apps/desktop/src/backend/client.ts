@@ -40,6 +40,7 @@ import {
   type DoctorReport,
   type FileContent,
   type FileUpload,
+  type FilesGrepResult,
   type FileWriteResult,
   type FsListing,
   type GatewayAccount,
@@ -718,6 +719,23 @@ export class BackendClient {
   /** `files/search`: repository paths best matching `query`, for `@` completion. */
   async filesSearch(projectId: string, query: string, limit = 8): Promise<string[]> {
     return this.requestList('files/search', 'files', object({ project_id: projectId, query, limit }))
+  }
+
+  /// `files/grep`: the lines of the project's files that contain `query`
+  /// (literal text, any case, unless the options say otherwise), at most
+  /// `limit` of them and `perFile` per file. A newer call for the same
+  /// project makes one still running answer early with what it has, so only
+  /// the answer to the latest request is worth reading.
+  async filesGrep(
+    projectId: string,
+    query: string,
+    options: { limit?: number; perFile?: number; regex?: boolean; caseSensitive?: boolean } = {},
+  ): Promise<FilesGrepResult> {
+    return this.request<FilesGrepResult, Partial<FilesGrepResult>>(
+      'files/grep',
+      object({ project_id: projectId, query, regex: options.regex, case_sensitive: options.caseSensitive, limit: options.limit, per_file: options.perFile }),
+      (value) => ({ matches: Array.isArray(value.matches) ? value.matches : [], truncated: value.truncated === true }),
+    )
   }
 
   /// Replaces the file atomically; `expectedHash` (from `file/read`) makes a

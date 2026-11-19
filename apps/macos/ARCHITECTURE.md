@@ -160,6 +160,7 @@ apps/macos/
       Chip.swift                              # S2  rounded label chips (neutral / tinted / badge)
       IconButton.swift                        # S2  icon buttons with hover, tooltip and accessibility label
       SearchField.swift                       # S2  rounded search field with kbd hint
+      TextFind.swift                          #     ⌘F in text: which NSTextViews have a find bar, showing it, the selection Find in Files starts from
       CopyButton.swift                        # S2  copy-to-pasteboard with "Copied" feedback
       StatusPill.swift                        # S2  completed/blocked/failed/cancelled/running pills (text + colour)
       DisclosureRow.swift                     # S2  chevron row used by timeline + thinking + notices
@@ -398,8 +399,8 @@ stays usable (recents visible; "Open a project" disabled with the reason).
 
 **Top bar** (52 pt, full window width above all three panes, `canvas`,
 hairline below): segmented tabs `Chat · Changes · Project` (pill style;
-selected = `surface` + hairline + shadow); `SearchField` "Search chats…  ⌘K"
-(opens the palette) centred in the window by `CenteredBarLayout`, sliding
+selected = `surface` + hairline + shadow); `SearchField` "Search chats and
+files…  ⌘K" ("Search…" under 220 pt; opens the palette) centred in the window by `CenteredBarLayout`, sliding
 aside only when a neighbour would overlap;
 right: a `warning` pill "1 approval waiting · “<chat>”" when
 `appState.pendingApprovals` is non-empty (click selects that project +
@@ -789,11 +790,53 @@ descriptions, allowed/denied commands; Pricing — three numbers + Clear
 ("Costs are hidden until pricing is set"); Appearance — System / Light /
 Dark.
 
-**Command palette** (⌘K): floating 560 pt panel, search field, results
-"Chats" (title + the project's task objectives/summaries from
-`ProjectState.tasks`, matched snippet, relative time) and "Actions" (New
-chat, Open project…, Switch model…, Rebuild index, Toggle inspector, Run
-doctor, Settings…); ↑↓ Return Esc.
+**Command palette** (⌘K, ⌘⇧F): the top bar's search. Floating 560 pt panel,
+search field, results "Chats" (title + the project's task
+objectives/summaries from `ProjectState.tasks`, matched snippet, relative
+time), "Actions" (New chat, Open project…, Switch model…, Find in files…,
+Rebuild index, Toggle inspector, Run doctor, Settings…) and, from two typed
+characters on and with a project selected, "Files" (files named like the
+query: `files/search`, kept when the query is part of the path or runs
+through the file name; name + folder) and "Code" (lines containing it:
+`files/grep`; `name:line` + folder, and the line in the monospace font with
+the match set off); ↑↓ Return Esc. A file opens in the Editor, a line opens
+there with the match selected (`openInEditor(path:line:selecting:in:)`).
+The file search starts 150 ms after the last keystroke, the rows of the
+answer before stay up meanwhile, and only the answer to the latest request
+is shown; the footer says "Searching…" or how many lines matched ("First N"
+when the limit cut the search short). `AppState.paletteMode` sets the
+order: `.all` (⌘K, the top bar's field) lists Chats, Actions, Files, Code
+with up to 12 lines, 3 per file; `.files` (⌘⇧F, Find in Files, and the Find
+in files… action, which switches the open palette) lists Code, Files,
+Chats, Actions with up to 60 lines, 5 per file, in a 640 pt panel whose
+field says "Find in files…" and starts with the text selected in the focused
+text view (`AppState.paletteSeed`); there Return waits for a search under
+way, so it opens the first match and not the chat listed before it arrived.
+⌘⇧F again closes it; ⌘K from Find in Files switches back to `.all`.
+
+**Find in text** (⌘F, `Components/TextFind.swift`): the text views that show
+a file (`CodeEditor`), a diff (`DiffView`) and a tool's full output carry
+`TextFind.identifier` and use AppKit's find bar (`usesFindBar`: next /
+previous, options, and Replace in the editor). `AppCommands.find` shows the
+bar of the focused one, else of the Editor or Changes tab's text view
+wherever the focus is (`TextFind.notification`), else of the text in the
+sheet that is up; on every other tab it is Find in Chat. The bar lies over
+the top of the clip view and insets its content: `TextFind.show` keeps text
+that was at the top below it, and the diff's gutter is laid out beside the
+text only (`DiffContainerView.gutterFrame`).
+
+**Opened from outside** (`AppState.openExternal`, called by
+`AppDelegate.application(_:openFiles:)` and `onOpenURL`): Info.plist's
+`CFBundleDocumentTypes` offer Context in Finder's Open With for text and
+source files (by content type, and by extension for languages macOS has no
+type for), images, PDFs and folders, always at rank Alternate. A folder
+opens as a project. A file opens in the Editor tab of the open local
+project that holds it (the deepest root); otherwise its repository — or,
+outside any repository, its folder — is opened as a project first, without
+`init_git`, and never when that folder is the home folder, one above it or
+a top-level one (a toast says to open the folder as a project). Paths that
+arrive before the backend is up wait in `pendingExternalURLs` and open at
+the end of `startBackend`.
 
 ## State and data flow
 
@@ -1149,14 +1192,22 @@ and `04-finished.png` 1 s after `task/finished`; opens the model picker
 (`modelPickerVisible = true`), captures `05-model-picker.png`, closes it;
 renders the project model's models.dev hover card to `05b-model-card.png`
 (skipped with a note when models.dev is unreachable);
-switches to the Changes tab (`06-changes.png`) and the Project tab
+switches to the Changes tab (`06-changes.png`), presses ⌘F there and
+expects the diff's find bar (`06b-changes-find.png`), and the Project tab
 (`07-project.png`); creates a worktree of the project (`worktree/create`,
 expects it nested under the parent and selected), captures
 `08-worktree.png`, then removes it with its branch (`worktree/remove`) and
-expects the parent reselected; clicks the top bar's search field through
+expects the parent reselected; opens two files in the Editor and counts
+their tree-sitter colours (`09-editor-rust.png`, `09b-editor-swift.png`),
+presses ⌘F and expects the editor's find bar with the first line below it
+(`09c-editor-find.png`), opens Find in Files with a query
+(`09d-find-in-files.png`) and expects the first `files/grep` match to open
+in the Editor with the match selected, and hands the project's README to
+`openExternal` as Finder would (`09e-open-file`); clicks the top bar's search field through
 `NSWindow.sendEvent` and expects the palette to open (`click-search`); writes `result.json` (`{ok, steps: [...], transcriptItems,
 error}`) into the directory and calls `NSApp.terminate` with exit 0 (1 on
-failure). Screenshots use
+failure). `CTX_AUTOTEST_ONLY=09c-editor-find,09d-find-in-files` runs the
+setup steps and only the named ones. Screenshots use
 `window.contentView.bitmapImageRepForCachingDisplay(in:)` + `cacheDisplay`
 → PNG (no screen-recording permission needed). Each step logs to stderr.
 
@@ -1184,7 +1235,8 @@ Run it on a Release build, e.g. `CTX_PERFBENCH=1 CTX_DATA_DIR=<tmp>
 |---|---|
 | ⌘N | New chat |
 | ⌘O | Open project… · File → Open Recent submenu (+ Clear Menu) |
-| ⌘K | Command palette |
+| ⌘K | Command palette (chats and actions first) |
+| ⌘⇧F | Find in Files: the palette with matching code first |
 | ⌘⇧M | Model picker |
 | ⌘⇧I | Toggle inspector · ⌃⌘S toggle sidebar |
 | ⌘4 | Editor tab · ⌘S save the selected document · ⌘⇧W close its tab |
@@ -1193,7 +1245,7 @@ Run it on a Release build, e.g. `CTX_PERFBENCH=1 CTX_DATA_DIR=<tmp>
 | ⌘⏎ | `primaryAction()` (approve the visible approval, else send) |
 | ⌘⌫ | Deny the visible approval |
 | ⌘⇧C | Copy transcript as Markdown · File → Export Chat as Markdown… |
-| ⌘F | Find in chat |
+| ⌘F | Find: the find bar of the focused file, diff or full output, of the Editor / Changes tab's text, else Find in chat |
 | ⌘, | Settings (the profile page's last settings tab) |
 | ⌘⇧R | Rebuild index |
 | ⌘⌥Z | Undo Last Turn… (the keep-or-revert sheet for the newest message the user typed) |

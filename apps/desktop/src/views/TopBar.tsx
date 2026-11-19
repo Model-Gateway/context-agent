@@ -226,20 +226,21 @@ function MeasureSlot({ setRef, children }: { setRef: (element: HTMLDivElement | 
 // MARK: - Search field
 
 /// Looks like the search field; a click opens the command palette (the
-/// field itself never takes clicks or focus).
+/// field itself never takes clicks or focus). The placeholder says what it
+/// searches while there is room for it (220 px and wider).
 function PaletteField({ width }: { width: number }) {
   return (
-    <Tooltip content="Search chats and actions" shortcut="mod+K" placement="bottom">
+    <Tooltip content="Search chats, files and actions" shortcut="mod+K" placement="bottom">
       <button
         type="button"
         className={styles.paletteField}
         style={{ width }}
-        aria-label="Search chats, opens the command palette"
+        aria-label="Search chats and files, opens the command palette"
         onClick={() => useApp.getState().setPaletteVisible(true)}
       >
         <span className={styles.paletteLook} inert aria-hidden="true">
           {/* "Ctrl+K" is twice as wide as "⌘K": in the narrowest field it would leave "S…" of the placeholder, so the hint goes (the tooltip still says it). */}
-          <SearchField placeholder="Search chats…" value="" onChange={noop} kbdHint={isMac || width > 120 ? 'mod+K' : undefined} />
+          <SearchField placeholder={width >= 220 ? 'Search chats and files…' : 'Search…'} value="" onChange={noop} kbdHint={isMac || width > 120 ? 'mod+K' : undefined} />
         </span>
       </button>
     </Tooltip>
@@ -252,7 +253,7 @@ function PaletteIconButton() {
   return (
     <IconButton
       icon="search"
-      label="Search chats, opens the command palette"
+      label="Search chats and files, opens the command palette"
       shortcut="mod+K"
       tooltipPlacement="bottom"
       onClick={() => useApp.getState().setPaletteVisible(true)}

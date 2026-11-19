@@ -6,6 +6,12 @@
   (App/Updater.swift): the feed is the appcast.xml that scripts/release.sh
   attaches to every GitHub release, and SUPublicEDKey is the public half of
   the EdDSA key in the release machine's keychain (generate_keys).
+
+  CFBundleDocumentTypes lists what Finder's Open With offers Context for:
+  the files the Editor tab shows (text and source code, by content type and,
+  for the languages macOS has no type for, by extension; images; PDFs) and
+  folders, which open as projects (AppState.openExternal). Every rank is
+  Alternate: Context never becomes the default app for a type on its own.
 -->
 <plist version="1.0">
 <dict>
@@ -19,5 +25,176 @@
 	<true/>
 	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Text and Source Code</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.text</string>
+				<string>public.plain-text</string>
+				<string>public.source-code</string>
+				<string>public.script</string>
+				<string>public.shell-script</string>
+				<string>public.json</string>
+				<string>public.xml</string>
+				<string>public.yaml</string>
+				<string>public.html</string>
+				<string>public.css</string>
+				<string>public.comma-separated-values-text</string>
+				<string>public.log</string>
+				<string>net.daringfireball.markdown</string>
+				<string>com.apple.property-list</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Source Code</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>rs</string>
+				<string>toml</string>
+				<string>lock</string>
+				<string>ts</string>
+				<string>tsx</string>
+				<string>mts</string>
+				<string>cts</string>
+				<string>jsx</string>
+				<string>mjs</string>
+				<string>cjs</string>
+				<string>vue</string>
+				<string>svelte</string>
+				<string>go</string>
+				<string>mod</string>
+				<string>sum</string>
+				<string>py</string>
+				<string>pyi</string>
+				<string>rb</string>
+				<string>php</string>
+				<string>java</string>
+				<string>kt</string>
+				<string>kts</string>
+				<string>scala</string>
+				<string>cs</string>
+				<string>fs</string>
+				<string>swift</string>
+				<string>m</string>
+				<string>mm</string>
+				<string>c</string>
+				<string>h</string>
+				<string>cc</string>
+				<string>cpp</string>
+				<string>cxx</string>
+				<string>hpp</string>
+				<string>hh</string>
+				<string>zig</string>
+				<string>lua</string>
+				<string>dart</string>
+				<string>ex</string>
+				<string>exs</string>
+				<string>erl</string>
+				<string>hs</string>
+				<string>ml</string>
+				<string>clj</string>
+				<string>r</string>
+				<string>jl</string>
+				<string>sql</string>
+				<string>graphql</string>
+				<string>gql</string>
+				<string>proto</string>
+				<string>tf</string>
+				<string>hcl</string>
+				<string>nix</string>
+				<string>sh</string>
+				<string>bash</string>
+				<string>zsh</string>
+				<string>fish</string>
+				<string>ps1</string>
+				<string>bat</string>
+				<string>cmd</string>
+				<string>css</string>
+				<string>scss</string>
+				<string>sass</string>
+				<string>less</string>
+				<string>pcss</string>
+				<string>html</string>
+				<string>htm</string>
+				<string>xhtml</string>
+				<string>xml</string>
+				<string>svg</string>
+				<string>json</string>
+				<string>jsonc</string>
+				<string>json5</string>
+				<string>yaml</string>
+				<string>yml</string>
+				<string>ini</string>
+				<string>cfg</string>
+				<string>conf</string>
+				<string>env</string>
+				<string>properties</string>
+				<string>plist</string>
+				<string>md</string>
+				<string>markdown</string>
+				<string>mdx</string>
+				<string>mdown</string>
+				<string>mkd</string>
+				<string>txt</string>
+				<string>text</string>
+				<string>log</string>
+				<string>csv</string>
+				<string>tsv</string>
+				<string>diff</string>
+				<string>patch</string>
+				<string>gradle</string>
+				<string>cmake</string>
+				<string>mk</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Image</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Project Folder</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

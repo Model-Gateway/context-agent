@@ -42,7 +42,7 @@ struct MainWindow: View {
         .animation(.easeOut(duration: 0.15), value: appState.paletteVisible)
         .onOpenURL { url in
             guard url.isFileURL else { return }
-            Task { await appState.openProject(url: url) }
+            Task { await appState.openExternal(url: url) }
         }
         .sheet(item: remotePickerBinding) { request in
             RemoteFolderPicker(request: request)

@@ -15,7 +15,7 @@ import {
 import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
 import { indentUnit, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, type StreamParser } from '@codemirror/language'
 import { setDiagnostics, type Diagnostic } from '@codemirror/lint'
-import { search, searchKeymap } from '@codemirror/search'
+import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateField, type Extension } from '@codemirror/state'
 import { Decoration, drawSelection, dropCursor, EditorView, keymap, lineNumbers, ViewPlugin, type Command, type DecorationSet, type KeyBinding, type ViewUpdate } from '@codemirror/view'
 import { tagHighlighter, tags } from '@lezer/highlight'
@@ -27,6 +27,7 @@ import {
   jumpToDefinition,
   languageServerCompletions,
   languageServerHover,
+  registerEditorFind,
   save,
   scheduleAutoSave,
   scheduleLanguageServerSync,
@@ -656,6 +657,7 @@ class EditorController {
   private readonly languageCompartment = new Compartment()
   private readonly indentCompartment = new Compartment()
   private unsubscribe: () => void
+  private unregisterFind: () => void
   private destroyed = false
 
   private appliedRevision: number
@@ -694,6 +696,13 @@ class EditorController {
     this.applyDiagnostics(document.diagnostics)
     this.updateCursor()
     this.unsubscribe = document.subscribe(() => this.documentChanged())
+    // ⌘F / Ctrl+F anywhere on the Editor tab: the text takes the focus and
+    // the find bar opens over it (with the selection as its query).
+    this.unregisterFind = registerEditorFind(() => {
+      if (this.destroyed) return
+      this.view.focus()
+      openSearchPanel(this.view)
+    })
     requestAnimationFrame(() => {
       if (this.destroyed) return
       this.view.focus()
@@ -704,6 +713,7 @@ class EditorController {
   destroy(): void {
     this.destroyed = true
     this.unsubscribe()
+    this.unregisterFind()
     this.session.dismiss()
     this.symbolGeneration += 1
     if (this.symbolTimer !== null) clearTimeout(this.symbolTimer)
@@ -831,14 +841,26 @@ class EditorController {
     this.scheduleSymbolLookup()
   }
 
-  /** `revealPendingLine()`: the caret to the start of the line, scrolled to the middle. */
+  /// `revealPendingLine()`: the caret to the start of the line, scrolled to
+  /// the middle; with a pending selection (a Find in Files match) that range
+  /// of the line is selected instead.
   private revealPendingLine(): void {
     const line = this.document.pendingLine
     if (line === null) return
+    const match = this.document.pendingSelection
     this.document.pendingLine = null
+    this.document.pendingSelection = null
     const doc = this.view.state.doc
-    const start = doc.line(Math.max(1, Math.min(line, doc.lines))).from
-    this.view.dispatch({ selection: { anchor: start }, effects: EditorView.scrollIntoView(start, { y: 'center', x: 'start' }) })
+    const target = doc.line(Math.max(1, Math.min(line, doc.lines)))
+    const start = target.from
+    // The file may have changed since the search read it: only a range that is still on the line.
+    if (match !== null && target.number === line && match.column >= 1 && match.length > 0 && start + match.column - 1 + match.length <= target.to) {
+      const from = start + match.column - 1
+      const range = EditorSelection.range(from, from + match.length)
+      this.view.dispatch({ selection: EditorSelection.create([range]), effects: EditorView.scrollIntoView(range, { y: 'center', x: 'nearest' }) })
+    } else {
+      this.view.dispatch({ selection: { anchor: start }, effects: EditorView.scrollIntoView(start, { y: 'center', x: 'start' }) })
+    }
     this.view.focus()
     this.updateCursor()
   }

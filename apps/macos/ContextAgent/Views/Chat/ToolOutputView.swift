@@ -368,6 +368,7 @@ private struct ReadOnlyTextView: NSViewRepresentable {
             textView.isSelectable = true
             textView.isRichText = false
             textView.usesFindBar = true
+            textView.identifier = TextFind.identifier
             textView.isIncrementalSearchingEnabled = true
             textView.drawsBackground = false
             textView.font = Theme.Font.nsMono

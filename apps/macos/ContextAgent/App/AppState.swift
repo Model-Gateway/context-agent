@@ -6,6 +6,14 @@ import Foundation
 // user intent the views call, and the routing of backend notifications into
 // `ProjectState` / `ChatState`. Project-level loads live in ProjectState.swift.
 
+/// The two ways into the search bar's palette.
+enum PaletteMode {
+    /// ⌘K and the top bar's field: chats and actions first, then files and code.
+    case all
+    /// ⌘⇧F, Find in Files: matching code first, then files, chats and actions.
+    case files
+}
+
 enum SidebarItem: String, CaseIterable, Identifiable {
     case welcome, projects, apps, chat, changes, project, editor, account
     var id: String { rawValue }
@@ -131,6 +139,11 @@ final class AppState {
     var inspectorWidth: CGFloat { didSet { preferences.inspectorWidth = Double(inspectorWidth) } }
     var inspectorTab: InspectorTab = .run
     var paletteVisible = false
+    /// What the palette lists first: chats and actions (⌘K), or the
+    /// project's code and files (⌘⇧F, Find in Files).
+    var paletteMode: PaletteMode = .all
+    /// The query the palette opens with (Find in Files: the selected text).
+    @ObservationIgnored var paletteSeed = ""
     /// The model picker, anchored to the composer's model chip.
     var modelPickerVisible = false
     /// Bumped by newChat, send, select(session:) and popover dismissal.
@@ -196,6 +209,9 @@ final class AppState {
     /// Consecutive automatic restarts; reset after a long healthy run.
     @ObservationIgnored private var autoRestartCount = 0
     @ObservationIgnored private var backendStartClaimed = false
+    /// Files and folders handed to the app (Finder's Open With, a Dock
+    /// drop) before the backend was up; opened once it is.
+    @ObservationIgnored private var pendingExternalURLs: [URL] = []
     /// The remembered remote projects are reopened once per launch.
     @ObservationIgnored private var remoteRestoreStarted = false
     @ObservationIgnored private var backendLogNextId = 0
@@ -570,6 +586,12 @@ final class AppState {
         } else {
             await reopenProjectsInPlace()
         }
+        // What Finder handed over while the backend was starting (the app
+        // launched by opening a file), after the remembered projects so the
+        // file's own project is found among them.
+        let waiting = pendingExternalURLs
+        pendingExternalURLs = []
+        for url in waiting { await openExternal(url: url) }
         // A remembered ModelGateway account: refresh its summary and usage
         // through the new backend, without holding the start up.
         Task {
@@ -721,6 +743,89 @@ final class AppState {
 
     func openProject(url: URL) async {
         await openProject(url: url, select: true, restoreSession: false)
+    }
+
+    // MARK: Opened from outside
+
+    /// A path handed to the app: Finder's Open With, `open -a Context`, a
+    /// drop on the Dock icon. A folder opens as a project; a file opens in
+    /// the Editor tab of the project that holds it.
+    func openExternal(url: URL) async {
+        guard connection.isReady else {
+            // Still starting: `startBackend` opens it. A failed start keeps
+            // it for the restart.
+            if !pendingExternalURLs.contains(url) { pendingExternalURLs.append(url) }
+            return
+        }
+        let target = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory) else {
+            toasts.show("\(target.lastPathComponent) no longer exists.", kind: .warning)
+            return
+        }
+        if isDirectory.boolValue {
+            await openProject(url: target)
+        } else {
+            await openExternalFile(target)
+        }
+    }
+
+    /// The open local project whose root holds `path` (the deepest one: a
+    /// worktree inside its parent checkout), and the path relative to it.
+    private func localProject(holding path: String) -> (project: ProjectState, relative: String)? {
+        let candidates = [path, URL(fileURLWithPath: path).resolvingSymlinksInPath().path]
+        var best: (project: ProjectState, relative: String)?
+        for project in localProjects {
+            for candidate in candidates {
+                let relative = Self.relativePath(candidate, root: project.root)
+                guard relative != candidate else { continue }
+                if let current = best, current.project.root.count >= project.root.count { continue }
+                best = (project, relative)
+            }
+        }
+        return best
+    }
+
+    /// Shows a file in the Editor: in the open project that holds it, else
+    /// in its repository (or, outside any repository, its folder) opened as
+    /// a project first. That open never runs `git init`: looking at a file
+    /// must not turn the folder it lies in into a repository.
+    private func openExternalFile(_ url: URL) async {
+        if let owner = localProject(holding: url.path) {
+            openInEditor(path: owner.relative, in: owner.project)
+            return
+        }
+        let folder = url.deletingLastPathComponent()
+        guard Self.insideRepository(folder) || !Self.isSharedFolder(folder) else {
+            toasts.show("\(url.lastPathComponent) is not inside a project. Open its folder as a project to edit it here.", kind: .info)
+            return
+        }
+        guard await openProject(url: url, select: true, restoreSession: false, initGit: false) != nil else { return }
+        guard let owner = localProject(holding: url.path) else {
+            toasts.show("Could not find \(url.lastPathComponent) in the project that was opened for it.", kind: .warning)
+            return
+        }
+        openInEditor(path: owner.relative, in: owner.project)
+    }
+
+    /// Whether `folder` or a folder above it is a git checkout.
+    nonisolated static func insideRepository(_ folder: URL) -> Bool {
+        var current = folder.standardizedFileURL
+        while true {
+            if FileManager.default.fileExists(atPath: current.appendingPathComponent(".git").path) { return true }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { return false }
+            current = parent
+        }
+    }
+
+    /// The home folder, the folders above it and the top-level folders:
+    /// never opened as a project just because a file in them was opened
+    /// (the whole of it would be indexed).
+    nonisolated static func isSharedFolder(_ folder: URL) -> Bool {
+        let path = folder.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        return path == home || home.hasPrefix(path.hasSuffix("/") ? path : path + "/") || path.split(separator: "/").count <= 1
     }
 
     /// The folder `openProject` opens for `url`: the URL itself, or the
@@ -891,6 +996,13 @@ final class AppState {
             preferences.settingsTab = SettingsTab.general.rawValue
         }
         sidebarItem = .account
+    }
+
+    /// Opens the search bar's palette in `mode`, its field holding `seed`.
+    func showPalette(_ mode: PaletteMode = .all, seed: String = "") {
+        paletteSeed = seed
+        paletteMode = mode
+        paletteVisible = true
     }
 
     func select(project id: String) {

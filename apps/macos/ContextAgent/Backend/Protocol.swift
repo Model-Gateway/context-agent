@@ -1911,6 +1911,34 @@ enum SymbolsFindMode: String {
     case prefix, exact, contains
 }
 
+/// One matching line of `files/grep` (find in files). Offsets count UTF-16
+/// code units, as `NSString` does.
+struct FileMatch: Codable, Equatable, Hashable {
+    var path: String
+    /// 1-based.
+    var line: Int
+    /// 1-based column of the match in the whole line, and its length.
+    var column: Int
+    var length: Int
+    /// The line without its indentation, clipped around the match.
+    var text: String
+    /// Where the match is in `text`.
+    var highlightStart: Int
+    var highlightEnd: Int
+
+    enum CodingKeys: String, CodingKey {
+        case path, line, column, length, text
+        case highlightStart = "highlight_start"
+        case highlightEnd = "highlight_end"
+    }
+}
+
+/// `files/grep` result; `truncated` when the search stopped at its limit.
+struct FileMatches: Codable, Equatable {
+    var matches: [FileMatch]
+    var truncated: Bool
+}
+
 // MARK: - Language servers
 
 /// `lsp/status` and the header of `lsp/open`.

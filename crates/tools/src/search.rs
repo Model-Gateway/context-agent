@@ -57,6 +57,124 @@ pub fn grep_files(ctx: &ToolContext, pattern: &str, is_regex: bool, case_sensiti
     Ok((hits, searched))
 }
 
+/// One line of a file that matches a [`ContentSearch`] (the desktop apps'
+/// "find in files"). Offsets are UTF-16 code units, what both clients'
+/// strings and text views count in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentMatch {
+    /// Repository-relative.
+    pub path: String,
+    /// 1-based.
+    pub line: u64,
+    /// 1-based column of the match in the whole line.
+    pub column: usize,
+    /// Length of the match.
+    pub length: usize,
+    /// The line without its indentation, clipped to a window around the match.
+    pub text: String,
+    /// Where the match is in `text`.
+    pub highlight_start: usize,
+    pub highlight_end: usize,
+}
+
+pub struct ContentSearch<'a> {
+    pub query: &'a str,
+    pub regex: bool,
+    pub case_sensitive: bool,
+    /// Matching lines returned at most.
+    pub limit: usize,
+    /// Matching lines of one file returned at most, so one file full of the
+    /// term does not use up `limit`.
+    pub per_file: usize,
+}
+
+/// Files larger than this are skipped: generated bundles and data dumps.
+const CONTENT_SEARCH_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// Characters of a matching line shown.
+const CONTENT_MATCH_WINDOW: usize = 160;
+/// Characters kept before the match when a long line is clipped.
+const CONTENT_MATCH_LEAD: usize = 40;
+
+/// The lines of `paths` (repository-relative, under `root`) matching
+/// `search`, in the order of `paths`, and whether the search stopped at
+/// `limit` (there may be more). `stop` is polled between files: a search
+/// that was superseded returns what it has.
+pub fn grep_content(root: &std::path::Path, paths: &[String], search: &ContentSearch, stop: &dyn Fn() -> bool) -> Result<(Vec<ContentMatch>, bool)> {
+    use grep_matcher::Matcher;
+    let expr = if search.regex { search.query.to_string() } else { regex::escape(search.query) };
+    let matcher = RegexMatcherBuilder::new().case_insensitive(!search.case_sensitive).build(&expr).map_err(|e| CtxError::invalid(format!("invalid pattern: {e}")))?;
+    let mut searcher = SearcherBuilder::new().line_number(true).binary_detection(grep_searcher::BinaryDetection::quit(0)).build();
+    let limit = search.limit.max(1);
+    let per_file = search.per_file.max(1);
+    let mut matches: Vec<ContentMatch> = Vec::new();
+    for relative in paths {
+        if stop() || matches.len() >= limit {
+            break;
+        }
+        let absolute = root.join(relative);
+        match std::fs::metadata(&absolute) {
+            Ok(meta) if meta.is_file() && meta.len() <= CONTENT_SEARCH_MAX_FILE_BYTES => {}
+            _ => continue,
+        }
+        let mut in_file = 0usize;
+        let result = searcher.search_path(
+            &matcher,
+            &absolute,
+            UTF8(|line_number, line| {
+                let line = line.trim_end_matches(['\n', '\r']);
+                let Ok(Some(found)) = matcher.find(line.as_bytes()) else { return Ok(true) };
+                // An empty match (`x*`) has nothing to show or select.
+                if found.is_empty() {
+                    return Ok(true);
+                }
+                matches.push(content_match(relative, line_number, line, found.start(), found.end()));
+                in_file += 1;
+                Ok(in_file < per_file && matches.len() < limit)
+            }),
+        );
+        if let Err(e) = result {
+            tracing::debug!(path = %relative, error = %e, "content search skipped file");
+        }
+    }
+    let truncated = matches.len() >= limit;
+    Ok((matches, truncated))
+}
+
+/// `line[start..end]` (bytes) is the match: the line loses its indentation
+/// and, when long, everything outside a window that starts a little before
+/// the match.
+fn content_match(path: &str, line_number: u64, line: &str, start: usize, end: usize) -> ContentMatch {
+    let utf16 = |s: &str| s.encode_utf16().count();
+    let column = utf16(&line[..start]) + 1;
+    let length = utf16(&line[start..end]);
+    let indent = (line.len() - line.trim_start().len()).min(start);
+    let lead_chars = line[indent..start].chars().count();
+    let skipped_chars = lead_chars.saturating_sub(CONTENT_MATCH_LEAD);
+    let from = indent + line[indent..].char_indices().nth(skipped_chars).map(|(i, _)| i).unwrap_or(0);
+    let clipped_start = skipped_chars > 0;
+    let mut text = String::new();
+    if clipped_start {
+        text.push('…');
+    }
+    let prefix_units = utf16(&text);
+    let mut taken = 0usize;
+    let mut to = line.len();
+    for (i, _) in line[from..].char_indices() {
+        if taken == CONTENT_MATCH_WINDOW {
+            to = from + i;
+            break;
+        }
+        taken += 1;
+    }
+    text.push_str(&line[from..to]);
+    if to < line.len() {
+        text.push('…');
+    }
+    let highlight_start = prefix_units + utf16(&line[from..start.min(to)]);
+    let highlight_end = highlight_start + utf16(&line[start.min(to)..end.min(to)]);
+    ContentMatch { path: path.to_string(), line: line_number, column, length, text, highlight_start, highlight_end }
+}
+
 fn format_hits(hits: &[GrepHit]) -> String {
     hits.iter().map(|h| format!("{}:{}: {}", h.path, h.line, h.text.trim())).collect::<Vec<_>>().join("\n")
 }
@@ -287,5 +405,50 @@ impl Tool for FindReferences {
         out.push_str(&format_hits(&hits));
         let n = hits.len();
         Ok(ToolOutput::ok(out, format!("find_references {bare}: {n} occurrence(s)")).with_effect(ToolEffect::Search { query: a.name, hits: n }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn search(query: &str) -> ContentSearch<'_> {
+        ContentSearch { query, regex: false, case_sensitive: false, limit: 10, per_file: 2 }
+    }
+
+    #[test]
+    fn content_search_reports_lines_columns_and_highlights() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/a.rs"), "fn main() {\n    let naïve = Total::new();\n}\ntotal\ntotal again\n").unwrap();
+        std::fs::write(dir.path().join("src/b.rs"), format!("{}needle{}\n", "x".repeat(100), "y".repeat(300))).unwrap();
+        std::fs::write(dir.path().join("bin.dat"), b"total\0total").unwrap();
+        let paths: Vec<String> = ["bin.dat", "missing.rs", "src/a.rs", "src/b.rs"].iter().map(|s| s.to_string()).collect();
+
+        let (found, truncated) = grep_content(dir.path(), &paths, &search("total"), &|| false).unwrap();
+        assert!(!truncated);
+        assert_eq!(found.len(), 2, "two lines per file at most, binary and missing files skipped: {found:?}");
+        let first = &found[0];
+        assert_eq!((first.path.as_str(), first.line, first.column, first.length), ("src/a.rs", 2, 17, 5));
+        assert_eq!(first.text, "let naïve = Total::new();");
+        let units: Vec<u16> = first.text.encode_utf16().collect();
+        assert_eq!(String::from_utf16_lossy(&units[first.highlight_start..first.highlight_end]), "Total");
+        assert_eq!(found[1].line, 4);
+
+        let (long, _) = grep_content(dir.path(), &paths, &search("needle"), &|| false).unwrap();
+        let hit = &long[0];
+        assert_eq!(hit.column, 101);
+        assert!(hit.text.starts_with('…') && hit.text.ends_with('…'), "{}", hit.text);
+        let units: Vec<u16> = hit.text.encode_utf16().collect();
+        assert_eq!(String::from_utf16_lossy(&units[hit.highlight_start..hit.highlight_end]), "needle");
+
+        let (limited, truncated) = grep_content(dir.path(), &paths, &ContentSearch { limit: 1, ..search("total") }, &|| false).unwrap();
+        assert_eq!(limited.len(), 1);
+        assert!(truncated, "stopped at the limit");
+
+        assert!(grep_content(dir.path(), &paths, &search("total"), &|| true).unwrap().0.is_empty(), "a superseded search stops");
+        assert!(grep_content(dir.path(), &paths, &ContentSearch { regex: true, ..search("(") }, &|| false).is_err());
+        let (regex, _) = grep_content(dir.path(), &paths, &ContentSearch { regex: true, case_sensitive: true, ..search("T[a-z]+::") }, &|| false).unwrap();
+        assert_eq!(regex.len(), 1);
     }
 }

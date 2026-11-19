@@ -149,15 +149,23 @@ private final class Session {
             ("05-model-picker", { await self.modelPicker(screenshot: "05-model-picker.png") }),
             ("05b-model-card", { await self.modelCard(screenshot: "05b-model-card.png") }),
             ("06-changes", { await self.changesTab(screenshot: "06-changes.png") }),
+            ("06b-changes-find", { await self.changesFind(screenshot: "06b-changes-find.png") }),
             ("07-project", { await self.selectTab(.project, screenshot: "07-project.png") }),
             ("08-worktree", { await self.worktree(screenshot: "08-worktree.png") }),
             ("09-editor-rust", { await self.editorHighlighting("crates/lsp/src/catalog.rs", screenshot: "09-editor-rust.png") }),
             ("09b-editor-swift", { await self.editorHighlighting("apps/macos/ContextAgent/Views/Editor/TreeSitterHighlighter.swift", screenshot: "09b-editor-swift.png") }),
+            ("09c-editor-find", { await self.editorFind("crates/lsp/src/catalog.rs", screenshot: "09c-editor-find.png") }),
+            ("09d-find-in-files", { await self.findInFiles("TreeSitterHighlighter", screenshot: "09d-find-in-files.png") }),
+            ("09e-open-file", { await self.openFileFromOutside("README.md") }),
             ("10-profile", { await self.profilePage(screenshot: "10-profile.png", compact: "10b-profile-compact.png") }),
             ("click-search", clickSearchField),
             ("double-click-bar", doubleClickTopBar),
         ]
-        for (name, action) in script {
+        // CTX_AUTOTEST_ONLY=09c-editor-find,09d-find-in-files runs the setup
+        // steps and only the named ones: one screen, without the whole tour.
+        let only = Set((ProcessInfo.processInfo.environment["CTX_AUTOTEST_ONLY"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        let setup: Set<String> = ["prepare-directory", "wait-for-window", "wait-for-backend", "open-project"]
+        for (name, action) in script where only.isEmpty || setup.contains(name) || only.contains(name) {
             let began = Date()
             current = UITestDriver.Step(name: name, ok: false, detail: nil, screenshot: nil, elapsedMs: 0)
             let ok = await action()
@@ -630,6 +638,105 @@ private final class Session {
         guard colors.count >= 5 else { return fail("\(path) has \(colors.count) tree-sitter colours, expected 5 or more") }
         _ = note("\(path): \(colors.count) tree-sitter colours")
         return captured
+    }
+
+    /// The visible text view that has a find bar: the editor's or the diff's.
+    private func findableTextView() -> NSTextView? {
+        mainWindow()?.contentView.flatMap { TextFind.first(in: $0) }
+    }
+
+    private func findBarVisible() -> Bool {
+        findableTextView()?.enclosingScrollView?.isFindBarVisible ?? false
+    }
+
+    private func hideFindBar() {
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.hideFindInterface.rawValue
+        findableTextView()?.performTextFinderAction(item)
+    }
+
+    /// ⌘F on the Changes tab (after `changesTab` selected a file): the
+    /// diff's find bar opens, with the gutter beside the text below it.
+    private func changesFind(screenshot: String) async -> Bool {
+        guard appState.selectedProject?.diff != nil else { return note("no diff shown; nothing to find in") }
+        appState.sidebarItem = .changes
+        await settle(seconds: 0.4)
+        AppCommands.find(appState: appState)
+        await settle(seconds: 0.8)
+        let visible = findBarVisible()
+        let captured = capture(screenshot)
+        hideFindBar()
+        guard visible else { return fail("⌘F did not open the diff's find bar") }
+        return captured
+    }
+
+    /// ⌘F on the Editor tab: the text view's find bar opens over the file.
+    private func editorFind(_ path: String, screenshot: String) async -> Bool {
+        guard let project = appState.selectedProject else { return fail("no selected project") }
+        let previous = appState.sidebarItem
+        appState.openInEditor(path: path, line: 1, in: project)
+        // The editor of this file, settled: switching tab and document at
+        // once builds the text view twice, and a find bar opened on the
+        // first one goes with it.
+        for _ in 0..<20 where !(findableTextView() is CodeTextView) { await settle(seconds: 0.25) }
+        await settle(seconds: 0.6)
+        AppCommands.find(appState: appState)
+        await settle(seconds: 1.4)
+        let visible = findBarVisible()
+        let captured = capture(screenshot)
+        // The first line stays below the bar, not under it.
+        let covered = findableTextView()?.enclosingScrollView.map { $0.contentView.bounds.origin.y > -$0.contentView.contentInsets.top + 0.5 } ?? false
+        let coverage = findableTextView()?.enclosingScrollView.map { "scrolled to \($0.contentView.bounds.origin.y) with \($0.contentView.contentInsets.top) pt under the bar" } ?? "no scroll view"
+        hideFindBar()
+        let diagnosis = "text view \(findableTextView().map { String(describing: type(of: $0)) } ?? "none") · first responder \(mainWindow()?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")"
+        appState.sidebarItem = previous
+        guard visible else { return fail("⌘F did not open the editor's find bar (\(diagnosis))") }
+        guard !covered else { return fail("the find bar covers the first line of the file (\(coverage))") }
+        return captured
+    }
+
+    /// ⌘⇧F: the palette lists the lines containing `query` first; opening a
+    /// match shows its file in the Editor with the match selected.
+    private func findInFiles(_ query: String, screenshot: String) async -> Bool {
+        guard let project = appState.selectedProject else { return fail("no selected project") }
+        appState.showPalette(.files, seed: query)
+        await settle(seconds: 2.0)
+        let captured = capture(screenshot)
+        appState.paletteVisible = false
+        guard let match = (try? await project.backend.filesGrep(projectId: project.id, query: query, limit: 5, perFile: 1))?.matches.first else {
+            return fail("files/grep found no line containing \(query)")
+        }
+        let previous = appState.sidebarItem
+        appState.openInEditor(path: match.path, line: match.line, selecting: (match.column, match.length), in: project)
+        var selected = ""
+        for _ in 0..<24 where selected.caseInsensitiveCompare(query) != .orderedSame {
+            await settle(seconds: 0.25)
+            guard let textView = findableTextView(), appState.editor(for: project).selectedPath == match.path else { continue }
+            let range = textView.selectedRange()
+            if NSMaxRange(range) <= (textView.string as NSString).length { selected = (textView.string as NSString).substring(with: range) }
+        }
+        appState.sidebarItem = previous
+        guard selected.caseInsensitiveCompare(query) == .orderedSame else {
+            return fail("\(match.path):\(match.line) opened with “\(selected)” selected, expected “\(query)”")
+        }
+        _ = note("\(match.path):\(match.line) opened with the match selected")
+        return captured
+    }
+
+    /// A file handed to the app (Finder's Open With) that lies in the open
+    /// project shows in its Editor tab.
+    private func openFileFromOutside(_ path: String) async -> Bool {
+        guard let project = appState.selectedProject else { return fail("no selected project") }
+        let previous = appState.sidebarItem
+        let count = appState.projects.count
+        await appState.openExternal(url: URL(fileURLWithPath: project.root).appendingPathComponent(path))
+        await settle(seconds: 0.4)
+        let selected = appState.editor(for: project).selectedPath
+        let tab = appState.sidebarItem
+        appState.sidebarItem = previous
+        guard appState.projects.count == count else { return fail("opening \(path) opened another project") }
+        guard selected == path, tab == .editor else { return fail("\(path) opened as \(selected ?? "nothing") on the \(tab.rawValue) tab") }
+        return note("\(path) opened in the Editor of \(project.name)")
     }
 
     /// Distinct temporary foreground colours in the first 8000 characters of the editor.

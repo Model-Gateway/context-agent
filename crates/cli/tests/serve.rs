@@ -531,7 +531,8 @@ fn project_open_honours_repository_configuration() {
 /// file privately, and `model.*` patches keep a project's switched model
 /// unless `model.name` itself is patched.
 /// `file/write` honours the path policy and `expected_hash`, updates the
-/// index as it goes, and `symbols/find` answers from that index.
+/// index as it goes, and `symbols/find` answers from that index;
+/// `files/grep` finds the written text on disk.
 #[test]
 fn file_write_and_symbol_lookup() {
     let data = tempfile::tempdir().unwrap();
@@ -581,6 +582,22 @@ fn file_write_and_symbol_lookup() {
     assert_eq!(env["content"], "TOKEN=1\n", "and read them back: {env}");
     let directory = c.request("file/write", json!({"project_id": pid, "path": "src", "content": "x"}));
     assert_eq!(directory["error"]["data"]["kind"], "invalid_argument", "{directory}");
+
+    // Find in files reads the disk: the function written above, not the index.
+    let grep = c.result("files/grep", json!({"project_id": pid, "query": "MULTIPLY"}));
+    let hit = &grep["matches"][0];
+    assert_eq!((hit["path"].as_str(), hit["line"].as_u64(), hit["column"].as_u64(), hit["length"].as_u64()), (Some("src/lib.rs"), Some(9), Some(8), Some(8)), "{grep}");
+    assert_eq!(hit["text"], "pub fn multiply(a: i32, b: i32) -> i32 {", "{grep}");
+    assert_eq!((hit["highlight_start"].as_u64(), hit["highlight_end"].as_u64()), (Some(7), Some(15)), "{grep}");
+    assert_eq!(grep["truncated"], false, "{grep}");
+    let sensitive = c.result("files/grep", json!({"project_id": pid, "query": "MULTIPLY", "case_sensitive": true}));
+    assert_eq!(sensitive["matches"], json!([]), "{sensitive}");
+    assert_eq!(c.result("files/grep", json!({"project_id": pid, "query": "  "}))["matches"], json!([]));
+    let limited = c.result("files/grep", json!({"project_id": pid, "query": "pub", "limit": 1}));
+    assert_eq!(limited["matches"].as_array().map(Vec::len), Some(1), "{limited}");
+    assert_eq!(limited["truncated"], true, "{limited}");
+    let invalid = c.request("files/grep", json!({"project_id": pid, "query": "(", "regex": true}));
+    assert_eq!(invalid["error"]["data"]["kind"], "invalid_argument", "{invalid}");
 
     assert_eq!(c.result("shutdown", json!({})), json!({}));
     assert_eq!(c.child.wait().unwrap().code(), Some(0));

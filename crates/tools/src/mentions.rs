@@ -41,6 +41,12 @@ impl FileIndex {
     pub fn search(&self, query: &str, limit: usize) -> Vec<String> {
         search_files(&self.paths(), query, limit)
     }
+
+    /// The lines of the repository's files matching `search` ("find in
+    /// files"), see [`crate::search::grep_content`].
+    pub fn grep(&self, search: &crate::search::ContentSearch, stop: &dyn Fn() -> bool) -> ctx_core::Result<(Vec<crate::search::ContentMatch>, bool)> {
+        crate::search::grep_content(self.indexer.root(), &self.paths(), search, stop)
+    }
 }
 
 /// The best `limit` paths for `query`: an exact file name, then file names

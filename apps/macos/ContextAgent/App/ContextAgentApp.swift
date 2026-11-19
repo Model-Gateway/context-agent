@@ -25,7 +25,7 @@ struct ContextAgentApp: App {
         let state = AppState()
         _appState = State(initialValue: state)
         AppDelegate.openHandler = { url in
-            Task { @MainActor in await state.openProject(url: url) }
+            Task { @MainActor in await state.openExternal(url: url) }
         }
         AppDelegate.appearanceHandler = { state.preferences.applyAppearance() }
         // `--autotest` only: fail fast with a diagnosis when no window ever
@@ -71,10 +71,12 @@ struct ContextAgentApp: App {
 /// `Context --mock --project /repo --autotest /dir` ran without any
 /// window at all. This delegate absorbs those "documents" (the values of the
 /// launch options are ignored; anything else — a folder dropped on the Dock
-/// icon, `open -a "Context" folder` — opens as a project) and then asks
+/// icon, `open -a "Context" folder` — opens as a project, and a file — Finder's
+/// Open With for the document types in Info.plist — in the Editor) and then asks
 /// SwiftUI's own delegate for the untitled window when none is visible.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Opens a dropped / `open`ed path as a project; set by `ContextAgentApp.init`.
+    /// Opens a dropped / `open`ed path: a folder as a project, a file in the
+    /// Editor (`AppState.openExternal`); set by `ContextAgentApp.init`.
     static var openHandler: ((URL) -> Void)?
     /// Applies the saved Appearance setting; set by `ContextAgentApp.init`.
     static var appearanceHandler: (@MainActor () -> Void)?

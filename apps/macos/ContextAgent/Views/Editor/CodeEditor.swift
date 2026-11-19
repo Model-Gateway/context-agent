@@ -35,6 +35,7 @@ struct CodeEditor: NSViewRepresentable {
         textView.isRichText = false
         textView.allowsUndo = true
         textView.usesFindBar = true
+        textView.identifier = TextFind.identifier
         textView.isIncrementalSearchingEnabled = true
         textView.drawsBackground = false
         textView.font = Theme.Font.nsMono
@@ -148,6 +149,8 @@ struct CodeEditor: NSViewRepresentable {
             textView.onCommandClick = { [weak self] index in
                 self?.jumpToDefinition(at: index)
             }
+            // ⌘F on the Editor tab with the focus elsewhere (the tab strip, the inspector).
+            NotificationCenter.default.addObserver(self, selector: #selector(showFindBar), name: TextFind.notification, object: nil)
             if let grammar = TreeSitterGrammars.name(forPath: document.path, language: document.language) {
                 treeSitter = TreeSitterHighlighter(textView: textView, grammar: grammar) { [weak self] kind in
                     self?.color(for: kind) ?? Theme.nsTextPrimary
@@ -206,20 +209,42 @@ struct CodeEditor: NSViewRepresentable {
             [.font: Theme.Font.nsMono, .foregroundColor: Theme.nsTextPrimary]
         }
 
+        @objc private func showFindBar() {
+            guard let textView else { return }
+            TextFind.show(in: textView)
+        }
+
         func revealPendingLine() {
             guard let line = document.pendingLine, let textView, let ruler else { return }
             document.pendingLine = nil
-            let start = ruler.characterIndex(ofLine: line)
-            textView.setSelectedRange(NSRange(location: start, length: 0))
+            let selection = document.pendingSelection
+            document.pendingSelection = nil
+            let lineStart = ruler.characterIndex(ofLine: line)
+            // A find-in-files match: select it, as far as the line still holds it.
+            var selected = NSRange(location: lineStart, length: 0)
+            if let selection {
+                let string = textView.string as NSString
+                let lineEnd = NSMaxRange(string.lineRange(for: NSRange(location: min(lineStart, string.length), length: 0)))
+                let location = min(lineStart + max(0, selection.column - 1), lineEnd)
+                selected = NSRange(location: location, length: max(0, min(selection.length, lineEnd - location)))
+            }
+            let start = selected.location
+            textView.setSelectedRange(selected)
             guard let layoutManager = textView.layoutManager, let container = textView.textContainer, let scrollView = textView.enclosingScrollView else { return }
             layoutManager.ensureLayout(for: container)
             let glyph = layoutManager.glyphIndexForCharacter(at: min(start, max(0, layoutManager.numberOfGlyphs - 1)))
             let rect = layoutManager.numberOfGlyphs == 0 ? .zero : layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            let y = max(0, rect.midY + textView.textContainerInset.height - scrollView.contentView.bounds.height / 2)
+            // Up to the top of the content, which an open find bar pushes down.
+            let y = max(-scrollView.contentView.contentInsets.top, rect.midY + textView.textContainerInset.height - scrollView.contentView.bounds.height / 2)
             // The ruler floats over the clip view, whose left edge is at
             // `-contentInsets.left`; x = 0 would hide the first columns under it.
             scrollView.contentView.scroll(to: NSPoint(x: -scrollView.contentView.contentInsets.left, y: y))
             scrollView.reflectScrolledClipView(scrollView.contentView)
+            if selected.length > 0 {
+                // A match far along a long line, then the yellow flash over it.
+                textView.scrollRangeToVisible(selected)
+                textView.showFindIndicator(for: selected)
+            }
             textView.window?.makeFirstResponder(textView)
             updateCursor()
         }

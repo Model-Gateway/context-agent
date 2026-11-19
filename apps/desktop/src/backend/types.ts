@@ -1771,6 +1771,36 @@ export interface FileWriteResult {
   created: boolean
 }
 
+/// `FileMatch`: one `files/grep` hit, a line of a file that contains the
+/// query (its first match). All four offsets count UTF-16 code units, which
+/// are JavaScript string indices.
+export interface FileMatch {
+  /** Repository-relative, `/`-separated. */
+  path: string
+  /** 1-based. */
+  line: number
+  /** 1-based start of the match in the whole line. */
+  column: number
+  /** Length of the match in the whole line. */
+  length: number
+  /** The line without its indentation, clipped around the match (`…` marks a cut end). */
+  text: string
+  /** The match in `text`: `highlight_start ..< highlight_end`. */
+  highlight_start: number
+  highlight_end: number
+}
+
+/** `FilesGrepResult` (`files/grep`); `truncated` says the search stopped at its limit. */
+export interface FilesGrepResult {
+  matches: FileMatch[]
+  truncated: boolean
+}
+
+/** `FileMatch.id`. */
+export function fileMatchId(match: FileMatch): string {
+  return `${match.path}:${match.line}:${match.column}`
+}
+
 /** `SymbolInfo`: one `symbols/find` hit, a definition the index knows. */
 export interface SymbolInfo {
   name: string

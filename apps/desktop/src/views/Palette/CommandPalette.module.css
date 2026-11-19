@@ -59,6 +59,11 @@
   overflow: hidden;
 }
 
+/* Find in Files: 640 wide, so lines of code get more room. */
+.panelFiles {
+  width: 640px;
+}
+
 .panel:focus-visible {
   outline: none;
 }
@@ -208,6 +213,39 @@
   color: var(--text-tertiary);
 }
 
+/* A code row's line: monospaced, its spaces kept; the match in the primary colour, semibold. */
+.rowCode {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono-small);
+  white-space: pre;
+}
+
+.rowMatch {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* A code row: the text column takes the row's width, so the line of code runs to its end. */
+.rowTextWide {
+  flex: 1 1 auto;
+}
+
+/* The folder of a file row (at the right) or a code row (at the end of its
+   title line): it takes what the title leaves (Spacer(minLength: 8) and the
+   title's layoutPriority(1) in one), right-aligned, one line, cut at its head
+   (.truncationMode(.head): right-to-left puts the ellipsis first). */
+.rowDirectory {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
 .rowSpacer {
   flex: 1 1 auto;
   min-width: 8px;
@@ -240,4 +278,18 @@
 .hintLabel {
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
+}
+
+.hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* "Searching…" / "12 matches in files" at the footer's right. */
+.status {
+  flex: 0 0 auto;
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }

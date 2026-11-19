@@ -748,6 +748,33 @@ pub(super) struct FilesSearchParams {
 }
 
 #[derive(Deserialize)]
+pub(super) struct FilesGrepParams {
+    pub(super) project_id: String,
+    #[serde(default)]
+    pub(super) query: String,
+    #[serde(default)]
+    pub(super) regex: bool,
+    #[serde(default)]
+    pub(super) case_sensitive: bool,
+    #[serde(default)]
+    pub(super) limit: Option<usize>,
+    #[serde(default)]
+    pub(super) per_file: Option<usize>,
+}
+
+/// One matching line of `files/grep`; offsets count UTF-16 code units.
+#[derive(Serialize)]
+pub(super) struct FileMatch {
+    pub(super) path: String,
+    pub(super) line: u64,
+    pub(super) column: usize,
+    pub(super) length: usize,
+    pub(super) text: String,
+    pub(super) highlight_start: usize,
+    pub(super) highlight_end: usize,
+}
+
+#[derive(Deserialize)]
 pub(super) struct FileReadParams {
     pub(super) project_id: String,
     pub(super) path: String,

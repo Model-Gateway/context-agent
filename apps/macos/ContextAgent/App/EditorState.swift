@@ -41,6 +41,9 @@ final class EditorDocument: Identifiable {
     var cursorColumn = 1
     /// Line to reveal once the text view exists (go to definition, open at line).
     var pendingLine: Int?
+    /// With `pendingLine`: the 1-based UTF-16 column and length to select on
+    /// it (a find-in-files match); nil puts the cursor at the line's start.
+    @ObservationIgnored var pendingSelection: (column: Int, length: Int)?
     /// Bumped whenever `text` was replaced from outside the text view (load,
     /// reload), so the view knows to take it over.
     var revision = 0
@@ -164,13 +167,17 @@ final class EditorWorkspace {
 
 extension AppState {
     /// Shows `path` in the Editor tab, loading it on first open, and reveals
-    /// `line` (1-based) when given. Images and PDFs are shown straight from
-    /// disk; everything else goes through `file/read`.
-    func openInEditor(path: String, line: Int? = nil, in project: ProjectState) {
+    /// `line` (1-based) when given, with `selection` selected on it. Images
+    /// and PDFs are shown straight from disk; everything else goes through
+    /// `file/read`.
+    func openInEditor(path: String, line: Int? = nil, selecting selection: (column: Int, length: Int)? = nil, in project: ProjectState) {
         let relative = path.hasPrefix("/") ? Self.relativePath(path, root: project.root) : path
         let workspace = editor(for: project)
         let (document, isNew) = workspace.open(relative)
-        if let line { document.pendingLine = line }
+        if let line {
+            document.pendingSelection = selection
+            document.pendingLine = line
+        }
         select(project: project.id, restoreSession: false)
         sidebarItem = .editor
         guard document.kind == .text else {
