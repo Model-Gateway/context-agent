@@ -59,7 +59,7 @@ that scrolls:
 
 1. Monospace blocks (tool output, code fences, approval details) are one
    `LineList` = one `Text`, never one `Text` per line. Long diffs and files
-   go to an `NSTextView` (`DiffView`, `CodeEditor`, the full-output sheet).
+   go to an `NSTextView` (`DiffPage`, `CodeEditor`, the full-output sheet).
 2. No nested `ScrollView` unless the block really exceeds its cap
    (`ToolOutputView.inlineLineLimit`); a nested scroll view steals the
    wheel from the transcript and adds an `NSScrollView` per card.
@@ -151,6 +151,7 @@ apps/macos/
       ComposerAttachment.swift                # V4  composer attachments, prompt references, hover-card preview loading
       AttachmentUpload.swift                  #     attachment → task/run images/files, pasted files, Application Support store
     Theme/
+      AppFont.swift                           # S2  bundled typefaces (Inter, Geist Mono) and their Font/NSFont helpers
       Theme.swift                             # S2  color/typography/metric tokens (light + dark), Color.adaptive
       Modifiers.swift                         # S2  card, hoverHighlight, kbd, hairline, floatingShadow, selectableText
       Icons.swift                             # S2  every SF Symbol name used in the app + LogoView (✳)
@@ -182,10 +183,21 @@ apps/macos/
       Welcome/WelcomeView.swift               # V1  hero, Open a project…, recents grid, Connect-a-model card, backend failure panel, onDrop
       Palette/CommandPalette.swift            # V1  ⌘K: chats (title + task objectives) + actions, keyboard navigation
       Detail/DetailView.swift                 # V1  TopBar (tabs, search, approvals pill, project chip, approval chip, inspector toggle, settings) + tab content
-      Inspector/InspectorView.swift           # V1  right pane: icon tab switcher + Run tab (backend card / failure panel, context stats, counters)
-      Inspector/FilesTab.swift                # V3  Files tab: lazily expanded project tree with git status letters; click opens the Editor tab
-      Editor/EditorView.swift                 # V3  Editor tab: open-file strip, banners (conflict, truncated), status bar (language, Ln/Col, symbol under the cursor, save)
-      Editor/CodeEditor.swift                 # V3  NSTextView (TextKit 1) with line numbers, tree-sitter colouring (SyntaxHighlighter for languages without a grammar), auto-indent, ⌘-click to definition
+      Inspector/InspectorView.swift           # V1  right pane: header with the icon tab switcher, the selected tab under it
+      Inspector/RunTab.swift                  # V1  Run tab: its sections in order, and "This run" / "Last run"
+      Inspector/ModelSection.swift            # the project's model: logo, name, maker, limits, price, capabilities, errors, savings (`ModelFacts`)
+      Inspector/ContextSection.swift          # the last prompt's parts over the model's window (`ContextLayout`), Compact in "…"
+      Inspector/ChangesSection.swift          # uncommitted files + Commit…; push, pull, merge in "…"
+      Inspector/BackendSection.swift          # shown only while the backend is unhealthy + the Backend details sheet (`BackendSheet`)
+      Inspector/InspectorSection.swift        # building blocks: section, heading, "label … value" row, "…" menu, note
+      Inspector/FilesTab.swift                # V3  Files tab: lazily expanded project tree with git status letters; click opens the Editor tab; New File · New Folder · Rename · Duplicate · Move to Trash (file/create · file/move · file/copy · file/delete), names typed in the tree
+      Editor/EditorModeView.swift             # Editor mode: icon rail, left pane, open files over the terminal, chat, status bar
+      Editor/EditorView.swift                 # V3  the open files: tabs, breadcrumb, banners (conflict, truncated), the file
+      Editor/SearchPane.swift                 # find in files as a left pane (`FileSearch`, over `files/grep`)
+      Editor/CodeEditor.swift                 # V3  NSTextView (TextKit 1), 20 pt lines, the current line's band, tree-sitter colouring (SyntaxHighlighter for languages without a grammar), auto-indent, ⌘-click to definition, the menu of a change mark
+      Editor/EditorGutter.swift               # V3  ruler beside the text: line numbers and the marks for lines that differ from the last commit (tooltip, click, accessibility)
+      Editor/ChangeTracker.swift              # V3  one file's committed text (git/diff taken back from file/read) and what the buffer changed in it, debounced and off the main thread
+      Editor/LineDiff.swift                   # V3  TextLines, LineChange, CommittedText.changes: a bounded Myers line diff
       Editor/TreeSitterHighlighter.swift      # V3  Neon TreeSitterClient + TextSystemStyler; colours as layout-manager temporary foreground attributes so diagnostics' underlines survive
       Editor/TreeSitterGrammars.swift         # V3  grammar registry (14 grammars, Swift packages pinned by revision in the pbxproj); joins JS/TS query files; resolves injected languages
       Editor/CompletionPanel.swift            # V3  completion popup: language-server items, else index symbols + buffer definitions + keywords + buffer words, in a child NSPanel
@@ -194,27 +206,42 @@ apps/macos/
       Inspector/AgentsTab.swift               # V3  Agents tab: one tab per sub-agent of the chat + the selected agent's view
       Inspector/BrowserTab.swift              # Browser tab: toolbar (back/forward/reload, address, open externally) + the project's WKWebView; agent status line
       App/BrowserWorkspace.swift              # per-project WKWebView the user browses and the agent drives (`browser/request` → actions → `browser/respond`)
-      Chat/ChatView.swift                     # V2  transcript (LazyVStack + live turn), day separators, auto-follow, find bar, action row, composer dock
-      Chat/EmptyChatView.swift                # V2  "Where should we begin?" + composer + generated starter suggestions (`suggest/starters`) + index / connect-a-model card
-      Chat/TranscriptItemViews.swift          # V2  UserMessageView, AssistantMessageView (hover toolbar), NoticeView
-      Chat/ThinkingView.swift                 # V2  collapsible reasoning with spinner, auto-collapse
-      Chat/ToolTimelineView.swift             # V3  group header, rows, connectors, expandable card, Stopped/Failed
+      Chat/ChatView.swift                     # V2  transcript (windowed rows + live turn), day separators, auto-follow, find bar, action row, composer dock
+      Chat/TranscriptEntries.swift            # TranscriptLayout: items → rows (work between two messages is one activity line), RunContext of an outcome
+      Chat/ActivityView.swift                 # the activity line, its spinner and what opens under it; ActivityMemory (what is open)
+      Chat/ActivitySummary.swift              # "Thought for 4s, read 5 files"; test totals read from command output (CommandResult)
+      Chat/UserMessageView.swift              # your message: card, attached-file chips, images, folding, in-place editor
+      Chat/ChatCard.swift                     # the white card, the chat's measures (ChatMetrics), files listed in a message (MessageAttachments)
+      Chat/ChangesCardView.swift              # "3 files changed +64 −5" with Undo and Review, a row per file
+      Chat/ChatPreviewData.swift              # sample chats for previews and the self-test's 04b-chat-states
+      Chat/EmptyChatView.swift                # V2  "Where should we begin?" + composer + generated starter cards (`suggest/starters`) + connect-a-model card
+      Chat/TranscriptItemViews.swift          # V2  AssistantMessageView (hover toolbar), the report popover, NoticeView
+      Chat/ThinkingView.swift                 # V2  the reasoning behind an activity line
+      Chat/ToolTimelineView.swift             # V3  tool rows with expandable cards, Stopped/Failed
       Chat/AgentTimelineView.swift            # V3  sub-agents (Ultra effort): header, one row per agent; a row opens the agent in the Inspector Agents tab
       Chat/ToolOutputView.swift               # V3  Arguments | Output segments, format label, copy, caps, "Open full output" sheet
       Chat/ApprovalCardView.swift             # V3  pending approval with Deny / Approve for session / Approve; resolved state
-      Chat/OutcomeCardView.swift              # V3  status, summary, file chips with context menu, unresolved, usage footer
+      Chat/OutcomeCardView.swift              # V3  end of a run: status (unless completed), summary, changes card, unresolved, checks, footer
       Chat/RewindSheet.swift                  # RewindRequest (edit a sent message / undo a turn) + the keep-or-revert sheet
-      Composer/ComposerView.swift             # V4  ComposerTextView (NSTextView), +, permissions chip, effort menu, model chip, send/stop, queue row
+      Composer/ComposerView.swift             # V4  ComposerTextView (NSTextView), +, model chip (model + effort), send/stop, queue row
+      Composer/ComposerStrip.swift            # V4  under the card: project and branch menus, indexing while running or failed, permissions menu
+      Composer/WorkspaceMenus.swift           # V4  ProjectMenu, BranchMenu (also the Changes page's branch button), moveDraft
       Composer/AttachmentViews.swift          # V4  attachment chips, hover preview card, drop highlight
-      Composer/ModelPickerPopover.swift       # V4  searchable list, recents, groups, keyboard nav, custom name, states
-      Composer/PermissionsPopover.swift       # V4  permission profiles with icons + descriptions, keyboard nav
-      Composer/StatusBarView.swift            # V4  spinner + state + step + elapsed + cancel; tokens/ctx/cost/index
-      Changes/ChangesView.swift               # V5  branch/sync row, commit box, Staged Changes + Changes sections with row actions, recent commits, diff pane
-      Changes/GitSheets.swift                 # PushSheet (remote, branch, upstream, force-with-lease, output), NewBranchSheet, CommitFileSheet
-      App/GitActions.swift                    # AppState extension: stage/unstage/discard, commit (box, file, amend, undo), push/pull/fetch, branches, log, commit message generation
+      Composer/HoverCardPanel.swift           # V4  the floating panel of the attachment preview
+      Composer/ModelPicker.swift              # V4  searchable list, recents, groups, keyboard nav, custom name, states
+      Composer/ModelPickerPanel.swift         # V4  the window it opens in, above or below the composer's card
+      Composer/EffortSlider.swift             # V4  the picker's effort section: Auto switch, slider, saving
+      Composer/ModelLogo.swift                # V4  a model's lab logo
+      Changes/ChangesView.swift               # V5  file list with checkboxes, commit box, branch bar, card headers, menus
+      Changes/GitSheets.swift                 # PushSheet, NewBranchSheet, CommitFileSheet
+      App/GitActions.swift                    # AppState extension: include/leave out, discard, commit (box, file, amend, undo), push/pull/refresh, branches, log, commit message generation
       App/WorktreeActions.swift               # AppState extension: parallel sessions through `worktree/*` (new worktree chat, send the draft in a new worktree, open / remove / merge a worktree)
       App/RemoteHosts.swift                   # RemoteConnection (one `ssh <host> ctx serve` per host) + AppState extension: connect / disconnect / reconnect, open a project on a host, remembered remote projects at launch, host CRUD, Test connection (see "Remote hosts (SSH)")
-      Changes/DiffView.swift                  # V5  unified diff in a read-only NSTextView (gutter ruler, full-width +/- tints, hunk collapse)
+      Changes/DiffPage.swift                  # V5  all diffs as cards on one page (NSTextView)
+      Changes/ParsedDiff.swift                # V5  unified diff parser
+      Models/ChangeCard.swift                 # one card (path, half, parsed diff) and how the cards load
+      Components/AppButton.swift              # outline / primary / destructive buttons, CheckBox, LineCounts
+      Components/ResizeHandle.swift           # drag strip on a pane's edge; double-click restores the default size
       Project/ProjectView.swift               # V5  index/git/validation/languages/doctor/memories/tasks cards
       Settings/SettingsView.swift             # V5  ProfileView (the account button's page) tabs: Account, General, Model, BYOK, Spending, Billing, Permissions, Appearance
       Settings/SettingsSections.swift         # V5  the individual forms
@@ -239,7 +266,7 @@ files wholesale** (the one allowed exception to ownership).
 ## Design system (from the screenshots)
 
 Light, airy, editorial. White surfaces on an off-white canvas, 1 px hairline
-borders, 12–16 px radii, generous whitespace, SF Pro text, muted gray
+borders, 12–16 px radii, generous whitespace, Inter text and Geist Mono code, muted gray
 secondary text, a single blue accent used sparingly (send button, selection,
 links). Dark mode mirrors it with graphite surfaces.
 
@@ -248,19 +275,19 @@ pairs via `Color.adaptive(light:dark:)`):
 
 | token | light | dark | use |
 |---|---|---|---|
-| `canvas` | `#FFFFFF` | `#1E1E20` | window / content background (= `surface`) |
-| `surface` | `#FFFFFF` | `#1E1E20` | cards, composer, popovers |
-| `surfaceRaised` | `#F2F2F4` | `#2B2B2E` | hover, selected rows, chips |
-| `sidebar` | `#FFFFFF` | `#1E1E20` | sidebar background (= `surface`); panes and cards are separated by hairlines and shadows, not tints |
-| `border` | `#E7E7EA` | `#343438` | hairlines |
-| `borderStrong` | `#D8D8DC` | `#45454A` | focused inputs |
-| `textPrimary` | `#1A1A1C` | `#F3F3F5` | |
-| `textSecondary` | `#6B6F76` | `#A3A6AD` | |
-| `textTertiary` | `#9A9EA6` | `#6F7278` | placeholders, timestamps |
+| `canvas` | `#FFFFFF` | `#1C1C1E` | window / content background (= `surface`) |
+| `surface` | `#FFFFFF` | `#1C1C1E` | cards, composer, popovers |
+| `surfaceRaised` | `#F4F4F5` | `#2B2B2F` | hover, selected rows, chips |
+| `sidebar` | `#FFFFFF` | `#1C1C1E` | sidebar background (= `surface`); panes and cards are separated by hairlines and shadows, not tints |
+| `border` | `#EDEDEF` | `#2F2F34` | hairlines |
+| `borderStrong` | `#DFDFE2` | `#404046` | focused inputs |
+| `textPrimary` | `#262629` | `#EDEDEF` | |
+| `textSecondary` | `#5E6066` | `#A8AAB0` | |
+| `textTertiary` | `#85878D` | `#7C7E85` | placeholders, timestamps |
 | `accent` | `#2F7BF6` | `#5B9BFF` | send, links, selection ring |
 | `accentSoft` | `#DCEBFD` | `#1E3A5F` | send button background |
 | `success` | `#1A9E57` | `#3DD68C` | |
-| `warning` | `#D98806` | `#F5B544` | |
+| `warning` | `#B86E00` | `#F5B544` | |
 | `danger` | `#D93A3A` | `#FF6B6B` | |
 | `codeBackground` | `#F6F6F7` | `#1E1E21` | code blocks, tool output |
 | `codeString` | `#1B8A3D` | `#7EE2A8` | strings (green like the screenshot) |
@@ -269,9 +296,27 @@ pairs via `Color.adaptive(light:dark:)`):
 | `codeComment` | `#8A8F98` | `#7A7F88` | |
 | `badgeBackground` / `badgeText` | `#FDE7EC` / `#E0245E` | `#4A1F2B` / `#FF7A9A` | attention badges |
 
+Typefaces (`Theme/AppFont.swift`): Inter for the interface and Geist Mono for
+code, bundled in `Resources/Fonts` with their licences and registered at
+launch. Text uses `Theme.Font`, `.app(size:weight:)` or `.code(size:weight:)`;
+`.system(size:)` only sizes icons. The terminal keeps SF Mono, whose block
+characters Geist Mono lacks, and the menu bar keeps SF Pro.
+
+Icons: Lucide, never SF Symbols. `Icons` (`Theme/Icons.swift`) names them and
+`Image(icon:)` shows them. `node scripts/icons/icons.mjs` (needs
+`apps/desktop/node_modules`) draws the names listed in it as custom symbols
+into `Resources/Assets.xcassets/Icons`; add a name there for a new icon.
+
+Menus and questions are drawn, never native: `MenuButton { MenuEntry(…) }`,
+`MenuPicker` and `.rightClickMenu { … }` (`Components/Menu.swift`: one
+non-activating panel, arrow keys, Return, Esc, typing a letter), and
+`.confirm(…)` (`Components/ConfirmDialog.swift`; the last button is the main
+one and takes Return unless it destroys something). Native on purpose: the
+menu bar, open and save panels, and the app-level `NSAlert`s at quit.
+
 Typography (`Theme.Font`): `title` 22 semibold, `heading` 15 semibold,
 `body` 14 regular, `secondary` 13, `caption` 12, `mono` 12.5 monospaced,
-`sidebar` 13.5. Metrics (`Theme.Metrics`): `sidebarWidth` 248,
+`sidebar` 13 (medium for the row on show). Metrics (`Theme.Metrics`): `sidebarWidth` 248,
 `inspectorWidth` 320, `contentMaxWidth` 760, `radiusSmall` 8, `radius` 12,
 `radiusLarge` 16, spacing 4/8/12/16/24/32. `floatingShadow()` = soft
 `.black.opacity(0.06)` radius 10 y 4 for composer and popovers.
@@ -283,7 +328,7 @@ Loading: every async wait shows `BrailleSpinner` (never a system
 approval/cancel in flight, settings probe, doctor. With
 `accessibilityReduceMotion` the spinner is a static ⠿ labelled "Working".
 A project opening and building its index shows `ProgressRing` instead
-(recent cards, the empty chat's index card): an accent arc filled to
+(recent cards, the composer's strip): an accent arc filled to
 `index/progress` done/total, a turning quarter arc until the total is
 known (still with Reduce Motion).
 
@@ -297,13 +342,16 @@ All transcript text, code and tool output is selectable
 ### Window layout
 
 `MainWindow` is a `VStack(spacing: 0)`: the window-wide `TopBar` (52 pt),
-then an `HStack(spacing: 0)` of `SidebarView` (248 pt, `sidebar` bg,
+then, in Editor mode (`appState.isEditorMode`), `EditorModeView`; in Agent
+mode an `HStack(spacing: 0)` of `SidebarView` (248 pt, `sidebar` bg,
 trailing hairline, hidden with ⌃⌘S, `appState.sidebarVisible`, animated
 0.2 s) · `DetailView` · `InspectorView` (320 pt default, leading hairline,
 `appState.inspectorVisible`, ⌘⇧I; dragging its leading edge resizes it
 260–720 pt, never leaving the centre pane under 420 pt, double-click
-restores 320; the width persists as `Preferences.inspectorWidth`). The window uses `.hiddenTitleBar`; the
-traffic lights sit over the top bar's 90 pt leading inset, moved by
+restores 320; the width persists as `Preferences.inspectorWidth`). ⌃⌘S and
+⌘⇧I act on the mode's own panes (`toggleLeftPane()`, `toggleRightPane()`):
+in Editor mode the left pane and the chat. The window uses `.hiddenTitleBar`; the
+traffic lights sit over the top bar's 92 pt leading inset, moved by
 `TrafficLights.align` to x 18–72 (above the sidebar's icon column) and
 centred 25 pt from the top (AppKit
 centres them in its 32 pt title strip; the move is re-applied after resize,
@@ -335,7 +383,7 @@ ModelGateway", on by default) `config/patch` points `model.base_url` at
 to projects", on by default); idle projects switch provider at once, no
 restart. The previous `base_url` is kept in
 `Preferences.gatewayPreviousEndpoint`. Signed in, the button shows the avatar initial, the name
-and "ModelGateway · $X left", and the page shows, top to bottom: the account
+and "$X credit", and the page shows, top to bottom: the account
 header (name, @username · email, group chip, Balance / Spent / Requests /
 This device, Refresh, Open dashboard), **Context credit** (from
 `gateway/account`'s `context_credit`: credit only this device key's
@@ -365,11 +413,13 @@ the previous endpoint is restored). `gateway/usage` fetches 371 days of hourly r
 origin is fixed to `https://www.modelgateway.co`. Everything works without
 signing in.
 
-**Sidebar**: rows 30 pt, 13.5 pt text, 16 pt SF Symbols in `textSecondary`,
-8 pt radius `surfaceRaised` on hover/selection. Items: *Welcome*
-(hand.wave), *New chat* (plus), *Projects* (folder.badge.plus → `chooseProject()`),
-(Changes and Project are top-bar tabs only). Section header "Projects" (12 pt, `textTertiary`) then one row per
-open project (folder icon, name, branch chip; a chevron after them when
+**Sidebar**: rows 32 pt, 13 pt text and 16 pt icons in `textSecondary`
+(`textPrimary`, medium for the row on show), 8 pt radius `surfaceRaised` on
+hover/selection. Items: *New chat*, *Projects*, *Apps*, and *Welcome* only
+while no project is open (otherwise in the account row's "…" and the View
+menu); Changes and Project are top-bar tabs only. Section header "Projects" (12 pt, `textTertiary`) then one row per
+open project (folder icon, open for the selected project, which gets no grey
+fill; name; root and branch in the tooltip; a chevron after the name when
 worktrees are nested below, folding them away (`Preferences.collapsedProjects`,
 also "Hide/Show Worktrees" in the context menu; a selected worktree stays
 visible and hidden ones roll their spinner and unseen count into the project
@@ -385,31 +435,35 @@ is going, in place of the spinner; otherwise, when `unseen != nil`, `accent`
 `session/rename`, Esc cancels, double-click also starts it) / Delete
 (`confirmationDialog` "Delete “<title>”? Its tasks and history are removed."
 destructive; disabled with tooltip while that session runs; deleting the
-selected chat calls `newChat()`)). Bottom card "Backend": green dot + "ctx
-0.1.0 · connected", the user-level default model labelled "default" and the
-selected project's approval mode; click opens Settings; a Retry button and
-the failure summary when `connection` is `.failed`.
+selected chat calls `newChat()`)). At the bottom the account row: avatar, name and
+credit (or *Sign in*); click opens the profile page, its "…" menu goes to
+one settings tab or the Welcome screen.
 
-**Backend failure panel** (Welcome + inspector Backend card, `BackendFailure`): title
+**Backend failure panel** (Welcome; the Inspector's backend section shows its summary, `BackendFailure`): title
 "ctx not found" / "ctx is too old" / "Backend stopped", the searched paths
 or found path, the stderr tail, buttons *Choose binary…* (`NSOpenPanel` →
 `preferences.backendPathOverride`), *Copy build command*
 (`cargo build --release -p ctx-cli`), *Retry* (`restartBackend()`). Welcome
 stays usable (recents visible; "Open a project" disabled with the reason).
 
-**Top bar** (52 pt, full window width above all three panes, `canvas`,
-hairline below): segmented tabs `Chat · Changes · Project` (pill style;
-selected = `surface` + hairline + shadow); `SearchField` "Search chats and
-files…  ⌘K" ("Search…" under 220 pt; opens the palette) centred in the window by `CenteredBarLayout`, sliding
-aside only when a neighbour would overlap;
-right: a `warning` pill "1 approval waiting · “<chat>”" when
-`appState.pendingApprovals` is non-empty (click selects that project +
-chat), project name + branch chip, approval-mode chip, inspector toggle
-(sidebar.right), settings gear (`AppState.openSettings`: the profile page on the last settings tab). The model is picked from
-the composer's chip (⌘⇧M and the palette switch to the Chat tab and open
-it there). When space runs out the search field narrows, then the project
-chip drops its name and goes, then the tabs and approval chip go icon-only;
-the field becomes a magnifier icon last.
+**Top bar** (52 pt, full window width above every pane, `canvas`, hairline
+below): the **Agent | Editor** switch (`ModeSwitch`, a `surfaceRaised` track
+with the current mode's `surface` card; the Editor half needs a project and
+shows a `warning` dot while files have unsaved edits); in Agent mode a
+divider and the tabs `Chat · Changes 4 · Project` (the one on show has a
+`surfaceRaised` fill). Editor is one more project tab
+(`SidebarItem.editor`), so it is remembered per project; Agent goes back to
+the screen it was left from (`setEditorMode`). The "Search ⌘K" field opens
+the palette and is centred in the window by `CenteredBarLayout`, sliding
+aside only when a neighbour would overlap. Right: a `warning` pill
+"1 approval waiting · “<chat>”" when `appState.pendingApprovals` is non-empty
+(click selects that project + chat), the right-pane button (the inspector, or
+the chat in Editor mode) and the settings gear (`AppState.openSettings`: the
+profile page on the last settings tab). Project, branch, approval mode and
+model are at the composer. ⌘⇧M and the palette open the model picker there:
+in the editor's chat, or on the Chat tab. When space runs out the search field narrows,
+then the pill drops the chat's title and the switch its titles; the field
+becomes a magnifier icon last.
 
 **Welcome**: hero "Context" + one-line pitch, big "Open a project…"
 button, recents grid (name, path, last opened; hover Remove; pinned first;
@@ -426,20 +480,25 @@ labelled with `config.model.apiKeyEnv`, *Save* → `KeychainStore.set` then
 project is running), link "Open Settings → Model".
 
 **Empty chat** (`EmptyChatView`, shown while the draft session has no
-transcript): `HalftoneHeader`, then a vertically centered column max 760 pt:
-✳, "Where should we begin?" (22 semibold), the composer, three starter cards
-(`surface`, hairline, 14 radius, icon + title + subtitle; they are
-focusable `Button`s that insert the prompt and focus the composer): *Fix*
-"Describe a bug or failing test" → `"Fix the failing test: "`, *Explain*
-"Ask how something works" → `"Explain how "`, *Refactor* "Multi-file changes
-with validation" → `"Refactor … and run <first validation command, else 'the tests'> to verify"`.
-Below: the index card — "Index ready · 310 files · generation 12" (hover:
-Rebuild), "Indexing 120/310" with spinner, or "Indexing failed: <error> ·
-retrieval falls back to text tools" with *Rebuild*; replaced by the Connect
-a model card when `needsAPIKey`.
+transcript): `HalftoneHeader` along the top, then a column of at most 760 pt a
+little over the middle: the logo mark, "Where should we begin?" (20 medium),
+the composer and three starter cards side by side (icon, title from the
+kind, the prompt in two lines), rows under each other where that gets too
+tight (`ViewThatFits`). They are `Button`s that insert the prompt and focus
+the composer; pulsing shapes while `suggest/starters` runs. Below: the
+Connect a model card when `needsAPIKey`. Indexing shows in the composer's
+strip, only while it runs or has failed.
 
-**Chat** (`ChatView`): `ScrollView { VStack(spacing: 20) { ForEach(items[window]) { TranscriptRow(item:) } ; LiveTurnView(chat) } }.tailWindow(...)`
-(committed items in a `TailWindow` of pages of 20, at most 60; a find match
+**Chat** (`ChatView`): the committed items become rows through
+`TranscriptLayout`: reasoning, tool groups, answered approvals and run notes
+between two messages are one **activity line**; messages, agents, pending
+approvals, notices and outcomes are rows of their own. While a run is going
+its latest activity is the layout's `tail`, which `LiveTurnView` draws in one
+line with what still streams. The layout reads only the items' kinds, once per
+committed change, never per token; `TranscriptRow` is equatable, so a
+committed event redraws only the rows it changed.
+`ScrollView { VStack { TranscriptRows(entries[window]) ; LiveTurnView } }.tailWindow(...)`
+(rows in a `TailWindow` of pages of 20, at most 60; a find match
 outside it loads a page around it, "Jump to latest" the newest page), `contentMaxWidth`; centred day separators
 ("Today / Yesterday / Oct 12") when consecutive items differ in calendar day;
 auto-follow while streaming unless the user scrolled up ("↓ Jump to latest"
@@ -449,18 +508,21 @@ differ (once per selection); an **action row** under the last item when
 `status` is `.finished(.failed|.cancelled|.blocked)` or `lastError != nil`:
 *Retry* (re-sends `transcript.lastUserText`), *Continue* for blocked (sends
 "Continue with the unresolved items"), *Open Settings → Model* when the
-error kind is `provider_auth`; composer docked at the bottom in a floating
-`surface` card; status bar line above the composer; queue row above the
-status bar when `queued` is non-empty.
+error kind is `provider_auth`; composer docked at the bottom; queue row above
+it when `queued` is non-empty.
 
-- **User message**: right-aligned `surfaceRaised` bubble (max 70 % width,
-  16 radius, 14 pt), hover timestamp and a pencil `IconButton` (Edit
-  message, shown when `turn.isRewindable` and `appState.canRewind(chat)`),
+- **User message**: right-aligned card like the input box (`chatCard`: at
+  most 440 pt, the whole width in a narrow chat, 16 radius, 14 pt text on
+  22 pt lines). The "Attached files" list the composer appends to the text
+  shows as chips inside the card (click opens the file); text of more than
+  about 17 lines folds to 12 with *Show more*. On hover the time and a pencil
+  (Edit message, shown when `turn.isRewindable` and `appState.canRewind(chat)`)
+  appear in the space under the card,
   context menu Copy / Resend / Edit message… / Undo from this message….
   Runtime messages (`isRuntime`) render as a muted notice instead. Editing
-  (`chat.editingTurnId == turn.id`) swaps the bubble for a `TextEditor`
-  (accent border, same width) with the caption "Sending removes this
-  message's reply and everything after it.", *Cancel* and a prominent
+  (`chat.editingTurnId == turn.id`) swaps the card for a `TextEditor`
+  (accent border) with the caption "Sending removes the reply and
+  everything after it.", *Cancel* and a prominent
   *Send*; Esc cancels (AppCommands' monitor), ⌘⏎ submits
   (`primaryAction` → `submitEdit`).
 - **Rewind sheet** (`RewindSheet`, `.sheet(item: $appState.rewindRequest)`
@@ -472,25 +534,31 @@ status bar when `queued` is non-empty.
   a snapshot only *Keep files*, the hint turns `warning`). Both call
   `performRewind` (`session/rewind`, reload history, refresh git, then
   re-send the edit or put the undone text back into the composer).
-- **Assistant message**: left-aligned, no bubble, markdown; hover toolbar
-  (top-right) with `CopyButton` (raw markdown) and timestamp; context menu
-  Copy as Markdown / Copy as plain text; while streaming a Braille spinner
-  trails the text; a collapsed **Thinking** row above (`DisclosureRow`
-  "Thinking ⠋ 1.2s" → muted 13 pt text) auto-collapses on the first text
-  delta. A finished message of a run routed through ModelGateway has a
-  **Report** row under it (flag + caption, shown on hover, its height kept
-  so nothing moves): a popover with a reason (`ResponseReportReason`) and
-  an optional note sends `gateway/report` for the turn's `taskId` + `step`;
+- **Assistant message**: markdown, plain on the page (14 pt on 22 pt lines);
+  hover toolbar (top-right) with `CopyButton` (raw markdown) and time unless
+  the run's footer follows; context menu Copy as Markdown / Copy as plain
+  text / Report response…. Report is there for the chat's last reply
+  (`Transcript.lastReplyId`, not while a run is going) when routed through
+  ModelGateway, also in the footer's "…": a popover with a reason
+  (`ResponseReportReason`) and an optional note sends `gateway/report` for
+  the turn's `taskId` + `step`, which covers every request of the exchange;
   the gateway counts it against the channel that served it. Reported
   messages read *Reported* for the rest of the session.
-- **Tool timeline** (reference-tools.png): header "✳ 18 tools, edited 5
-  files, ran 2 commands ⌄" with elapsed time at the right
-  (`TimelineView(.periodic(by: 1))` while open); rows: 24 pt rounded square
-  icon (`surfaceRaised`), label (verb + target: "Reading src/app.rs",
-  "Running `cargo test`"), right chip (category); a 1 px connector links the
-  icons; a row in flight shows the spinner in its icon slot; failed rows tint
+- **Activity line** (`ActivityView`, 22 pt, `textTertiary`): "Thought for 4s,
+  read 5 files ›", "Ran python3 -m unittest, 14 passed ›" (`ActivitySummary`,
+  every word from the steps; failures in `danger`). While it runs: a 12 pt
+  accent spinner and the current step ("Editing services/api/app.py"), with
+  the seconds after ten. While text streams the line above it is already in
+  its finished form and "Writing" stands below, where the next step or the
+  footer lands: nothing moves when a live piece is committed (the self-test's
+  `04b-chat-states` measures it). A click opens the steps: reasoning, tool
+  rows, answered approvals, run notes; what is open is kept in
+  `ActivityMemory` across commits and unloading.
+- **Tool timeline** (behind an activity line, and in the Agents tab): one row
+  per call: icon, verb + target ("Reading src/app.rs"), line counts; a row in
+  flight shows the spinner in its icon slot; failed rows tint
   the icon `danger` and say "failed" in the summary. Clicking a row toggles
-  its card (`ToolOutputView`): `codeBackground`, 14 radius, two segments top
+  its card (`ToolOutputView`): `codeBackground`, 12 radius, two segments top
   left — *Arguments* (pretty-printed `JSONValue`, JSON highlighter, label
   "JSON"; `apply_patch` edits render `old`/`new` as a mini diff) and *Output*
   (label JSON / stdout / diff / text) — default Output when present,
@@ -503,25 +571,30 @@ status bar when `queued` is non-empty.
   (`appState.reveal(path:in:)`). Last row "Stopped" / "Failed" /
   "Blocked" when the group ended that way; a normally finished group has no
   ending row.
-- **Approval card**: `warning` hairline, tool name + risk chip, summary,
+- **Approval card**: a card like the input box, tool name + risk chip, summary,
   details in a code block (max 240 pt), reason in `textSecondary`; buttons
   right-aligned: *Deny* (plain, ⌘⌫), *Approve for session* (bordered),
   *Approve* (accent, ⌘⏎ when this chat is selected). Esc never answers an
-  approval. Resolved state collapses to "Approved · run: cargo test".
+  approval. Once answered it is a step of the activity line ("Approved · run: cargo test").
   Respond failures render inline on the card.
 - **Validation**: no row of its own; a `run_validation` call is an ordinary
   step in the tool timeline.
-- **Outcome card**: status pill, summary (markdown), "Modified files" chips
-  (click → Editor tab; ⌘-click opens it in the default editor; path
-  context menu), "Unresolved" bullets
-  in `warning`, footer "12 steps · 6 model calls · 18 tool calls · 42.1k
-  tokens · $0.12 · 6m 12s" (cost omitted when nil; hover shows the absolute
-  finish time).
+- **End of a run** (`OutcomeCardView`): how it ended unless completed, the
+  summary unless it repeats the reply, the **changes card** ("3 files changed
+  +64 −5", Undo, Review, a row per file: click → Editor, ⌘-click → default
+  editor, path context menu), "Still open" bullets, "Checked with cargo test,
+  passed ›", then the footer: Copy, Retry (the chat's last run), "Opus 5.6 ·
+  42s · 19.6k tokens" and "…" (finish time, steps, calls and cost, Copy as
+  plain text, Undo this turn…, Report response…). Line counts are summed from
+  the run's `write_file` / `apply_patch` calls, its agents' included; a file
+  changed by a command or overwritten has none, and then there is no total.
+  Undo is `AppState.undo` on the run's message (`RewindSheet` asks), shown
+  when a snapshot exists. The model is known for runs of this app session
+  only (`ChatState.runModels`): the history does not record it.
 - **Agents** (`AgentTimelineView`): the Ultra tier's sub-agents as one card
-  per `spawn_agents` call — header "◈ 3 agents, 2 running ⌄" with the
+  per `spawn_agents` call — header "3 agents, 2 running ⌄" with the
   elapsed time, one row per agent (spinner / check / x icon, name, mode chip
-  Explore / Implement, second line with the current tool or verdict, time),
-  joined by the same connector as the tool timeline. Clicking a row opens
+  Explore / Implement, second line with the current tool or verdict, time). Clicking a row opens
   the agent in the Inspector Agents tab (`AppState.showAgent`, which sets
   `ChatState.inspectedAgentId`); the inspected row stays highlighted. Searchable like tool groups; exported to markdown as a
   `<details>` block. Agents deployed with `background: true` keep working
@@ -531,12 +604,15 @@ status bar when `queued` is non-empty.
   Agents outlive the lead's turn (only their running turns stop with it),
   so that row can appear in a later turn's card.
   `wait_agents`, `read_agent` and `close_agent` are ordinary tool rows.
-- **Notice**: 12.5 pt `textTertiary`; consecutive notices coalesce; noisy
-  lines (task boundary, checkpoints) sit behind a disclosure; error notices
-  use `danger`.
+- **Notice**: 13 pt `textTertiary`; consecutive notices coalesce; noisy
+  lines (task boundary, checkpoints) sit behind a disclosure, or with the
+  activity around them; an error is `textPrimary` with a `danger` sign.
+- **Narrow chat** (`isCompactChat`, the editor's 368 pt pane): 16 pt margins,
+  cards at full width, fewer chips, tables of more than three columns scroll.
 
 **Composer**: `surface`, hairline, 16 radius, shadow; `ComposerTextView`
-(NSTextView wrapper, below) grows 1→8 lines, placeholder "Ask anything…";
+(NSTextView wrapper, below) grows to 8 lines from about three on the home
+screen ("Ask anything…") and two in a chat ("Ask for a follow-up…");
 attachment chips above the text (`AttachmentRow`, `Composer/AttachmentViews.swift`):
 files and folders dropped anywhere on the card (the card's `.onDrop` wins
 over the window's open-as-project drop; the text view's `FileDropTextView`
@@ -545,7 +621,7 @@ become `ComposerAttachment`s (`ChatState.attachments`,
 `AppState.pendingAttachments` for the empty state); each chip shows the
 Finder icon (image thumbnail for images), the name and ×, click reveals it
 in Finder, and a 350 ms hover floats `AttachmentHoverCard` under it through
-`HoverCardPanel` (`.below`): name, "PDF · 2.3 MB · 12 PAGES" meta line and
+`HoverCardPanel`: name, "PDF · 2.3 MB · 12 PAGES" meta line and
 the start of the content (text lines, PDF page text, image, folder entries)
 fading out; ⌘V attaches too (`FileDropTextView.paste`): files copied in
 Finder, and an image or PDF on the pasteboard with no text (a screenshot,
@@ -565,19 +641,24 @@ when models.dev says the current model takes no images. Queued prompts and
 `UserTurn`s keep their `images`/`files` (Retry, Resend, edits and undo
 carry them; edits put pasted ones back as chips), and the user bubble
 shows image thumbnails;
-bottom row: `+` (menu: Attach files… (`NSOpenPanel` → chips), Clear), the **permissions** chip "✋ Ask ⌄"
-(`PermissionsPopover`: Ask · Auto · Bypass — the TUI's `/approval` names,
-mapped to `approval_required` / `workspace_autonomous` /
-`bypass_permissions`, each with an icon and description, sent with
-`permissions/set`, current one checked; Bypass is tinted `warning`; the
-former Read-only and Sandbox tiers no longer exist), spacer, the
-**reasoning effort** menu "Auto / the model's own effort values from
-models.dev (`ModelsDevInfo.effortLevels`; Low / Medium / High when it does
-not list the model) / Ultra (deploys agents)" (`config/patch` `model.reasoning_effort`, all projects; the chip
-shows the agents glyph in `accent` while Ultra is on), model
-chip "✳ gpt-4.1 ⌄" (project model), send
-button (32 pt circle, `accentSoft` bg, `accent` arrow.up; a stop square
-while this chat runs; a clock while the project is busy with another chat).
+bottom row: `+` (menu: Attach files… (`NSOpenPanel` → chips), Clear), spacer,
+the **model chip** "Opus 5.6 High ⌄" (logo, model, effort; opens the picker;
+the name shortens first where the card is narrow), send button (30 pt
+`accent` circle, dimmed while there is nothing to send; a stop square while
+this chat runs; a clock while the project is busy with another chat).
+Attached under the card, `ComposerStrip`: the **project** menu (open
+projects with their worktrees, up to five recent ones, Open another folder…,
+Reveal in Finder, Copy path; chosen on the home screen, the draft moves to
+the other project), the **branch** menu (`BranchMenu`, shared with the
+Changes page: local branches, those only on a remote, New branch…; its
+entries are off while the project runs, since `git/checkout` refuses then;
+absent without a git repository), the index
+while it is built ("Indexing 120/310") or has failed (a click rebuilds it),
+and at the right the **permissions** menu Ask · Auto · Bypass
+(`PermissionProfileOption.menu`; the TUI's `/approval` names, mapped to
+`approval_required` / `workspace_autonomous` / `bypass_permissions`, sent
+with `permissions/set`; Bypass is tinted `warning`). With `isCompactChat`
+the strip has no project name and the index only an icon.
 After a run completes (nothing queued, Settings → General → "Suggest a
 next message" on) the app calls `suggest/next`; while the composer is empty
 the answer is shown as grey ghost text with a `→` hint, and → inserts it as
@@ -586,7 +667,7 @@ Return sends; Shift-Return newline; ⌘. cancels. While this chat runs,
 Return **steers** the running turn (`task/steer`; `ChatState.steering`, row
 "Steering · N" until the `steered` event moves the message into the
 transcript) and ⌘Return **queues** the text for after the run
-(`ChatState.queued`, row "Queued · N" above the status bar with × per item,
+(`ChatState.queued`, row "Queued · N" above the composer with × per item,
 click to edit). A steer the run refuses (it is ending) is queued first; one
 the run never read (cancelled, failed) goes to the front of the queue on
 `task/finished`. The composer is focused on new chat, after send, after selecting a
@@ -605,42 +686,62 @@ struct ComposerTextView: NSViewRepresentable {           // V4, in ComposerView.
     //   Shift held (NSApp.currentEvent?.modifierFlags.contains(.shift)) → insertNewlineIgnoringFieldEditor, return true;
     //   else onSend(), return true.
     // updateNSView: sync text when different; when focusToken changed → window?.makeFirstResponder(tv).
-    // Parent frames height to min(max(measuredHeight, lineHeight + 12), lineHeight * 8 + 12).
+    // Parent frames height to min(max(measuredHeight, 74 at home / 50 in a chat), lineHeight * 8 + 12).
 }
 ```
 
-**Model picker popover** (320 × 400): search field auto-focused, "Recent"
-section (per base URL, promoted on successful switch only) then the list
+**Model picker** (`ModelPicker`, 280 pt wide, in a borderless child panel that
+takes the keyboard, `ModelPickerPanel`; under the composer's card on the home
+screen and over the chip in a chat, wherever there is room): search field auto-focused, "Recent"
+section (three at most; per base URL, promoted on successful switch only) then the list
 (grouped by prefix before the first `-`/`/` when > 12 entries), current
-marked "current", fuzzy match with highlighted substrings, ↑↓ + Return, a
+checked, fuzzy match with highlighted substrings, ↑↓ + Return, a
 trailing row "Use “<typed>” as the model name" when nothing matches; Braille
 spinner while loading; on `models/list.error` the error line + *Refresh*
 while still listing current + recents + typed row; choosing a model
 closes the picker and switches in the background (the composer chip shows
 "Switching…", send disabled); a failed switch, or a model the probe rules
 out for agent runs, comes back as a toast; choosing the current model
-again re-runs the switch (and so the probe) unless it last passed; each row has the lab's logo and
-a models.dev hover card; switching while a task runs is allowed (the
+again re-runs the switch (and so the probe) unless it last passed; each row has the lab's logo;
+switching while a task runs is allowed (the
 running turn keeps its model, the next turn uses the new one; the server
 clones the provider at run start). Return inside the picker/palette never
 reaches the composer.
+Under the list, **Effort** (`EffortSection`): the model's own values from
+models.dev (`ModelsDevInfo.effortLevels`; Low / Medium / High when it does
+not list the model) and Ultra (deploys agents) as stops of a slider, Auto as
+a switch. Drag, click, or Tab and then the arrow keys, Home, End, and Space
+for Auto; adjustable for VoiceOver. `EffortSelection` writes
+`model.reasoning_effort` (`config/patch`, all projects) when a drag ends or
+the keys have rested. Ultra is `Theme.ultra` on the slider and the chip.
 
-**Status bar**: running → spinner + `state.label` + "step 3" + elapsed +
-*Cancel* (⌘.); always: "ctx 12.4k/128k" when `contextStats` exists (click
-opens the Inspector Run tab; "compacted" badge), "42.1k tok", "$0.12" (only
-with pricing; tooltip on the token segment otherwise), "index gen 12" /
-"indexing 120/310"; idle also shows model · approval mode.
+**Editor mode** (⌘4 or the switch; `EditorModeView`, everything under the top
+bar): a 44 pt icon rail (Files, Search, Changes with a count, Terminal at the
+bottom; a click on the selected icon closes its pane) · the left pane
+(`appState.editorPanel`, 228 pt: `FilesTab`, `SearchPane` for ⌘⇧F, or
+`ChangesSidePane`, the Changes page's list and commit box, whose files open
+in the editor) · the open files over a terminal (176 pt, the project's
+shells) · the selected chat (`EditorChatPane`, 368 pt,
+`appState.editorChatVisible`, `\.isCompactChat`) · a 26 pt status bar. The
+panes resize with `ResizeHandle` and `Preferences` keeps their sizes; in a
+narrow window the chat gives way first. Choosing, starting or sending a chat
+stays in the editor (`showChat()`); choosing a project goes to its chat, and
+only at launch does a project left in the editor reopen there. An agent row
+goes to Agent mode, which has the Agents tab.
 
-**Editor** (⌘4, `Views/Editor/`, state in `App/EditorState.swift`): the
+**Editor** (`EditorView`, state in `App/EditorState.swift`): the
 project's open files (`AppState.editors[projectId]`, an `EditorWorkspace`
-of `EditorDocument`s) as a chip strip over a `CodeEditor` — a TextKit 1
-`NSTextView` with a line-number ruler, line-based colouring from
+of `EditorDocument`s) as tabs over a breadcrumb and a `CodeEditor` — a TextKit 1
+`NSTextView` beside an `EditorGutter`, tree-sitter colouring (in code only
+keywords, literals, types and function definitions; calls and properties keep
+the text's colour), else line-based colouring from
 `SyntaxHighlighter` (re-run for the edited paragraphs only), the file's own
-indentation on ⏎ / ⇥, undo, find bar — and a status bar (language, Ln/Col,
-the symbol under the cursor from `symbols/find {mode: exact}` with its
-signature and `path:line`, click or ⌘-click an identifier to open its
-definition; "unsaved" + Save). Files open from the Inspector Files tab
-(click), a click on chat file chips, and from "Open in Editor"
+indentation on ⏎ / ⇥, undo, find bar. The status bar shows the branch, the
+symbol under the cursor (`symbols/find {mode: exact}`; ⌘-click an identifier
+opens its definition), Ln/Col, indentation and language. A tab keeps its
+cursor and scroll position while another tab or Agent mode is on show
+(`EditorDocument.place`); an unsaved one has a dot for its ×. Files open from
+the Files pane (click), a click on chat file chips, and from "Open in Editor"
 in every file context menu (`PathAction.openInEditor`), loaded with
 `file/read` (its `hash` is kept). ⌘S / Save → `file/write` with
 `expected_hash`; a `conflict` shows a banner with Reload · Overwrite; a
@@ -659,6 +760,21 @@ fit / 100% over a checkerboard with format · pixels · bytes; PDFKit with
 page count); a file `file/read` refuses as binary gets a placeholder with
 "Open with Default App".
 
+**Change marks** (`EditorGutter`, `ChangeTracker`): a 2 pt bar between the
+line numbers and the text for lines that differ from the last commit, green
+for added and blue for edited ones, and a small red wedge where lines were
+deleted. Its tooltip says what was there, its menu has Go to next change · Go
+to previous change · Undo this change (one step for ⌘Z). There is no call for
+a file's committed text: `CommittedFile` takes the unstaged and then the
+staged `git/diff` of the path back from what `file/read` returns, and gives up
+when they do not fit. It is fetched again when `gitStatus.head`, the file's
+status or its hash changes; the buffer is compared with it 120 ms after the
+last keystroke. Coming back to the app or the text asks for `git/status`, as
+a commit in a terminal announces itself nowhere. Files the last commit does
+not have (untracked, ignored, new, renamed), files in conflict, truncated ones
+and those over 1 MB have no marks. Measures (design): numbers end at 44 pt,
+bar at 54, text at 68; lines are 20 pt high.
+
 Completion ("type sense"): a borderless child `NSPanel` under the word.
 With a language server for the file's language (`lsp/open` on load finds
 one from `ctx_lsp::ServerCatalog`; the status bar shows "Rust ·
@@ -676,11 +792,24 @@ in the buffer itself by their keyword (`fn` `def` `class` `struct` `let` …,
 so unsaved ones count), the language's keywords and words already in the
 buffer. ↑ ↓ move, ⏎ / ⇥ insert, Esc or moving the caret away dismisses.
 
-**Inspector** (320 pt): tab *Run* — the Backend card (connection,
-default model, approval mode; Retry / Choose binary… on failure), current/last `ContextStats`
-(prompt estimate vs window, repository/memory/conversation tokens,
-snippets, memories, compacted), counters (steps, model calls, tool calls),
-task state; tab *Files* —
+**Inspector** (320 pt): tab *Run* — flat sections between hairlines, each a
+view that reads only its own state, so streaming text redraws none of them:
+- **Backend** (`BackendSection`): only while it is starting, failed,
+  disconnected or, on a host, older than the app; with Retry / Choose
+  binary…, or Reconnect / Install ctx / Update ctx. Otherwise its status,
+  settings and log are in the Backend details sheet (the model's "…" menu, or
+  a right click anywhere in the tab);
+- **Model** (`ModelSection`): the project's model with what models.dev and
+  ModelGateway know. Rows still loading keep their place with a placeholder
+  (`ModelsDevCatalog.isLoading`), rows without a value are left out;
+- **Context** (with a chat): `ContextStats` as one bar over the window and a
+  legend; "…" has Compact conversation;
+- **Changes** (git projects): "4 files on main", counts, Commit…; "…" has
+  Open Changes, Push…, Pull and, on a worktree, Merge into …;
+- **This run** / **Last run**: state, time (a `TimelineView` around that text
+  only), steps, tool calls, tokens, cost, the pending approval or last error.
+
+Tab *Files* —
 the selected project's tree (`ProjectState.fileTree`), read from disk folder
 by folder as it expands (`.git` and `.DS_Store` hidden), changed files tinted
 with their status letter and their folders dotted, reloaded on every git
@@ -718,50 +847,66 @@ another. The header switches tabs with
 icon buttons whose selection card slides (`matchedGeometryEffect`); the tab
 content slides with it. Toast "Details" open an alert with a Copy button.
 
-**Changes tab** (VS Code-style source control): left pane (300 pt), right
-`DiffView` (file header, `@@` lines in `textTertiary`, additions `success`,
-deletions `danger`, mono line numbers; `LazyVStack` per line, hunks beyond
-the first 20 collapsed with "Show hunk", banner when `truncated`).
-The pane, top to bottom:
-- header "Changes · N", a spinner with the action in flight
-  (`project.gitBusy`), refresh;
-- **branch row**: a borderless `Menu` "⎇ main" (local branches with a
-  checkmark on the current one, remote-only branches, New Branch…, Refresh
-  Branches; `git/branches` / `git/checkout`), the "↑ahead ↓behind" chip when
-  the branch has an upstream, then Fetch, Pull (context menu: Pull (Rebase))
-  and Push… (`PushSheet`) icon buttons; everything disabled while an action
-  runs. When the row is narrow the branch name truncates, down to about ten
-  characters, then the chip is dropped, so the buttons always fit;
-- **commit box** (`CommitBox`): `TextEditor` bound to `project.commitMessage`
-  with the placeholder "Message (⌘⏎ to commit on main)", ✨ Generate
-  (`git/commit_message` → the box; a toast says when the message is the
-  heuristic one), a prominent *Commit* (enabled with a message and any
-  change; nothing staged → confirmation "Nothing is staged. Stage All and
-  Commit") and a chevron menu: Commit, Commit All (Stage Everything), Commit
-  (Amend Last), Undo Last Commit… (confirmation quoting `head_subject`).
-  ⌘⏎ on the Changes tab with a message typed commits (`primaryAction`);
-- **sections** `STAGED CHANGES · n` (hover row action −, header Unstage all)
-  and `CHANGES · n` (hover row actions ↶ discard and +, header Discard all…
-  / Stage all); a file with both kinds of change (`MM`) is listed in both
-  and the diff follows the section (`selectChange(path:staged:in:)` sets
-  `showStaged`; after an action `reconcileDiffMode` keeps a diff that still
-  exists). Row context menu: Stage / Unstage / Discard Changes… / Commit This
-  File… (`CommitFileSheet`: its own message, `git/commit` with `paths`),
-  then Reveal in Finder / Open with Default Editor / Copy Path. Row counts
-  "+12 −3" sit at the right edge and are replaced by the actions on hover.
-  Discard always confirms (`confirmationDialog`, destructive);
-- `RECENT COMMITS` (last 8 of `git/log`; context menu Copy Hash / Copy
-  Subject / Undo Last Commit… on the HEAD row) with a Push… shortcut.
-"Working tree clean" is a row inside the list so the controls stay; "Not a
-git repository" (`git == nil`) and the status error placeholder remain.
-Every action goes through `AppState.gitAction` (GitActions.swift): one
-backend request under `project.gitBusy`, `refreshGit` afterwards (also on
-failure), errors as toasts with Details, successes as short toasts
-("Committed abc1234 · subject", "Pushed main to origin", "Discarded: …").
-`PushSheet`: remote `Picker` (or a text field when the repository has no
-remote), branch, "Set as upstream" (on when there is none), "Force with
-lease" with a warning line, git's output or error inline, Push/Force Push
-(⏎); closes on success. Auto-refresh on `file_changed` and `task/finished`.
+**Changes tab**: check the files, write a message, commit. Two panes: the
+file list (320 pt, down to 256 pt when both sidebars are open) and the diffs.
+
+List pane (`ChangeListPane`), top to bottom:
+- header "Changes · 4 files", a spinner with the action in flight
+  (`project.gitBusy`), the total "+66 −5";
+- **Ready to commit** (a card: git's index; "Leave out all") and **Not
+  included** ("Include all", "…": Include all / Discard all…). A row is a
+  checkbox, the file name and counts, and "● Edited  folder"
+  (`ChangesStatus`). The checkbox stages or unstages (`setIncluded`): the
+  tick shows at once (`pendingInclude`) and requests run in order
+  (`includeQueue`). A file with both kinds of change (`MM`) is in both
+  groups. Hovering a row that is not included shows Discard instead of the
+  counts; ↑ ↓ move the selection and Space ticks;
+- **Recent commits** (last 8 of `git/log`): age, or "Not pushed"
+  (`unpushedCommits`). Context menu: Copy hash / Copy message / Undo commit…
+  (latest only);
+- **commit box** (`CommitBox`, hidden without changes): the message, "Write
+  it for me" (`git/commit_message`; a toast says when the message is the
+  heuristic one), and "Commit 3 files to main" (⌘⏎). With nothing ticked the
+  button reads "Commit all 4 files to main" and takes everything. Chevron
+  menu: Commit 3 files, Commit all 4 files, Add to last commit (amend; an
+  empty message keeps the old one), Undo last commit….
+  `project.wantsCommitFocus` (the Inspector's Commit… button) focuses it.
+
+Right pane: the **branch bar** (branch `Menu`: Branches, On origin, New
+branch…; the sync state in words; Refresh = fetch and reload, Pull with a
+context menu for Pull and rebase, Push; no sync text under 400 pt and no
+button labels under 520 pt), then `DiffPage`: every change as a card on one
+scrolling page. Selecting a file scrolls to its card (`selectChange` sets
+`changeScroll`). Card header (`CardHeader`): fold, path, counts, Include, "…"
+(`FileMenu`, also the rows' context menu: Leave out / Include, Commit only
+this file…, Open in Editor, Open in default app, Reveal in Finder, Copy path,
+Discard changes…).
+
+`project.changeCards` (Models/ChangeCard.swift) holds the parsed diffs,
+sorted by path so that ticking never moves a card. They load only while the
+tab is visible (`changesVisible`), after every `refreshGit`. `DiffPage` is
+one TextKit 1 `NSTextView` for all files, so selection and ⌘F cross files;
+it draws cards, tints, numbers and markers itself in `drawBackground(in:)`,
+long lines wrap, and card headers are hosting views made only near the
+screen. Files over 600 changed lines, or past 6000 on the page, start as
+"Show 1,800 lines".
+
+Nothing to commit: "Everything is committed" with Undo commit and Push N
+commits (or Publish branch). "Not a git repository" and the status error
+placeholder remain. Every action goes through `AppState.gitAction`
+(GitActions.swift): one backend request under `project.gitBusy`,
+`refreshGit` afterwards (also on failure), errors as toasts with Details,
+successes as short toasts. Discard always confirms and says what happens:
+new files are deleted, a half-ticked file goes back to its ticked version,
+the rest to the last commit; ticked files are unstaged first.
+
+`PushSheet(project:)`: the commits about to go and one button; remote,
+branch, "Remember this remote" (upstream) and "Overwrite" (force with lease,
+red button) under Options. States: publish (no upstream), nothing to push,
+rejected because the remote is ahead (offers Pull, then Push again), stale
+lease, other errors with git's output, no remote (`git remote add` command
+and Check again). `NewBranchSheet`, `CommitFileSheet` (one file, its own
+message). Auto-refresh on `file_changed` and `task/finished`.
 
 **Project tab**: 2-column grid of cards: Index (stats, progress before the
 first `index/ready`, Rebuild), Git, Validation commands ("None detected —
@@ -815,7 +960,7 @@ way, so it opens the first match and not the chat listed before it arrived.
 ⌘⇧F again closes it; ⌘K from Find in Files switches back to `.all`.
 
 **Find in text** (⌘F, `Components/TextFind.swift`): the text views that show
-a file (`CodeEditor`), a diff (`DiffView`) and a tool's full output carry
+a file (`CodeEditor`), the diffs (`DiffPage`) and a tool's full output carry
 `TextFind.identifier` and use AppKit's find bar (`usesFindBar`: next /
 previous, options, and Replace in the editor). `AppCommands.find` shows the
 bar of the focused one, else of the Editor or Changes tab's text view
@@ -1151,7 +1296,7 @@ struct ToolMetadata { let icon: String; let label: String; let category: ToolCat
                       static func rowLabel(for call: ToolCallItem) -> String }       // "Reading src/app.rs"
 struct MarkdownView: View { init(_ markdown: String) }
 struct CodeBlockView: View { init(code: String, language: String?) }
-struct DiffView: View { init(diff: String, truncated: Bool = false) }
+struct DiffPage<Header: View>: NSViewRepresentable { cards: [ChangeCard], scrollRequest: ChangeScrollRequest?, load, header }
 enum SyntaxHighlighter { enum Language { case json, swift, rust, python, javascript, typescript, go, shell, diff, plain; static func detect(_ hint: String?) -> Language }
                          static func highlight(_ line: String, language: Language) -> AttributedString }
 struct ToastCenter { func show(_ message: String, kind: Toast.Kind = .info, details: String? = nil) }
@@ -1189,11 +1334,24 @@ and renders the first chip's hover card to `02c-attachment-card.png`, then
 clears them; sends "Summarize this
 repository in three bullet points"; captures `03-running.png` after 1.5 s
 and `04-finished.png` 1 s after `task/finished`; opens the model picker
-(`modelPickerVisible = true`), captures `05-model-picker.png`, closes it;
-renders the project model's models.dev hover card to `05b-model-card.png`
-(skipped with a note when models.dev is unreachable);
+(`modelPickerVisible = true`), captures `05-model-picker.png`, types into its
+search field (`05-model-picker-search.png`), closes it; captures the home
+screen in light, dark, narrow and compact with its menus (`05c-…`) and works
+the effort slider with the keyboard and the mouse (`05d-…`; mouse drags here
+and on the editor's panes are skipped when the app is in the background);
+with `CTX_AUTOTEST_GIT=1` opens the strip's project and branch menus and
+switches with them (`05e-…`, see `stripMenus`; needs a repository named
+`colleague` beside the project);
 switches to the Changes tab (`06-changes.png`), presses ⌘F there and
-expects the diff's find bar (`06b-changes-find.png`), and the Project tab
+expects the diffs' find bar (`06b-changes-find.png`), with
+`CTX_AUTOTEST_GIT=1` on a throwaway repository commits, discards and pushes for
+real (`06c-*.png`; see `changesGit`; `06d-*.png` photographs the page's real
+window, menus and dialogs, see `changesLook`; `06g-*.png` types, undoes and
+commits beside the editor's change marks, see `changeMarks`), photographs the
+Inspector's Run, Agents and Browser tabs in every state, light and dark, with
+sample data (`11-*.png`, see `rightSidebar`), works the Agent | Editor switch,
+the account menu and the smallest window (`12-*.png`, see `windowFrame`), and
+the Project tab
 (`07-project.png`); creates a worktree of the project (`worktree/create`,
 expects it nested under the parent and selected), captures
 `08-worktree.png`, then removes it with its branch (`worktree/remove`) and
@@ -1202,7 +1360,8 @@ their tree-sitter colours (`09-editor-rust.png`, `09b-editor-swift.png`),
 presses ⌘F and expects the editor's find bar with the first line below it
 (`09c-editor-find.png`), opens Find in Files with a query
 (`09d-find-in-files.png`) and expects the first `files/grep` match to open
-in the Editor with the match selected, and hands the project's README to
+in the Editor with the match selected, opens files without a line and expects
+them at the first column (`09h-editor-left-edge`), and hands the project's README to
 `openExternal` as Finder would (`09e-open-file`); clicks the top bar's search field through
 `NSWindow.sendEvent` and expects the palette to open (`click-search`); writes `result.json` (`{ok, steps: [...], transcriptItems,
 error}`) into the directory and calls `NSApp.terminate` with exit 0 (1 on
@@ -1238,8 +1397,8 @@ Run it on a Release build, e.g. `CTX_PERFBENCH=1 CTX_DATA_DIR=<tmp>
 | ⌘K | Command palette (chats and actions first) |
 | ⌘⇧F | Find in Files: the palette with matching code first |
 | ⌘⇧M | Model picker |
-| ⌘⇧I | Toggle inspector · ⌃⌘S toggle sidebar |
-| ⌘4 | Editor tab · ⌘S save the selected document · ⌘⇧W close its tab |
+| ⌘⇧I | Toggle the right pane (inspector; the chat in Editor mode) · ⌃⌘S the left one |
+| ⌘4 | Editor mode · ⌘S save the selected document · ⌘⇧W close its tab |
 | ⌘1 / ⌘2 / ⌘3 | Chat / Changes / Project tab |
 | ⌘. | Cancel running task |
 | ⌘⏎ | `primaryAction()` (approve the visible approval, else send) |
@@ -1363,7 +1522,7 @@ the child process.
   opening rows and pinned recents beneath it; the local Projects section
   shows local projects only. File → Open Project on Remote Host… (⌘⇧O).
   Recents cards carry the host as a chip and open through
-  `AppState.openRecent`. The Inspector Run tab's backend card describes the
+  `AppState.openRecent`. The Inspector Run tab's backend section follows the
   selected project's host connection (Reconnect instead of Retry).
 
 ## Build and run

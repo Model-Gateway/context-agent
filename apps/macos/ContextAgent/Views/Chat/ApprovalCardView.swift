@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// A pending approval: `warning` hairline card with the tool, a risk chip,
+/// A pending approval: a card like the input box with the tool, a risk chip,
 /// the one-line summary, the details in a code block (max 240 pt), the
 /// policy's reason, and right-aligned *Deny* · *Approve for session* ·
 /// *Approve*. While `approval/respond` is in flight the buttons give way to
-/// a spinner; a failure renders inline. Once resolved the card collapses to
-/// one muted line ("Approved · run: cargo test").
+/// a spinner; a failure renders inline. Once answered it is one step of the
+/// activity line around it (`ResolvedLine`: "Approved · run: cargo test").
 ///
 /// No keyboard shortcuts live here: `AppCommands` owns ⌘⏎ / ⌘⌫ and routes
 /// them through `appState.primaryAction()` / `denyPendingApproval()`.
@@ -14,6 +14,7 @@ struct ApprovalCardView: View {
     var chat: ChatState
 
     @Environment(AppState.self) private var appState
+    @Environment(\.isCompactChat) private var isCompact
 
     init(item: ApprovalItem, chat: ChatState) {
         self.item = item
@@ -27,7 +28,7 @@ struct ApprovalCardView: View {
         if item.isPending {
             pendingCard
         } else {
-            resolvedLine
+            ResolvedLine(item: item)
         }
     }
 
@@ -36,16 +37,18 @@ struct ApprovalCardView: View {
     private var pendingCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: Icons.approval)
-                    .font(.system(size: 14, weight: .medium))
+                Image(icon: Icons.approval)
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.warning)
                     .accessibilityHidden(true)
                 Text(request.isDiscountDrop ? "Lower discount" : "Approval needed")
-                    .font(Theme.Font.heading)
+                    .font(.app(size: 14, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
-                Chip(meta.label, systemImage: meta.icon)
-                Chip(request.risk.label, style: .tinted(riskTint))
+                // The summary below names the action too.
+                if !isCompact { Chip(meta.label, systemImage: meta.icon) }
+                Chip(request.risk.label.prefix(1).uppercased() + request.risk.label.dropFirst(), style: .tinted(riskTint))
             }
 
             if !summary.isEmpty {
@@ -70,7 +73,7 @@ struct ApprovalCardView: View {
 
             if let error = chat.approvalError, !error.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: Icons.warning)
+                    Image(icon: Icons.warning)
                         .font(.system(size: 12, weight: .medium))
                         .accessibilityHidden(true)
                     Text("Could not send the decision: \(error)")
@@ -84,23 +87,19 @@ struct ApprovalCardView: View {
 
             buttons
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
-                .strokeBorder(Theme.warning, lineWidth: 1)
-        )
+        .chatCard(shadow: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Approval needed: \(summary)")
     }
 
     private var buttons: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Spacer(minLength: 0)
             if chat.approvalInFlight {
                 HStack(spacing: 6) {
-                    BrailleSpinner(size: 12)
+                    ActivitySpinner()
                     Text("Sending…")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.textTertiary)
@@ -108,32 +107,25 @@ struct ApprovalCardView: View {
                 .padding(.trailing, 4)
             }
             if request.isDiscountDrop {
-                Button("Cancel") { respond(.deny) }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Theme.textSecondary)
+                QuietButton("Cancel") { respond(.deny) }
                     .help("Stop this task")
                 Button("Always continue") { respond(.approveForSession) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bar)
                     .help("Continue, and stop asking (Settings → Spending)")
                 Button("Continue") { respond(.approve) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
+                    .buttonStyle(AppButtonStyle(kind: .primary, height: 28))
                     .help("Use the less discounted providers for the rest of this task")
             } else {
-                Button("Deny") { respond(.deny) }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Theme.textSecondary)
+                QuietButton("Deny") { respond(.deny) }
                     .help("Do not run this action")
                 Button("Approve for session") { respond(.approveForSession) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bar)
                     .help("Approve this and identical actions for the rest of the session")
                 Button("Approve") { respond(.approve) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
+                    .buttonStyle(AppButtonStyle(kind: .primary, height: 28))
                     .help("Run this action once")
             }
         }
-        .controlSize(.regular)
         .disabled(chat.approvalInFlight)
     }
 
@@ -146,34 +138,41 @@ struct ApprovalCardView: View {
 
     // MARK: - Resolved
 
-    private var resolvedLine: some View {
-        HStack(spacing: 8) {
-            Image(systemName: item.decision == .deny ? Icons.failed : Icons.check)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(item.decision == .deny ? Theme.textTertiary : Theme.success)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            Text(resolvedText)
-                .font(Theme.Font.secondary)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .selectableText()
-            Spacer(minLength: 0)
+    /// "Approved · run: cargo test", a row among the activity's steps.
+    struct ResolvedLine: View {
+        let item: ApprovalItem
+
+        var body: some View {
+            let text = ApprovalCardView.resolvedText(item)
+            HStack(spacing: 8) {
+                Image(icon: item.decision == .deny ? Icons.failed : Icons.check)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(item.decision == .deny ? Theme.danger : Theme.textTertiary)
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .font(Theme.Font.secondary)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .selectableText()
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .help(item.request.details.isEmpty ? text : item.request.details)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(text)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .help(details.isEmpty ? resolvedText : details)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(resolvedText)
     }
 
-    private var resolvedText: String {
-        summary.isEmpty ? decisionLabel : "\(decisionLabel) · \(summary)"
+    static func resolvedText(_ item: ApprovalItem) -> String {
+        let summary = item.request.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        return summary.isEmpty ? decisionLabel(item) : "\(decisionLabel(item)) · \(summary)"
     }
 
-    private var decisionLabel: String {
-        if request.isDiscountDrop {
+    private static func decisionLabel(_ item: ApprovalItem) -> String {
+        if item.request.isDiscountDrop {
             switch item.decision {
             case .approve?: return "Continued"
             case .approveForSession?: return "Always continue"

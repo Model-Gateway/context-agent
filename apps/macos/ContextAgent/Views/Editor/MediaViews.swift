@@ -39,7 +39,7 @@ struct ImageDocumentView: View {
                     .frame(width: 110)
                 }
             } else if failed {
-                EmptyPlaceholder(systemImage: "photo", title: "Could not read \(url.lastPathComponent)", subtitle: "The file is not an image macOS can decode.", actionTitle: "Open with Default App") {
+                EmptyPlaceholder(systemImage: "image", title: "Could not read \(url.lastPathComponent)", subtitle: "The file is not an image macOS can decode.", actionTitle: "Open in default app") {
                     NSWorkspace.shared.open(url)
                 }
             } else {
@@ -92,8 +92,8 @@ struct PDFDocumentView: View {
                     .foregroundStyle(Theme.textSecondary)
                 Spacer(minLength: 8)
                 Button("Open in Preview") { NSWorkspace.shared.open(url) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(BareButtonStyle())
+                    .foregroundStyle(Theme.textPrimary)
             }
         }
         .accessibilityLabel("PDF \(url.lastPathComponent)")
@@ -140,21 +140,21 @@ struct BinaryDocumentView: View {
         let url = appState.fileURL(of: document, in: project)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
         EmptyPlaceholder(
-            systemImage: "doc.zipper",
+            systemImage: "file-archive",
             title: document.name,
             subtitle: "A binary file (\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))) the editor cannot show.",
-            actionTitle: "Open with Default App"
+            actionTitle: "Open in default app"
         ) {
             NSWorkspace.shared.open(url)
         }
-        .contextMenu {
-            Button("Reveal in Finder") { appState.reveal(path: document.path, in: project, action: .revealInFinder) }
-            Button("Copy Path") { appState.reveal(path: document.path, in: project, action: .copyPath) }
+        .rightClickMenu {
+            MenuEntry("Reveal in Finder", icon: Icons.reveal) { appState.reveal(path: document.path, in: project, action: .revealInFinder) }
+            MenuEntry("Copy path", icon: Icons.copy) { appState.reveal(path: document.path, in: project, action: .copyPath) }
         }
     }
 }
 
-/// The 28 pt bar under an image or PDF.
+/// The 34 pt bar under an image or PDF.
 private struct MediaStatusBar<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -162,10 +162,10 @@ private struct MediaStatusBar<Content: View>: View {
         HStack(spacing: 12) {
             content()
         }
-        .font(.system(size: 11.5, design: .monospaced))
-        .padding(.horizontal, 12)
-        .frame(height: 28)
-        .background(Theme.surface)
+        .font(Theme.Font.caption)
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .background(Theme.canvas)
         .hairline(.top)
     }
 }

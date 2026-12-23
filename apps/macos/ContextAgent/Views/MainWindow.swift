@@ -3,7 +3,8 @@ import AppKit
 
 /// The main window (ARCHITECTURE.md "Window layout"): the window-wide
 /// `TopBar` (52 pt, traffic lights at its left) over `SidebarView` (248 pt)
-/// · `DetailView` · `InspectorView` (320 pt, resizable) in one `HStack`, the toast
+/// · `DetailView` · `InspectorView` (320 pt, resizable) in one `HStack`, or
+/// `EditorModeView` while the top bar's switch is on Editor, the toast
 /// overlay (bottom-right), the ⌘K command palette overlay and the window configuration (frame autosave
 /// "Main", hidden-title-bar tweaks).
 struct MainWindow: View {
@@ -23,7 +24,11 @@ struct MainWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             TopBar()
-            panes
+            if appState.isEditorMode {
+                EditorModeView()
+            } else {
+                panes
+            }
         }
         // `.hiddenTitleBar` still insets content below the (invisible) title
         // bar; the top bar owns that strip itself, with the traffic lights
@@ -36,6 +41,7 @@ struct MainWindow: View {
         .overlay {
             if appState.paletteVisible {
                 CommandPalette()
+                    .blocksRightClickMenus()
                     .transition(.opacity)
             }
         }
@@ -53,30 +59,35 @@ struct MainWindow: View {
         .onAppear {
             AppCommands.installKeyMonitor(appState: appState)
         }
-        .alert(
-            appState.pendingDiscountDrop?.request.summary ?? "",
-            isPresented: discountDropPresented,
-            presenting: appState.pendingDiscountDrop
-        ) { pending in
-            Button("Continue") { answerDiscountDrop(pending, .approve) }
-                .keyboardShortcut(.defaultAction)
-            Button("Always Continue") { answerDiscountDrop(pending, .approveForSession) }
-            Button("Cancel", role: .cancel) { answerDiscountDrop(pending, .deny) }
-        } message: { pending in
-            Text("\(pending.request.details)\n\nContinue uses them for the rest of this task in “\(pending.chat.title)”. Always Continue stops asking; turn it back on in Settings → Spending.")
+        .confirm(discountDrop) { pending in
+            ConfirmDialog(
+                title: pending.request.summary,
+                message: "\(pending.request.details)\n\nContinue uses them for the rest of this task in “\(pending.chat.title)”. Always continue stops asking; turn it back on in Settings → Spending.",
+                buttons: [
+                    DialogButton("Always continue") { answerDiscountDrop(pending, .approveForSession) },
+                    DialogButton("Continue") { answerDiscountDrop(pending, .approve) },
+                ],
+                cancel: { answerDiscountDrop(pending, .deny) }
+            )
         }
     }
 
     /// A run's "go on at a much lower discount?" question (see
     /// `AppState.pendingDiscountDrop`).
-    private var discountDropPresented: Binding<Bool> {
+    private var discountDrop: Binding<DiscountDrop?> {
         Binding(
-            get: { appState.pendingDiscountDrop.map { $0.request.id != answeredDiscountDrop } ?? false },
+            get: { appState.pendingDiscountDrop.flatMap { $0.request.id == answeredDiscountDrop ? nil : DiscountDrop(chat: $0.chat, request: $0.request) } },
             set: { _ in }
         )
     }
 
-    private func answerDiscountDrop(_ pending: (chat: ChatState, request: ApprovalRequest), _ decision: ApprovalDecision) {
+    private struct DiscountDrop: Identifiable {
+        let chat: ChatState
+        let request: ApprovalRequest
+        var id: String { request.id }
+    }
+
+    private func answerDiscountDrop(_ pending: DiscountDrop, _ decision: ApprovalDecision) {
         answeredDiscountDrop = pending.request.id
         Task { await appState.respond(approval: pending.request.id, in: pending.chat, decision: decision) }
     }
@@ -353,7 +364,7 @@ private struct ToastView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: toast.kind.systemImage)
+            Image(icon: toast.kind.systemImage)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(toast.kind.tint)
                 .padding(.top, 1)
@@ -369,13 +380,16 @@ private struct ToastView: View {
                     appState.toasts.showDetails(toast)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
+                .font(.app(size: 12, weight: .medium))
                 .foregroundStyle(Theme.accent)
                 .padding(.top, 1)
             }
+            Spacer(minLength: 0)
             IconButton(Icons.close, label: "Dismiss", size: 11) {
                 appState.toasts.dismiss(toast.id)
             }
+            // Its 23 pt centred on the first line of text.
+            .padding(.vertical, -3)
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)

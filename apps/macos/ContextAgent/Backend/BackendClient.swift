@@ -544,9 +544,10 @@ final class BackendClient {
         return nil
     }
 
-    func gitLog(projectId: String, limit: Int = 20) async throws -> [GitLogEntry] {
+    /// `unpushed`: only the commits the upstream branch lacks.
+    func gitLog(projectId: String, limit: Int = 20, unpushed: Bool = false) async throws -> [GitLogEntry] {
         struct Log: Decodable { var commits: [GitLogEntry] }
-        let log: Log = try await request("git/log", params: object(["project_id": .string(projectId), "limit": .number(Double(limit))]))
+        let log: Log = try await request("git/log", params: object(["project_id": .string(projectId), "limit": .number(Double(limit)), "unpushed": .bool(unpushed)]))
         return log.commits
     }
 
@@ -601,6 +602,28 @@ final class BackendClient {
 
     func fileWrite(projectId: String, path: String, content: String, expectedHash: String? = nil) async throws -> FileWriteResult {
         try await request("file/write", params: object(["project_id": .string(projectId), "path": .string(path), "content": .string(content), "expected_hash": expectedHash.map { .string($0) }]))
+    }
+
+    /// `file/create`: an empty file, or a folder with `directory`; an
+    /// existing path is a `conflict` error.
+    func fileCreate(projectId: String, path: String, directory: Bool = false) async throws -> FileEntryResult {
+        try await request("file/create", params: object(["project_id": .string(projectId), "path": .string(path), "directory": .bool(directory)]))
+    }
+
+    /// `file/move`: renames or moves a file or folder, replacing nothing.
+    func fileMove(projectId: String, from: String, to: String) async throws -> FileEntryResult {
+        try await request("file/move", params: object(["project_id": .string(projectId), "from": .string(from), "to": .string(to)]))
+    }
+
+    /// `file/copy`: without `to`, "name copy.ext" beside the original.
+    func fileCopy(projectId: String, from: String, to: String? = nil) async throws -> FileEntryResult {
+        try await request("file/copy", params: object(["project_id": .string(projectId), "from": .string(from), "to": to.map { .string($0) }]))
+    }
+
+    /// `file/delete`: for good, a folder with everything in it.
+    @discardableResult
+    func fileDelete(projectId: String, path: String) async throws -> FileEntryResult {
+        try await request("file/delete", params: object(["project_id": .string(projectId), "path": .string(path)]))
     }
 
     func symbolsFind(projectId: String, query: String, mode: SymbolsFindMode = .prefix, limit: Int = 50) async throws -> [SymbolInfo] {

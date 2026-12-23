@@ -75,7 +75,8 @@ struct AssistantTurn: Identifiable, Equatable {
     var isThinking: Bool = false
     var step: Int = 0
     /// The run that produced this message; with `step` it names the model
-    /// request a Report is filed against (`gateway/report`).
+    /// request a Report is filed against (`gateway/report` adds the rest of
+    /// the exchange).
     var taskId: String?
     var thinkingStarted: Date?
     var thinkingDuration: TimeInterval?
@@ -344,6 +345,22 @@ struct Transcript: Equatable {
     }
 
     var last: TranscriptItem? { items.last }
+
+    /// The last assistant message with text since the most recent message the
+    /// user typed; nil when that message has no reply.
+    var lastReplyId: String? {
+        for item in items.reversed() {
+            switch item {
+            case .assistant(let turn) where !turn.text.isEmpty:
+                return turn.id
+            case .user(let turn) where !turn.isRuntime:
+                return nil
+            default:
+                continue
+            }
+        }
+        return nil
+    }
 
     /// True when `summary` is (or is contained in) the last assistant reply
     /// since the most recent user turn, ignoring whitespace differences.

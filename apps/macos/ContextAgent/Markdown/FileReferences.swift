@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 // File names in rendered markdown ("`index.html` — layout …") become small
-// chips styled like the outcome card's "Modified files" chips (a neutral
+// chips like the ones in your messages (a neutral
 // `Chip`: raised grey fill, file icon, secondary text): click opens the
 // file in the Editor tab, ⌘-click opens it in the default editor, and the
 // context menu offers those plus Show in Changes, Reveal in Finder and
@@ -133,9 +133,9 @@ extension MarkdownInline {
     /// spaces pad the name inside the chip without letting a line break
     /// separate the icon from it.
     private static func chip(name: String, path: String, index: Int) -> Text {
-        let icon = Text(Image(systemName: Icons.file)).font(.system(size: 10, weight: .medium))
+        let icon = Text(Image(icon: Icons.file)).font(.system(size: 10, weight: .medium))
         return Text("\u{00A0}\(icon)\u{202F}\(Text(verbatim: name))\u{00A0}")
-            .font(.system(size: 12, weight: .medium))
+            .font(.app(size: 12, weight: .medium))
             .foregroundStyle(Theme.textSecondary)
             .customAttribute(FileReferenceAttribute(index: index))
     }
@@ -280,13 +280,13 @@ private struct FileReferenceChipsModifier: ViewModifier {
                 NSCursor.pop()
             }
         }
-        .contextMenu {
-            Button("Open in Editor") { files.perform(path, .openInEditor) }
-            Button("Show in Changes") { files.perform(path, .showInChanges) }
-            Button("Open with Default Editor") { files.perform(path, .openWithEditor) }
-            Divider()
-            Button("Reveal in Finder") { files.perform(path, .revealInFinder) }
-            Button("Copy Path") { files.perform(path, .copyPath) }
+        .rightClickMenu {
+            MenuEntry("Open in Editor", icon: Icons.editor) { files.perform(path, .openInEditor) }
+            MenuEntry("Show in Changes", icon: Icons.changes) { files.perform(path, .showInChanges) }
+            MenuEntry("Open in default app", icon: Icons.openFull) { files.perform(path, .openWithEditor) }
+            MenuEntry.divider
+            MenuEntry("Reveal in Finder", icon: Icons.reveal) { files.perform(path, .revealInFinder) }
+            MenuEntry("Copy path", icon: Icons.copy) { files.perform(path, .copyPath) }
         }
         .help("\(path) — click to open in the Editor, ⌘-click to open with the default editor")
         .accessibilityLabel("File \(path)")

@@ -66,10 +66,10 @@ struct ProjectsView: View {
                 Task { await appState.chooseProject(newProject: true) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: Icons.newChat)
+                    Image(icon: Icons.newChat)
                         .font(.system(size: 12, weight: .semibold))
                     Text("New project")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(size: 13, weight: .semibold))
                 }
                 .padding(.horizontal, 4)
             }
@@ -83,26 +83,23 @@ struct ProjectsView: View {
     private var filterMenu: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
         let active = filter != .all
-        return Menu {
-            Picker("Show", selection: $filter) {
-                ForEach(ProjectFilter.allCases) { option in
-                    Text(option.title).tag(option)
-                }
+        return MenuButton(alignment: .trailing) {
+            MenuEntry.heading("Show")
+            for option in ProjectFilter.allCases {
+                MenuEntry(option.title, isChecked: option == filter) { filter = option }
             }
-            .pickerStyle(.inline)
-            Picker("Sort by", selection: $sort) {
-                ForEach(ProjectSort.allCases) { option in
-                    Text(option.title).tag(option)
-                }
+            MenuEntry.divider
+            MenuEntry.heading("Sort by")
+            for option in ProjectSort.allCases {
+                MenuEntry(option.title, isChecked: option == sort) { sort = option }
             }
-            .pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: Icons.filter)
+                Image(icon: Icons.filter)
                     .font(.system(size: 12, weight: .medium))
                 Text(active ? filter.title : "Filter")
                     .font(Theme.Font.secondary)
-                Image(systemName: Icons.chevronDown)
+                Image(icon: Icons.chevronDown)
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -113,9 +110,6 @@ struct ProjectsView: View {
             .overlay(shape.strokeBorder(active ? Theme.accent.opacity(0.5) : Theme.border, lineWidth: 1))
             .contentShape(shape)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .help("Filter and sort projects")
         .accessibilityLabel("Filter: \(filter.title), sorted by \(sort.title)")

@@ -72,8 +72,8 @@ struct CompletionItem: Identifiable, Hashable {
         switch source {
         case .server(let kind): return Self.systemImage(forSymbolKind: kind)
         case .symbol(let kind, _, _): return Self.systemImage(forSymbolKind: kind)
-        case .keyword: return "textformat"
-        case .word: return "text.word.spacing"
+        case .keyword: return "a-large-small"
+        case .word: return "whole-word"
         }
     }
 
@@ -87,16 +87,16 @@ struct CompletionItem: Identifiable, Hashable {
 
     static func systemImage(forSymbolKind kind: String) -> String {
         switch kind {
-        case "function", "method", "macro", "constructor": return "function"
-        case "struct", "class", "interface", "trait", "impl", "component", "type_parameter": return "shippingbox"
-        case "enum", "enum_member": return "list.bullet"
-        case "type_alias": return "t.square"
-        case "variable", "field", "constant", "property", "value": return "v.square"
+        case "function", "method", "macro", "constructor": return "square-function"
+        case "struct", "class", "interface", "trait", "impl", "component", "type_parameter": return "package"
+        case "enum", "enum_member": return "list"
+        case "type_alias": return "type"
+        case "variable", "field", "constant", "property", "value": return "variable"
         case "module", "namespace", "section", "file", "folder": return "folder"
-        case "keyword": return "textformat"
-        case "snippet": return "text.insert"
-        case "text": return "text.word.spacing"
-        default: return "circle.hexagongrid"
+        case "keyword": return "a-large-small"
+        case "snippet": return "text-cursor-input"
+        case "text": return "whole-word"
+        default: return "hexagon"
         }
     }
 }
@@ -128,7 +128,7 @@ final class CompletionController {
     private var localItems: [CompletionItem] = []
     private var remoteItems: [CompletionItem] = []
 
-    private static let rowHeight: CGFloat = 24
+    fileprivate static let rowHeight: CGFloat = 26
     private static let maxRows = 8
     private static let width: CGFloat = 440
 
@@ -225,7 +225,8 @@ final class CompletionController {
             anchor = textView.firstRect(forCharacterRange: NSRange(location: wordRange.location, length: 0), actualRange: nil)
         }
         let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
-        var x = anchor.minX - 30
+        // The names line up with the word being typed.
+        var x = anchor.minX - CompletionRow.nameInset - 1
         x = max(screen.minX, min(x, screen.maxX - Self.width))
         var y = anchor.minY - height - 4
         if y < screen.minY { y = anchor.maxY + 4 }
@@ -277,8 +278,8 @@ private struct CompletionListView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))
+        .background(Theme.sheet, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .padding(1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Completions")
@@ -290,37 +291,40 @@ private struct CompletionRow: View {
     var prefix: String
     var selected: Bool
 
+    /// Where the name starts: the margins, the icon and the gap after it.
+    static let nameInset: CGFloat = 5 + 8 + 14 + 9
+
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: item.systemImage)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(selected ? Theme.textPrimary : Theme.accent)
-                .frame(width: 16)
+        HStack(spacing: 9) {
+            Image(icon: item.systemImage)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 14)
                 .accessibilityHidden(true)
             label
-                .font(.system(size: 12.5, design: .monospaced))
+                .font(.code(size: 12.5))
                 .lineLimit(1)
             if let detail = item.detail {
                 Text(verbatim: detail)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(selected ? Theme.textPrimary.opacity(0.75) : Theme.textSecondary)
+                    .font(.code(size: 11.5))
+                    .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             Spacer(minLength: 8)
             if let path = item.path {
                 Text(verbatim: path)
-                    .font(.system(size: 11))
-                    .foregroundStyle(selected ? Theme.textPrimary.opacity(0.6) : Theme.textTertiary)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                     .truncationMode(.head)
                     .frame(maxWidth: 160, alignment: .trailing)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 24)
-        .background(selected ? Theme.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 8)
+        .frame(height: CompletionController.rowHeight)
+        .background(selected ? Theme.sheetHighlight : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.horizontal, 5)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.label)\(item.detail.map { ", \($0)" } ?? "")")

@@ -42,9 +42,14 @@ final class TreeSitterHighlighter {
             return nil
         }
         // Reads the storage at query time, so predicates see the current text.
-        let tokens = client.tokenProvider(with: { [storage] in storage.string.predicateTextProvider($0, $1) })
+        let resolved = client.tokenProvider(with: { [storage] in storage.string.predicateTextProvider($0, $1) })
+        // Neon's synchronous answers skip the queries' predicates: after an
+        // edit every Python name would match "a constructor starts with a
+        // capital". The asynchronous ones honour them.
+        let tokens = TokenProvider(syncValue: { _ in nil }, mainActorAsyncValue: { await resolved.async(isolation: MainActor.shared, $0) })
+        let isCode = !["bash", "css", "html", "json", "markdown", "toml", "yaml"].contains(grammar)
         let interface = ForegroundColorInterface(layoutManager: layoutManager, storage: storage) { token in
-            Self.kind(of: token, in: storage).map(color)
+            (isCode ? Self.codeKind(of: token, in: storage) : Self.kind(of: token, in: storage)).map(color)
         }
         let styler = TextSystemStyler(textSystem: interface, tokenProvider: tokens)
         self.styler = styler
@@ -115,6 +120,72 @@ final class TreeSitterHighlighter {
             }
         default: return nil
         }
+    }
+
+    /// In a programming language: colour is for keywords, literals, types and
+    /// the names of functions where they are defined. Calls and properties,
+    /// most of any code, stay in the text's colour.
+    private static func codeKind(of token: Token, in storage: NSTextStorage) -> SyntaxHighlighter.TokenKind? {
+        let name = token.name
+        let string = storage.string as NSString
+        guard token.range.length > 0, NSMaxRange(token.range) <= string.length else { return nil }
+        switch name.prefix(while: { $0 != "." }) {
+        case "property", "label": return nil
+        case "function", "method":
+            return name == "function.macro" || isDefinition(token.range, in: string) ? .function : nil
+        // `and`, `is`, `not in`.
+        case "operator": return isLetter(string.character(at: token.range.location)) ? .keyword : nil
+        // `class _Handler`: grammars tell types by their capital.
+        case "variable" where word(before: token.range.location, in: string) == "class": return .type
+        default: return kind(of: token, in: storage)
+        }
+    }
+
+    private static let definers: Set<String> = ["def", "fn", "func", "function", "fun"]
+
+    /// Whether the function named at `range` is defined there: after `def`
+    /// and the like, before `= …` or `: …` (a function in a variable), or
+    /// with a body right after its parameters (a JavaScript method).
+    private static func isDefinition(_ range: NSRange, in string: NSString) -> Bool {
+        if let word = word(before: range.location, in: string), definers.contains(word) { return true }
+        var index = NSMaxRange(range)
+        let end = min(string.length, index + 400)
+        func skipSpaces() { while index < end, string.character(at: index) == 0x20 { index += 1 } }
+        skipSpaces()
+        guard index < end else { return false }
+        let next = string.character(at: index)
+        if next == UInt16(UInt8(ascii: "=")) || next == UInt16(UInt8(ascii: ":")) {
+            return index + 1 < end && ![next, UInt16(UInt8(ascii: ":"))].contains(string.character(at: index + 1))
+        }
+        // Go: `func (s *Server) name(…)`.
+        if range.location >= 2, string.character(at: range.location - 1) == 0x20, string.character(at: range.location - 2) == UInt16(UInt8(ascii: ")")) {
+            let line = string.lineRange(for: NSRange(location: range.location, length: 0))
+            if string.substring(with: line).hasPrefix("func ") { return true }
+        }
+        guard next == UInt16(UInt8(ascii: "(")), range.location == 0 || string.character(at: range.location - 1) != UInt16(UInt8(ascii: ".")) else { return false }
+        var depth = 0
+        while index < end {
+            let unit = string.character(at: index)
+            index += 1
+            if unit == UInt16(UInt8(ascii: "(")) { depth += 1 }
+            if unit == UInt16(UInt8(ascii: ")")) { depth -= 1 }
+            if depth == 0 { break }
+        }
+        skipSpaces()
+        return index < end && string.character(at: index) == UInt16(UInt8(ascii: "{"))
+    }
+
+    /// The word that ends, spaces aside, right before `location` on its line.
+    private static func word(before location: Int, in string: NSString) -> String? {
+        var end = location
+        while end > 0, string.character(at: end - 1) == 0x20 { end -= 1 }
+        var start = end
+        while start > 0, end - start < 12, isLetter(string.character(at: start - 1)) { start -= 1 }
+        return end < location && start < end ? string.substring(with: NSRange(location: start, length: end - start)) : nil
+    }
+
+    private static func isLetter(_ unit: unichar) -> Bool {
+        (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A)
     }
 
     private static func startsWithDigit(_ range: NSRange, in storage: NSTextStorage) -> Bool {

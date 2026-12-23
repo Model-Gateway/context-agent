@@ -2,9 +2,9 @@ import SwiftUI
 import AppKit
 
 /// Sub-agents deployed by the Ultra effort tier (one `spawn_agents` call):
-/// a header "◈ 3 agents, 2 running ⌄" with the elapsed time at the right,
-/// then one row per agent (24 pt icon with a spinner while it runs, the
-/// agent's name, a mode chip, its status and time). Clicking a row shows the
+/// a card with a header "3 agents, 2 running ⌄" and the elapsed time at the
+/// right, then one row per agent (a spinner while it runs, else its verdict,
+/// the agent's name, a mode chip, its status and time). Clicking a row shows the
 /// agent in the Inspector Agents tab (`AgentsTab`).
 struct AgentTimelineView: View {
     var group: AgentGroup
@@ -13,9 +13,6 @@ struct AgentTimelineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded: Bool
 
-    private static let columnInset: CGFloat = 6
-    private static let iconSize: CGFloat = 24
-    private static let rowPadding: CGFloat = 6
     private static let recentWindow: TimeInterval = 120
 
     init(group: AgentGroup) {
@@ -42,11 +39,12 @@ struct AgentTimelineView: View {
             header
             if isExpanded {
                 rows
-                    .padding(.top, 2)
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous))
+        .chatCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Agents, \(group.headline)")
     }
@@ -57,30 +55,24 @@ struct AgentTimelineView: View {
         Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { isExpanded.toggle() }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: Icons.agents)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(group.isOpen ? Theme.accent : Theme.textPrimary)
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                    .accessibilityHidden(true)
+            HStack(spacing: 6) {
                 Text(group.headline)
-                    .font(Theme.Font.body)
+                    .font(.app(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Image(systemName: Icons.chevronDown)
-                    .font(.system(size: 11, weight: .semibold))
+                Image(icon: Icons.chevronDown)
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .rotationEffect(.degrees(isExpanded ? 0 : -90))
                     .accessibilityHidden(true)
                 Spacer(minLength: 12)
                 elapsed
             }
-            .padding(.horizontal, Self.columnInset)
-            .padding(.vertical, Self.rowPadding)
+            .padding(.horizontal, 14)
+            .frame(height: 40)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverHighlight()
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint("Shows or hides the agents")
     }
@@ -96,8 +88,8 @@ struct AgentTimelineView: View {
                 Text(TranscriptFormat.duration(max(0, group.elapsed)))
             }
         }
-        .font(Theme.Font.secondary)
-        .foregroundStyle(Theme.textSecondary)
+        .font(Theme.Font.caption)
+        .foregroundStyle(Theme.textTertiary)
         .monospacedDigit()
         .accessibilityLabel("Elapsed")
     }
@@ -111,24 +103,9 @@ struct AgentTimelineView: View {
                     guard let chat = appState.selectedChat else { return }
                     appState.showAgent(agent.id, in: chat)
                 }
+                .hairline(.top)
             }
         }
-        .background(alignment: .topLeading) {
-            connector
-        }
-    }
-
-    /// The 1 px line behind the icon column, like the tool timeline's.
-    private var connector: some View {
-        let iconCentre = Self.columnInset + Self.iconSize / 2
-        return Rectangle()
-            .fill(Theme.border)
-            .frame(width: 1)
-            .padding(.leading, iconCentre - 0.5)
-            .padding(.top, Self.rowPadding + Self.iconSize / 2)
-            .padding(.bottom, Self.rowPadding + Self.iconSize / 2)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 
@@ -139,39 +116,32 @@ private struct AgentRow: View {
     let isSelected: Bool
     let open: () -> Void
 
+    @Environment(\.isCompactChat) private var isCompact
     @State private var hovering = false
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
                 AgentStatusIcon(agent: agent)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(agent.name)
-                            .font(Theme.Font.body)
+                            .font(Theme.Font.secondary)
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
-                        Chip(agent.mode.label, systemImage: agent.modeIcon)
+                        if !isCompact { Chip(agent.mode.label, systemImage: agent.modeIcon) }
                     }
                     AgentDetailLine(agent: agent)
                 }
                 Spacer(minLength: 12)
                 AgentElapsed(agent: agent)
-                Image(systemName: Icons.chevronRight)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .opacity(hovering || isSelected ? 1 : 0)
-                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-                .fill(hovering || isSelected ? Theme.surfaceRaised.opacity(hovering ? 1 : 0.6) : Color.clear)
-        )
+        .background(hovering || isSelected ? Theme.surfaceRaised.opacity(0.6) : Color.clear)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
@@ -196,9 +166,9 @@ struct AgentStatusIcon: View {
             RoundedRectangle(cornerRadius: size / 4, style: .continuous)
                 .fill(agent.statusBackground)
             if agent.status.isRunning {
-                BrailleSpinner(size: size * 0.46, tint: agent.waitingForApproval ? Theme.warning : Theme.accent)
+                ActivitySpinner(size: size / 2, tint: agent.waitingForApproval ? Theme.warning : Theme.accent)
             } else {
-                Image(systemName: agent.statusIcon)
+                Image(icon: agent.statusIcon)
                     .font(.system(size: size / 2, weight: .medium))
                     .foregroundStyle(agent.statusTint)
             }

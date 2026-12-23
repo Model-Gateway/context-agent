@@ -111,7 +111,7 @@ struct SpendingSettingsSection: View {
                 Button {
                     limits.append(LimitDraft(model: suggestedModel))
                 } label: {
-                    Label("Add model limit", systemImage: Icons.addCustom)
+                    Label("Add model limit", icon: Icons.addCustom)
                 }
                 Button("Save") { save() }
                     .keyboardShortcut(.defaultAction)
@@ -283,7 +283,7 @@ private struct GatewayPriceLimitGroup: View {
                             showAll.toggle()
                             filter = ""
                         } label: {
-                            Label(showAll ? "Show models with a limit" : "Show all \(rows.count) models", systemImage: showAll ? Icons.chevronUp : Icons.chevronDown)
+                            Label(showAll ? "Show models with a limit" : "Show all \(rows.count) models", icon: showAll ? Icons.chevronUp : Icons.chevronDown)
                         }
                     }
                     Button("Save") { save() }

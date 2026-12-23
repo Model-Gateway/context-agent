@@ -403,7 +403,7 @@ extension AppState {
                     for path in paths {
                         let project = await self.openProject(path: path, host: host, select: false, restoreSession: false, initGit: false)
                         if let project, project.id == last, self.selectedProjectId == nil {
-                            self.select(project: project.id)
+                            self.selectRestoredProject(project.id)
                         }
                     }
                 }

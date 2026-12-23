@@ -11,13 +11,13 @@ struct SentPromptView: View {
 
     var body: some View {
         DisclosureRow(isExpanded: $isExpanded) {
-            Image(systemName: Icons.prompt)
-                .font(.system(size: 12, weight: .medium))
+            Image(icon: Icons.prompt)
+                .font(.system(size: 11.5))
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityHidden(true)
             Text("Full prompt")
                 .font(Theme.Font.secondary)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Theme.textTertiary)
             Text(summary)
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.textTertiary)
@@ -62,7 +62,7 @@ private struct SentPromptMessageRow: View {
     var body: some View {
         DisclosureRow(isExpanded: $isExpanded) {
             Text(title)
-                .font(Theme.Font.mono)
+                .font(Theme.Font.monoSmall)
                 .foregroundStyle(Theme.textSecondary)
             Text(detail)
                 .font(Theme.Font.caption)
@@ -73,7 +73,7 @@ private struct SentPromptMessageRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(Self.blocks(message.text).enumerated()), id: \.offset) { _, block in
                     Text(verbatim: block)
-                        .font(Theme.Font.mono)
+                        .font(Theme.Font.monoSmall)
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

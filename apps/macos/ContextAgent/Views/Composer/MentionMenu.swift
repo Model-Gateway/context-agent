@@ -204,7 +204,7 @@ struct MentionMenu: View {
             case .app(nil):
                 AppIcon(symbol: Icons.mcp, size: 24)
             case .file:
-                Image(systemName: Icons.file)
+                Image(icon: Icons.file)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 24, height: 24)

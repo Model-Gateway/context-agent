@@ -53,9 +53,12 @@ struct TailWindow: Equatable {
 
     /// The list changed to `count` items. Removals (a rewind) and bulk
     /// loads (history) start over at the tail; items appended while
-    /// following extend the window.
+    /// following extend the window, and a few that joined another row (an
+    /// answered approval) shorten it.
     mutating func sync(count: Int) {
-        if count < upper || lower > count || (followsTail && count - upper > page) {
+        if followsTail, count < upper, upper - count <= 3, lower < count {
+            upper = count
+        } else if count < upper || lower > count || (followsTail && count - upper > page) {
             reset(count: count)
         } else if followsTail {
             upper = count

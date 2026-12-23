@@ -44,10 +44,17 @@ final class EditorDocument: Identifiable {
     /// With `pendingLine`: the 1-based UTF-16 column and length to select on
     /// it (a find-in-files match); nil puts the cursor at the line's start.
     @ObservationIgnored var pendingSelection: (column: Int, length: Int)?
+    /// The selection and scroll position its text view had when another tab
+    /// or screen took its place; the next view opens there.
+    @ObservationIgnored var place: (selection: NSRange, scroll: NSPoint)?
     /// Bumped whenever `text` was replaced from outside the text view (load,
     /// reload), so the view knows to take it over.
     var revision = 0
     var isDirty = false
+    /// What Tab inserts, "\t", "  " or "    ", from the file's own indentation.
+    private(set) var indentUnit = "    "
+    /// The same in words, for the status bar.
+    var indentation: String { indentUnit == "\t" ? "Tabs" : "Spaces: \(indentUnit.count)" }
 
     /// Symbol under the cursor from the index, for the status bar.
     var cursorSymbol: SymbolInfo?
@@ -88,7 +95,9 @@ final class EditorDocument: Identifiable {
     /// The text view's edits.
     func edited(_ newText: String) {
         text = newText
-        isDirty = newText != savedText
+        // Only when it changes: the tab strip watches it.
+        let edited = newText != savedText
+        if edited != isDirty { isDirty = edited }
         lspDirty = true
     }
 
@@ -96,6 +105,7 @@ final class EditorDocument: Identifiable {
     func load(_ content: FileContent) {
         text = content.content
         savedText = content.content
+        indentUnit = Self.detectIndent(in: text)
         hash = content.hash
         truncated = content.truncated
         languageName = content.language
@@ -109,6 +119,37 @@ final class EditorDocument: Identifiable {
         lspDirty = true
         revision += 1
     }
+
+    /// The document of the same file under its new path (the file or a
+    /// folder above it was renamed): the buffer, unsaved edits included,
+    /// and the cursor carry over.
+    func moved(to newPath: String) -> EditorDocument {
+        let document = EditorDocument(path: newPath)
+        document.text = text
+        document.savedText = savedText
+        document.indentUnit = indentUnit
+        document.hash = hash
+        document.truncated = truncated
+        document.loading = loading
+        document.loadError = loadError
+        document.conflict = conflict
+        document.isDirty = isDirty
+        document.cursorLine = cursorLine
+        document.cursorColumn = cursorColumn
+        document.pendingLine = cursorLine
+        document.lspDirty = true
+        return document
+    }
+
+    /// A tab when the first indented line uses one, else its space count (2 or 4).
+    private static func detectIndent(in text: String) -> String {
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true).prefix(400) {
+            if line.hasPrefix("\t") { return "\t" }
+            let spaces = line.prefix { $0 == " " }.count
+            if spaces > 0 { return spaces == 2 || spaces == 3 ? "  " : "    " }
+        }
+        return "    "
+    }
 }
 
 /// The documents open in one project's Editor tab.
@@ -118,6 +159,8 @@ final class EditorWorkspace {
     let projectId: String
     var documents: [EditorDocument] = []
     var selectedPath: String?
+    /// Find in files, the editor's Search pane.
+    let search = FileSearch()
 
     init(projectId: String) {
         self.projectId = projectId
@@ -180,12 +223,22 @@ extension AppState {
         }
         select(project: project.id, restoreSession: false)
         sidebarItem = .editor
+        Self.focusCode()
         guard document.kind == .text else {
             document.loading = false
             return
         }
         if isNew || document.loadError != nil {
             Task { await load(document, in: project) }
+        }
+    }
+
+    /// Puts the cursor in the open file, once the composer beside it, which
+    /// takes the keyboard when it appears, has had its turn.
+    static func focusCode() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            guard let window = NSApp.keyWindow, let textView = window.contentView.flatMap(TextFind.first(in:)) as? CodeTextView else { return }
+            window.makeFirstResponder(textView)
         }
     }
 
@@ -268,6 +321,37 @@ extension AppState {
         document.autoSave?.cancel()
         if document.lspServer != nil {
             Task { try? await project.backend.lspClose(projectId: project.id, path: document.path) }
+        }
+    }
+
+    /// `old` (a file, or a folder with files open) is now `new`: the open
+    /// documents follow it, keeping their place in the tab strip.
+    func documentsMoved(from old: String, to new: String, in project: ProjectState) {
+        guard let workspace = editors[project.id] else { return }
+        for (index, document) in workspace.documents.enumerated() where document.path == old || document.path.hasPrefix(old + "/") {
+            let moved = document.moved(to: new + document.path.dropFirst(old.count))
+            document.lspSync?.cancel()
+            document.autoSave?.cancel()
+            if document.lspServer != nil {
+                Task { try? await project.backend.lspClose(projectId: project.id, path: document.path) }
+            }
+            workspace.documents[index] = moved
+            if workspace.selectedPath == document.path { workspace.selectedPath = moved.path }
+            guard moved.kind == .text else { continue }
+            if moved.loading || moved.loadError != nil {
+                Task { await load(moved, in: project) }
+            } else {
+                connectLanguageServer(moved, in: project)
+            }
+        }
+    }
+
+    /// `path` (a file, or a folder with files open) was deleted: its tabs
+    /// close without asking, whatever they held.
+    func documentsDeleted(at path: String, in project: ProjectState) {
+        guard let workspace = editors[project.id] else { return }
+        for document in workspace.documents where document.path == path || document.path.hasPrefix(path + "/") {
+            discard(document, in: project)
         }
     }
 
@@ -479,8 +563,12 @@ extension AppState {
         }
     }
 
-    /// Opens the Inspector Files tab (the Editor's empty state).
+    /// Shows the project's files: the editor's left pane, or the Inspector Files tab.
     func showFilesTab() {
+        if isEditorMode {
+            editorPanel = .files
+            return
+        }
         inspectorVisible = true
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             inspectorTab = .files

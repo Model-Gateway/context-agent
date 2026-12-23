@@ -36,7 +36,7 @@ private struct AttachmentChip: View {
         HStack(spacing: 6) {
             icon
             Text(verbatim: attachment.name)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.app(size: 12.5, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -104,7 +104,7 @@ private struct AttachmentChip: View {
 
     private func presentCard() {
         guard let view = anchor.view else { return }
-        HoverCardPanel.shared.show(AttachmentHoverCard(attachment: attachment, preview: preview), beside: view, placement: .below)
+        HoverCardPanel.shared.show(AttachmentHoverCard(attachment: attachment, preview: preview), beside: view)
     }
 
     private func hideCard() {
@@ -130,7 +130,7 @@ struct AttachmentHoverCard: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: attachment.name)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.app(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                     .truncationMode(.middle)
@@ -140,7 +140,7 @@ struct AttachmentHoverCard: View {
                         .resizable()
                         .frame(width: 12, height: 12)
                     Text(verbatim: metaLine)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .font(.code(size: 10.5, weight: .medium))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                 }
@@ -170,12 +170,12 @@ struct AttachmentHoverCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let title {
                         Text(verbatim: title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2)
                     }
                     Text(verbatim: text)
-                        .font(monospaced ? .system(size: 10.5, design: .monospaced) : .system(size: 11))
+                        .font(monospaced ? .code(size: 10.5) : .app(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(2)
                         // Overflows the box and is clipped under the fade, never "…".
@@ -196,12 +196,12 @@ struct AttachmentHoverCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                         HStack(spacing: 6) {
-                            Image(systemName: entry.1 ? Icons.folder : "doc")
+                            Image(icon: entry.1 ? Icons.folder : "file")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Theme.textTertiary)
                                 .frame(width: 12)
                             Text(verbatim: entry.0)
-                                .font(.system(size: 11.5))
+                                .font(.app(size: 11.5))
                                 .foregroundStyle(Theme.textSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -209,7 +209,7 @@ struct AttachmentHoverCard: View {
                     }
                     if more > 0 {
                         Text("+\(more) more")
-                            .font(.system(size: 11))
+                            .font(.app(size: 11))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -247,8 +247,8 @@ struct AttachmentDropHighlight: View {
             .strokeBorder(Theme.accent, lineWidth: 1.5)
             .background(Theme.accent.opacity(0.05), in: shape)
             .overlay {
-                Label("Drop to attach", systemImage: "paperclip")
-                    .font(.system(size: 12.5, weight: .medium))
+                Label("Drop to attach", icon: "paperclip")
+                    .font(.app(size: 12.5, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)

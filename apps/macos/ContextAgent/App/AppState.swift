@@ -28,6 +28,12 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the editor's left pane shows, one icon of its rail each.
+enum EditorPanel: String, CaseIterable, Identifiable {
+    case files, search, changes
+    var id: String { rawValue }
+}
+
 enum InspectorTab: String, CaseIterable, Identifiable {
     case run, files, terminal, agents, browser
     var id: String { rawValue }
@@ -44,8 +50,8 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .run: return Icons.chart
-        case .files: return Icons.folder
+        case .run: return "activity"
+        case .files: return "files"
         case .terminal: return Icons.terminal
         case .agents: return Icons.agents
         case .browser: return Icons.browser
@@ -55,7 +61,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 
 /// Context-menu actions on a repository path.
 enum PathAction {
-    case showInChanges, revealInFinder, openWithEditor, openInEditor, copyPath
+    case showInChanges, revealInFinder, openWithEditor, openInEditor, copyPath, copyRelativePath
 }
 
 enum BackendFailure: Equatable {
@@ -129,11 +135,45 @@ final class AppState {
     var selectedSessionId: String?
     var sidebarItem: SidebarItem = .welcome {
         didSet {
+            if sidebarItem == .editor, oldValue != .editor { agentItem = oldValue }
             guard sidebarItem.isProjectTab, let project = selectedProject else { return }
             project.lastTab = sidebarItem
             preferences.lastTab[project.id] = sidebarItem.rawValue
         }
     }
+    /// The window's two modes (the Agent | Editor switch at the left of the
+    /// top bar). The editor is one more project tab (`SidebarItem.editor`), so
+    /// it is remembered per project like the others; Agent returns to the
+    /// screen it was left from.
+    var isEditorMode: Bool { sidebarItem == .editor && selectedProject != nil }
+    @ObservationIgnored private var agentItem: SidebarItem = .chat
+    func setEditorMode(_ editing: Bool) {
+        guard editing != isEditorMode, selectedProject != nil else { return }
+        sidebarItem = editing ? .editor : agentItem
+    }
+    /// ⌃⌘S and ⇧⌘I, and the top bar's pane button: the side panes of the
+    /// mode the window is in.
+    func toggleLeftPane() {
+        if isEditorMode {
+            editorPanel = editorPanel == nil ? .files : nil
+        } else {
+            sidebarVisible.toggle()
+        }
+    }
+    func toggleRightPane() {
+        if isEditorMode {
+            editorChatVisible.toggle()
+        } else {
+            inspectorVisible.toggle()
+        }
+    }
+    /// The editor's left pane; nil while it is closed (a click on the
+    /// selected icon of the rail).
+    var editorPanel: EditorPanel? = .files
+    /// The chat at the editor's right.
+    var editorChatVisible = true
+    /// The terminal under the editor.
+    var editorTerminalVisible = false
     var sidebarVisible: Bool { didSet { preferences.sidebarVisible = sidebarVisible } }
     var inspectorVisible: Bool { didSet { preferences.inspectorVisible = inspectorVisible } }
     var inspectorWidth: CGFloat { didSet { preferences.inspectorWidth = Double(inspectorWidth) } }
@@ -192,7 +232,7 @@ final class AppState {
     let gateway: GatewayState
     /// Sparkle self-updates (App/Updater.swift).
     let updater: Updater
-    /// models.dev metadata: display names and the picker's hover cards.
+    /// models.dev metadata: display names and the model card in the right sidebar.
     let modelsDev = ModelsDevCatalog()
 
     @ObservationIgnored var gitRefreshTasks: [String: Task<Void, Never>] = [:]
@@ -278,11 +318,26 @@ final class AppState {
 
     // MARK: - Derived
 
+    /// Brings the selected chat in front: the pane beside the code in the
+    /// editor, the Chat tab otherwise.
+    func showChat() {
+        if isEditorMode {
+            editorChatVisible = true
+        } else if sidebarItem != .chat {
+            sidebarItem = .chat
+        }
+    }
+
     /// Runs `command` in a new terminal tab of the selected project and shows
-    /// the Inspector Terminal tab (the play button on shell code blocks).
+    /// it: under the editor, or in the Inspector Terminal tab (the play button
+    /// on shell code blocks).
     func runInTerminal(_ command: String) {
         guard let project = selectedProject else { return }
         terminals(for: project).newSession(running: command)
+        if isEditorMode {
+            editorTerminalVisible = true
+            return
+        }
         inspectorVisible = true
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             inspectorTab = .terminal
@@ -290,9 +345,11 @@ final class AppState {
     }
 
     /// Shows a sub-agent of `chat` in the Inspector Agents tab (clicking an
-    /// agent row in the transcript).
+    /// agent row in the transcript). The editor has no Inspector, so from
+    /// there the chat opens in Agent mode.
     func showAgent(_ agentId: String, in chat: ChatState) {
         chat.inspectedAgentId = agentId
+        if isEditorMode { sidebarItem = .chat }
         inspectorVisible = true
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             inspectorTab = .agents
@@ -694,11 +751,13 @@ final class AppState {
     }
 
     /// Selects a project reopened at launch without pulling the user off
-    /// Welcome, Projects or Account if they went there while it loaded.
-    private func selectRestoredProject(_ id: String) {
+    /// Welcome, Projects or Account if they went there while it loaded. The
+    /// window comes back in the editor when the project was left there.
+    func selectRestoredProject(_ id: String) {
         let item = sidebarItem
+        let wasInEditor = project(for: id)?.lastTab == .editor
         select(project: id)
-        if !item.isProjectTab { sidebarItem = item }
+        if !item.isProjectTab { sidebarItem = item } else if wasInEditor { sidebarItem = .editor }
     }
 
     private func reopenProjectsInPlace() async {
@@ -1022,8 +1081,15 @@ final class AppState {
             restoringSessionId = nil
             preferences.lastSelectedProjectId = id
         }
-        sidebarItem = project.lastTab.isProjectTab ? project.lastTab : .chat
-        composerFocusToken += 1
+        // Choosing a project never switches between Agent and Editor mode; in
+        // the editor the cursor stays in the code.
+        if sidebarItem == .editor {
+            project.lastTab = .editor
+            preferences.lastTab[id] = SidebarItem.editor.rawValue
+        } else {
+            sidebarItem = project.lastTab.isProjectTab && project.lastTab != .editor ? project.lastTab : .chat
+            composerFocusToken += 1
+        }
         refreshAttention()
         guard let last else { return }
         if let ready, selectedSessionId == ready {
@@ -1058,7 +1124,7 @@ final class AppState {
         }
         selectedSessionId = id
         restoringSessionId = nil
-        sidebarItem = .chat
+        showChat()
         composerFocusToken += 1
         if let id {
             preferences.lastSelectedSession[project.id] = id
@@ -1107,7 +1173,7 @@ final class AppState {
         selectedSessionId = nil
         restoringSessionId = nil
         preferences.lastSelectedSession.removeValue(forKey: project.id)
-        sidebarItem = .chat
+        showChat()
         composerFocusToken += 1
     }
 
@@ -1292,7 +1358,7 @@ final class AppState {
             if selectedProjectId == project.id {
                 selectedSessionId = summary.id
                 preferences.lastSelectedSession[project.id] = summary.id
-                sidebarItem = .chat
+                showChat()
             }
             return chat
         } catch {
@@ -1306,6 +1372,7 @@ final class AppState {
         let item = UserTurn(text: prompt.text, images: prompt.images, files: prompt.files)
         chat.transcript.append(.user(item))
         chat.pendingUserItemId = item.id
+        chat.requestedModel = project.info.model
         chat.lastError = nil
         chat.lastErrorKind = nil
         chat.historyError = nil
@@ -1384,7 +1451,7 @@ final class AppState {
         return isReady(project)
     }
 
-    /// Hover pencil / context menu: the bubble becomes an editor.
+    /// Hover pencil / context menu: the card becomes an editor.
     func beginEdit(turn: UserTurn, in chat: ChatState) {
         guard turn.isRewindable else {
             toasts.show("This message cannot be edited yet.", kind: .info)
@@ -1549,8 +1616,10 @@ final class AppState {
             submitEdit(in: chat)
             return
         }
-        // Changes tab with a commit message typed: ⌘⏎ commits.
-        if sidebarItem == .changes, let project = selectedProject, project.isGitRepository,
+        // Changes tab with a commit message typed: ⌘⏎ commits. Beside the
+        // editor's chat, only from the message itself.
+        if let project = selectedProject, project.isGitRepository,
+           sidebarItem == .changes || (isEditorMode && project.commitBoxFocused),
            !project.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Task { await commitFromBox(in: project) }
             return
@@ -1625,6 +1694,14 @@ final class AppState {
                 Task { await project.refreshStatus() }
             }
         }
+    }
+
+    /// `config/get`: re-reads the configuration, e.g. for the Model settings,
+    /// whose models.dev limits load in the background after `initialize`.
+    func refreshConfig() async {
+        guard connection.isReady, let result = try? await backend.configGet() else { return }
+        config = result
+        connection = .ready(result)
     }
 
     // MARK: - MCP servers (Settings)

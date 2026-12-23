@@ -19,7 +19,7 @@ struct ConnectModelCard: View {
         let model = appState.config?.model
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: Icons.key)
+                Image(icon: Icons.key)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.warning)
                     .accessibilityHidden(true)
@@ -94,7 +94,7 @@ struct ConnectModelCard: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("Open Settings → Model")
-                    Image(systemName: Icons.externalLink)
+                    Image(icon: Icons.externalLink)
                         .font(.system(size: 10, weight: .semibold))
                 }
                 .font(Theme.Font.secondary)

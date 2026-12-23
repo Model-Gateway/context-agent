@@ -41,15 +41,12 @@ struct BillingSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refresh() }
         }
-        .confirmationDialog(
-            "Buy \(confirmBalancePlan?.name ?? "this plan") from your balance?",
-            isPresented: Binding(get: { confirmBalancePlan != nil }, set: { if !$0 { confirmBalancePlan = nil } }),
-            presenting: confirmBalancePlan
-        ) { plan in
-            Button("Pay \(plan.priceTitle) from balance") { subscribe(plan, fromBalance: true) }
-            Button("Cancel", role: .cancel) {}
-        } message: { plan in
-            Text("\(plan.priceTitle) is taken from your credit balance now and the plan starts at once.")
+        .confirm($confirmBalancePlan) { plan in
+            ConfirmDialog(
+                title: "Buy \(plan.name) from your balance?",
+                message: "\(plan.priceTitle) is taken from your credit balance now and the plan starts at once.",
+                buttons: [DialogButton("Pay \(plan.priceTitle) from balance") { subscribe(plan, fromBalance: true) }]
+            )
         }
     }
 

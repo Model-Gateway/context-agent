@@ -13,6 +13,7 @@ struct QuestionCardView: View {
     var chat: ChatState
 
     @Environment(AppState.self) private var appState
+    @Environment(\.isCompactChat) private var isCompact
     /// Chosen option labels per question index.
     @State private var selected: [Int: Set<String>] = [:]
     /// The "Other" text per question index.
@@ -28,12 +29,12 @@ struct QuestionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Image(systemName: "questionmark.bubble")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Theme.warning)
+                Image(icon: "message-circle-question-mark")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
                 Text(questions.count == 1 ? "The agent has a question" : "The agent has \(questions.count) questions")
-                    .font(Theme.Font.heading)
+                    .font(.app(size: 14, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
             }
@@ -51,7 +52,7 @@ struct QuestionCardView: View {
 
             if let error = chat.questionError, !error.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: Icons.warning)
+                    Image(icon: Icons.warning)
                         .font(.system(size: 12, weight: .medium))
                         .accessibilityHidden(true)
                     Text("Could not send the answer: \(error)")
@@ -64,13 +65,9 @@ struct QuestionCardView: View {
 
             buttons
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
-                .strokeBorder(Theme.warning, lineWidth: 1)
-        )
+        .chatCard(radius: Theme.Metrics.radiusLarge, shadow: true)
         .disabled(chat.questionInFlight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("The agent asks: " + questions.map(\.question).joined(separator: " "))
@@ -120,10 +117,20 @@ struct QuestionCardView: View {
                 if !question.multiSelect, !value.isEmpty { selected[index] = [] }
             }
         )
-        return TextField(question.options.isEmpty ? "Your answer" : "Other…", text: binding, axis: .vertical)
+        return TextField("", text: binding, axis: .vertical)
             .textFieldStyle(.plain)
             .font(Theme.Font.secondary)
             .lineLimit(1...4)
+            // A field that grows draws its own prompt as dark as an answer.
+            .overlay(alignment: .topLeading) {
+                if binding.wrappedValue.isEmpty {
+                    Text(question.options.isEmpty ? "Your answer" : "Other…")
+                        .font(Theme.Font.secondary)
+                        .foregroundStyle(Theme.textTertiary)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
@@ -157,32 +164,28 @@ struct QuestionCardView: View {
 
     private var buttons: some View {
         HStack(spacing: 10) {
-            Text("Or reply in the message box below")
+            Text(isCompact ? "Or reply below" : "Or reply in the message box below")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.textTertiary)
             Spacer(minLength: 0)
             if chat.questionInFlight {
                 HStack(spacing: 6) {
-                    BrailleSpinner(size: 12)
+                    ActivitySpinner()
                     Text("Sending…")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .padding(.trailing, 4)
             }
-            Button("Skip") { send(answers: nil) }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Theme.textSecondary)
+            QuietButton("Skip") { send(answers: nil) }
                 .help("Let the agent decide by itself")
             if !answersOnClick || other[0].map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) == true {
                 Button("Submit", action: submit)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
+                    .buttonStyle(AppButtonStyle(kind: .primary, height: 28))
                     .disabled(!canSubmit)
                     .help("Send your answers to the agent")
             }
         }
-        .controlSize(.regular)
     }
 
     private func submit() {
@@ -214,8 +217,8 @@ private struct OptionRow: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: mark)
-                    .font(.system(size: 13, weight: .medium))
+                Image(icon: mark)
+                    .font(.system(size: 12.5))
                     .foregroundStyle(isSelected ? Theme.accent : Theme.textTertiary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -250,8 +253,8 @@ private struct OptionRow: View {
     }
 
     private var mark: String {
-        if multiSelect { return isSelected ? "checkmark.square.fill" : "square" }
-        return isSelected ? "largecircle.fill.circle" : "circle"
+        if multiSelect { return isSelected ? "square-check-fill" : "square" }
+        return isSelected ? "radio-on" : "circle"
     }
 }
 

@@ -220,14 +220,14 @@ private struct Marketplace: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Connect the tools your agent already uses")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.app(size: 20, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     searchField
                     Button(action: connectCustom) {
-                        Label("Connect", systemImage: "plus")
+                        Label("Connect", icon: "plus")
                             .font(Theme.Font.secondary.weight(.medium))
                             .foregroundStyle(Color(nsColor: .windowBackgroundColor))
                             .padding(.horizontal, 14)
@@ -269,7 +269,7 @@ private struct Marketplace: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: Icons.search)
+            Image(icon: Icons.search)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textTertiary)
             TextField("Search apps…", text: $query)
@@ -279,7 +279,7 @@ private struct Marketplace: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: Icons.clear)
+                    Image(icon: Icons.clear)
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .buttonStyle(.plain)
@@ -394,14 +394,14 @@ private struct MarketplaceRow: View {
                 BrailleSpinner(size: 12)
                     .frame(width: 28, height: 28)
             } else if standing.isInstalled {
-                Image(systemName: "checkmark")
+                Image(icon: "check")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(standingTint)
                     .frame(width: 28, height: 28)
                     .accessibilityLabel(standing.title)
             } else {
                 Button(action: install) {
-                    Image(systemName: "plus")
+                    Image(icon: "plus")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: 28, height: 28)
@@ -508,7 +508,7 @@ private struct AppPage: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text(app.name)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.app(size: 17, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                         StandingChip(standing: standing)
                     }
@@ -523,7 +523,7 @@ private struct AppPage: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text("Homepage")
-                            Image(systemName: Icons.externalLink)
+                            Image(icon: Icons.externalLink)
                                 .font(.system(size: 10, weight: .semibold))
                         }
                     }
@@ -604,7 +604,7 @@ private struct AppPage: View {
     private func countRow(icon: String, label: String, value: String) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: icon)
+                Image(icon: icon)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .frame(width: 16)
@@ -647,7 +647,7 @@ private struct AppPage: View {
                 .foregroundStyle(Theme.textPrimary)
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Image(systemName: "bolt.shield")
+                    Image(icon: "shield-check")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(bypass ? Theme.warning : Theme.textSecondary)
                         .frame(width: 26, height: 26)
@@ -767,7 +767,7 @@ private struct BreadcrumbButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: systemImage)
+                Image(icon: systemImage)
                     .font(.system(size: 12, weight: .medium))
                 Text(title)
             }
@@ -948,7 +948,7 @@ struct AppIcon: View {
     }
 
     init(app: McpCatalogApp, size: CGFloat, bare: Bool = false) {
-        self.init(symbol: app.icon, logo: app.logo, monochrome: app.logoMonochrome, size: size, bare: bare)
+        self.init(symbol: Icons.app(app.icon), logo: app.logo, monochrome: app.logoMonochrome, size: size, bare: bare)
     }
 
     var body: some View {
@@ -972,12 +972,12 @@ struct AppIcon: View {
                         .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
                 }
             } else if bare {
-                Image(systemName: symbol)
+                Image(icon: symbol)
                     .font(.system(size: size * 0.75, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .frame(width: size, height: size)
             } else {
-                Image(systemName: symbol)
+                Image(icon: symbol)
                     .font(.system(size: size * 0.45, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .frame(width: size, height: size)
@@ -1019,7 +1019,7 @@ private struct ComputerUsePermissions: View {
                 Button {
                     Task { await refresh() }
                 } label: {
-                    Image(systemName: Icons.refresh)
+                    Image(icon: Icons.refresh)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.textTertiary)
@@ -1106,7 +1106,7 @@ private struct ComputerUsePermissions: View {
         let backend = backendHas(permission)
         let granted = app && (backend ?? true)
         HStack(spacing: 8) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(icon: granted ? "circle-check-fill" : "triangle-alert-fill")
                 .foregroundStyle(granted ? Theme.success : Theme.warning)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
@@ -1121,7 +1121,7 @@ private struct ComputerUsePermissions: View {
             if working {
                 BrailleSpinner(size: 11)
             } else if granted {
-                Chip("Granted", systemImage: "checkmark", style: .tinted(Theme.success))
+                Chip("Granted", systemImage: "check", style: .tinted(Theme.success))
             } else if app && backend == false {
                 Button("Restart backend") { restartBackend() }
                     .controlSize(.small)
@@ -1130,15 +1130,17 @@ private struct ComputerUsePermissions: View {
             } else {
                 Button("Grant…") { request(permission) }
                     .controlSize(.small)
-                Menu {
-                    Button("Open System Settings") { openPane(permission) }
-                    Button("Reset and ask again") { reset(permission) }
+                MenuButton(alignment: .trailing) {
+                    MenuEntry("Open System Settings", icon: Icons.settings) { openPane(permission) }
+                    MenuEntry("Reset and ask again", icon: Icons.refresh) { reset(permission) }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(icon: Icons.more)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 22)
+                .hoverHighlight(radius: 6)
                 .accessibilityLabel("More options for \(permission.title)")
             }
         }
@@ -1327,7 +1329,7 @@ private struct ConnectView: View {
             .accessibilityHidden(true)
             VStack(spacing: 6) {
                 Text(existing == nil ? "Connect Context to \(app.name)" : "Update \(app.name)")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.app(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text(subtitle)
@@ -1350,7 +1352,7 @@ private struct ConnectView: View {
     /// The selector row of the design: what the agent connects to.
     private var whereItRuns: some View {
         HStack(spacing: 10) {
-            Image(systemName: app.builtin ? "laptopcomputer" : "shippingbox")
+            Image(icon: app.builtin ? "laptop" : "package")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 20)
@@ -1449,7 +1451,7 @@ private struct ConnectView: View {
                         .foregroundStyle(Theme.textPrimary)
                     HStack(spacing: 10) {
                         Text(code.userCode)
-                            .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                            .font(.code(size: 22, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .textSelection(.enabled)
                         Spacer(minLength: 0)
@@ -1705,25 +1707,37 @@ private struct AccessRow: View {
 
 /// A tool's permission icon on the app page: what happens when the agent
 /// calls it (its own setting, else the app's bypass, else the server's
-/// annotations). Clicking opens `ToolPermissionPopover`.
+/// annotations). Clicking opens a menu: Default (described for this
+/// tool), Always allow, Always ask.
 private struct ToolPermissionButton: View {
     let tool: McpToolInfo
     let override: McpToolPermission?
     let bypass: Bool
     let enabled: Bool
     let select: (McpToolPermission?) -> Void
-    @State private var presented = false
+
+    private var options: [(value: McpToolPermission?, look: ToolPermissionLook)] {
+        let fallback = bypass
+            ? ToolPermissionLook(title: "Default", detail: "Runs without asking while the app bypasses permissions", systemImage: "circle-zap-fill", tint: Theme.warning)
+            : ToolPermissionLook.annotated(tool)
+        return [(nil, fallback), (.allow, .allow), (.ask, .ask)]
+    }
 
     var body: some View {
         let look = ToolPermissionLook.current(tool: tool, override: override, bypass: bypass)
-        Button {
-            presented = true
+        MenuButton {
+            MenuEntry.heading(tool.name)
+            for option in options {
+                MenuEntry(option.look.title, icon: option.look.systemImage, tint: option.look.tint, note: option.look.detail, isChecked: option.value == override) {
+                    if option.value != override { select(option.value) }
+                }
+            }
         } label: {
             HStack(spacing: 3) {
-                Image(systemName: look.systemImage)
+                Image(icon: look.systemImage)
                     .font(.system(size: 12))
                     .foregroundStyle(look.tint)
-                Image(systemName: Icons.chevronDown)
+                Image(icon: Icons.chevronDown)
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -1731,17 +1745,10 @@ private struct ToolPermissionButton: View {
             .frame(height: 20)
             .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
-        .buttonStyle(.plain)
         .hoverHighlight(radius: 5)
         .disabled(!enabled)
         .help("\(look.title): \(look.detail) · click to change")
         .accessibilityLabel("Permission for \(tool.name): \(look.title)")
-        .popover(isPresented: $presented, arrowEdge: .bottom) {
-            ToolPermissionPopover(tool: tool, override: override, bypass: bypass) { choice in
-                presented = false
-                if choice != override { select(choice) }
-            }
-        }
     }
 }
 
@@ -1752,15 +1759,15 @@ private struct ToolPermissionLook {
     let systemImage: String
     let tint: Color
 
-    static let allow = ToolPermissionLook(title: "Always allow", detail: "Runs without asking", systemImage: "checkmark.circle.fill", tint: Theme.success)
+    static let allow = ToolPermissionLook(title: "Always allow", detail: "Runs without asking", systemImage: "circle-check-fill", tint: Theme.success)
     static let ask = ToolPermissionLook(title: "Always ask", detail: "Asks every time, under every profile but Bypass", systemImage: Icons.approval, tint: Theme.accent)
 
     /// What the server's annotations and the chat's profile decide.
     static func annotated(_ tool: McpToolInfo) -> ToolPermissionLook {
         if tool.readOnly {
-            return ToolPermissionLook(title: "Default", detail: "Read-only: runs without asking", systemImage: "checkmark.circle", tint: Theme.success)
+            return ToolPermissionLook(title: "Default", detail: "Read-only: runs without asking", systemImage: "circle-check", tint: Theme.success)
         } else if tool.destructive {
-            return ToolPermissionLook(title: "Default", detail: "Destructive: asks under Ask and Auto", systemImage: "exclamationmark.triangle.fill", tint: Theme.danger)
+            return ToolPermissionLook(title: "Default", detail: "Destructive: asks under Ask and Auto", systemImage: "triangle-alert-fill", tint: Theme.danger)
         }
         return ToolPermissionLook(title: "Default", detail: "Asks under the Ask profile", systemImage: Icons.approval, tint: Theme.textTertiary)
     }
@@ -1771,113 +1778,10 @@ private struct ToolPermissionLook {
         case .ask: return .ask
         case nil:
             if bypass {
-                return ToolPermissionLook(title: "Bypassed", detail: "Runs without asking (the app bypasses permissions)", systemImage: "bolt.circle.fill", tint: Theme.warning)
+                return ToolPermissionLook(title: "Bypassed", detail: "Runs without asking (the app bypasses permissions)", systemImage: "circle-zap-fill", tint: Theme.warning)
             }
             return annotated(tool)
         }
-    }
-}
-
-/// The dropdown: Default (described for this tool), Always allow, Always
-/// ask, the current one checked. Arrow keys and Return pick, like the
-/// composer's permissions popover.
-private struct ToolPermissionPopover: View {
-    let tool: McpToolInfo
-    let override: McpToolPermission?
-    let bypass: Bool
-    let choose: (McpToolPermission?) -> Void
-    @State private var highlighted: Int?
-    @FocusState private var focused: Bool
-
-    private var options: [(value: McpToolPermission?, look: ToolPermissionLook)] {
-        let annotated = ToolPermissionLook.annotated(tool)
-        let fallback = bypass
-            ? ToolPermissionLook(title: "Default", detail: "Runs without asking while the app bypasses permissions", systemImage: "bolt.circle.fill", tint: Theme.warning)
-            : annotated
-        return [(nil, fallback), (.allow, .allow), (.ask, .ask)]
-    }
-
-    var body: some View {
-        let options = options
-        VStack(alignment: .leading, spacing: 2) {
-            Text(tool.name)
-                .font(Theme.Font.caption.weight(.medium))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
-            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                row(option.look, isCurrent: option.value == override, isHighlighted: highlighted == index) {
-                    choose(option.value)
-                }
-                .onHover { inside in
-                    if inside { highlighted = index }
-                }
-            }
-        }
-        .padding(6)
-        .frame(width: 260)
-        .background(Theme.surface)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress(.upArrow) {
-            highlighted = max((highlighted ?? options.count) - 1, 0)
-            return .handled
-        }
-        .onKeyPress(.downArrow) {
-            highlighted = min((highlighted ?? -1) + 1, options.count - 1)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            if let highlighted, options.indices.contains(highlighted) { choose(options[highlighted].value) }
-            return .handled
-        }
-        .task {
-            highlighted = options.firstIndex { $0.value == override }
-            // Popover content is attached a beat after creation; focusing then sticks.
-            try? await Task.sleep(for: .milliseconds(60))
-            focused = true
-        }
-    }
-
-    private func row(_ look: ToolPermissionLook, isCurrent: Bool, isHighlighted: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-        return Button(action: action) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: look.systemImage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(look.tint)
-                    .frame(width: 26, height: 26)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(look.title)
-                        .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(look.detail)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.accent)
-                    .opacity(isCurrent ? 1 : 0)
-                    .frame(width: 14)
-                    .padding(.top, 6)
-                    .accessibilityHidden(true)
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(isHighlighted ? Theme.surfaceRaised : Color.clear))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(look.title): \(look.detail)")
-        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
 
@@ -1961,7 +1865,7 @@ private struct CustomConnectView: View {
             .accessibilityHidden(true)
             VStack(spacing: 6) {
                 Text("Connect a custom app")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.app(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text("Add a remote MCP server by its URL. Its tools become available in every chat.")
@@ -2121,8 +2025,8 @@ private struct ConnectButtonStyle: ButtonStyle {
     appState.config = config
     appState.connection = .ready(config)
     appState.mcpCatalog = [
-        McpCatalogApp(id: "computer-use", name: "Computer Use", tagline: "See the screen and drive the mouse and keyboard", examplePrompt: "Open Safari and check the staging site", description: "Lets the agent look at the screen.", icon: "macwindow.and.cursorarrow", category: "Automation", vendor: "Context", homepage: nil, builtin: true, defaultInstalled: true, requirements: [], inputs: [], template: McpServerConfig(transport: .builtin, builtin: "computer-use")),
-        McpCatalogApp(id: "github", name: "GitHub", tagline: "Issues, pull requests and repositories", examplePrompt: "Review open issues and pull request activity", description: "…", icon: "chevron.left.forwardslash.chevron.right", logo: "github", logoMonochrome: true, category: "Development", vendor: "GitHub", homepage: "https://github.com", builtin: false, defaultInstalled: false, requirements: ["Node.js (npx)"], inputs: [McpCatalogInput(key: "GITHUB_PERSONAL_ACCESS_TOKEN", label: "Personal access token", help: "From github.com/settings/tokens.", secret: true, required: true, kind: "env")], template: McpServerConfig(command: "npx")),
+        McpCatalogApp(id: "computer-use", name: "Computer Use", tagline: "See the screen and drive the mouse and keyboard", examplePrompt: "Open Safari and check the staging site", description: "Lets the agent look at the screen.", icon: "square-mouse-pointer", category: "Automation", vendor: "Context", homepage: nil, builtin: true, defaultInstalled: true, requirements: [], inputs: [], template: McpServerConfig(transport: .builtin, builtin: "computer-use")),
+        McpCatalogApp(id: "github", name: "GitHub", tagline: "Issues, pull requests and repositories", examplePrompt: "Review open issues and pull request activity", description: "…", icon: "code-xml", logo: "github", logoMonochrome: true, category: "Development", vendor: "GitHub", homepage: "https://github.com", builtin: false, defaultInstalled: false, requirements: ["Node.js (npx)"], inputs: [McpCatalogInput(key: "GITHUB_PERSONAL_ACCESS_TOKEN", label: "Personal access token", help: "From github.com/settings/tokens.", secret: true, required: true, kind: "env")], template: McpServerConfig(command: "npx")),
     ]
     appState.mcpServers = [McpServerStatus(name: "computer-use", enabled: true, app: "computer-use", state: .connected, transport: "builtin", target: "built into ctx (computer-use)", serverName: "context-computer-use", tools: [McpToolInfo(name: "screenshot", qualifiedName: "mcp__computer-use__screenshot", description: "Capture the screen", readOnly: true, destructive: false)])]
     return AppsView()

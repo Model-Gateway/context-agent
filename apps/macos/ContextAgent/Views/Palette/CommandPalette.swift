@@ -110,13 +110,13 @@ struct CommandPalette: View {
 
     private func searchField(_ results: [PaletteRow]) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: Icons.search)
+            Image(icon: Icons.search)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityHidden(true)
             TextField(appState.paletteMode == .files ? "Find in files…" : "Search chats, files and actions…", text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 16))
+                .font(.app(size: 16))
                 .foregroundStyle(Theme.textPrimary)
                 .focused($searchFocused)
                 .onSubmit { submit(results) }
@@ -138,7 +138,7 @@ struct CommandPalette: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: Icons.clear)
+                    Image(icon: Icons.clear)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textTertiary)
                 }
@@ -193,7 +193,7 @@ struct CommandPalette: View {
 
     private func sectionHeader(_ section: PaletteRow.Section) -> some View {
         Text(section.title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.app(size: 11, weight: .semibold))
             .foregroundStyle(Theme.textTertiary)
             .textCase(.uppercase)
             .padding(.horizontal, 10)
@@ -278,7 +278,7 @@ struct CommandPalette: View {
 
     private func activate(_ row: PaletteRow?) {
         guard let row else { return }
-        if case .action(.findInFiles) = row.kind {
+        if case .action(.findInFiles) = row.kind, !appState.isEditorMode {
             // Stays open: the same field now lists code first.
             appState.paletteMode = .files
             searchFocused = true
@@ -311,11 +311,11 @@ struct CommandPalette: View {
         case .switchModel:
             if !appState.modelPickerVisible { appState.toggleModelPicker() }
         case .findInFiles:
-            appState.showPalette(.files)
+            AppCommands.findInFiles(appState: appState)
         case .rebuildIndex:
             Task { await appState.rebuildIndex() }
         case .toggleInspector:
-            appState.inspectorVisible.toggle()
+            appState.toggleRightPane()
         case .runDoctor:
             if appState.selectedProject != nil { appState.sidebarItem = .project }
             Task { await appState.runDoctor(probe: false) }
@@ -609,7 +609,7 @@ private struct PaletteRowView: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
         Button(action: activate) {
             HStack(spacing: 10) {
-                Image(systemName: row.systemImage)
+                Image(icon: row.systemImage)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                     .frame(width: 24, height: 24)
@@ -618,7 +618,7 @@ private struct PaletteRowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: row.title)
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(.app(size: 13.5, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .layoutPriority(1)

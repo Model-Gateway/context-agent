@@ -22,7 +22,7 @@ struct Chip: View {
     var body: some View {
         HStack(spacing: 4) {
             if let systemImage {
-                Image(systemName: systemImage)
+                Image(icon: systemImage)
                     .font(.system(size: iconSize, weight: .medium))
             }
             Text(text)
@@ -43,7 +43,7 @@ struct Chip: View {
     }
 
     private var font: Font {
-        isBadge ? .system(size: 11, weight: .semibold) : .system(size: 12, weight: .medium)
+        isBadge ? .app(size: 11, weight: .semibold) : .app(size: 12, weight: .medium)
     }
 
     private var iconSize: CGFloat { isBadge ? 9 : 10 }

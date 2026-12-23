@@ -12,19 +12,19 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             navigation
                 .padding(.top, 10)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     projectsSection
                     RemoteHostsSection()
                     recentsSection
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.automatic)
             AccountButton()
-                .padding(10)
+                .padding(8)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.sidebar)
@@ -37,9 +37,13 @@ struct SidebarView: View {
     private var navigation: some View {
         let hasProject = appState.selectedProject != nil
         // Changes and Project live in the top bar's tabs only.
-        return VStack(alignment: .leading, spacing: 2) {
-            NavRow(systemImage: Icons.welcome, title: "Welcome", isSelected: appState.sidebarItem == .welcome) {
-                appState.sidebarItem = .welcome
+        return VStack(alignment: .leading, spacing: 1) {
+            // The start screen; with a project open it is in the account
+            // row's menu and the View menu.
+            if !hasProject {
+                NavRow(systemImage: Icons.welcome, title: "Welcome", isSelected: appState.sidebarItem == .welcome) {
+                    appState.sidebarItem = .welcome
+                }
             }
             NavRow(systemImage: Icons.newChat, title: "New chat", isSelected: appState.sidebarItem == .chat && appState.selectedSessionId == nil && hasProject, isEnabled: hasProject) {
                 appState.newChat()
@@ -172,8 +176,8 @@ struct SidebarView: View {
                     Text("No chats yet")
                         .font(Theme.Font.secondary)
                         .foregroundStyle(Theme.textTertiary)
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
                 }
             } else {
                 ForEach(project.sessions) { session in
@@ -199,7 +203,7 @@ struct SidebarView: View {
             .buttonStyle(.bordered)
             .controlSize(.mini)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 4)
     }
 }
@@ -209,7 +213,8 @@ struct SidebarView: View {
 /// Bottom-left "Sign in with ModelGateway" (ARCHITECTURE.md "Account"):
 /// opens the profile page (`ProfileView`: Account and the settings tabs) on
 /// its last tab. Signed out and landing on Account, it also starts the
-/// device sign-in; signed in it shows the account's name and balance.
+/// device sign-in; signed in it shows the account's name and balance. The
+/// "…" at its right goes straight to one of the settings tabs.
 private struct AccountButton: View {
     @Environment(AppState.self) private var appState
     @State private var hovering = false
@@ -228,28 +233,25 @@ private struct AccountButton: View {
                 avatar(gateway.account)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: title(gateway))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.app(size: 13, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(verbatim: subtitle(gateway))
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
                 }
                 Spacer(minLength: 4)
                 if gateway.isSigningIn {
                     BrailleSpinner(size: 10, tint: Theme.textSecondary)
-                } else {
-                    Image(systemName: Icons.chevronRight)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .accessibilityHidden(true)
                 }
+                // The "…" menu's place (it sits over this button).
+                Color.clear.frame(width: 16, height: 16)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(selected || hovering ? Theme.surfaceRaised : Color.clear))
             .contentShape(shape)
@@ -261,38 +263,66 @@ private struct AccountButton: View {
         .help(gateway.isSignedIn ? "ModelGateway account, usage and settings" : "Account and settings")
         .accessibilityLabel(title(gateway) + ". " + subtitle(gateway))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .overlay(alignment: .trailing) {
+            menu
+                .padding(.trailing, 4)
+        }
+    }
+
+    private var menu: some View {
+        MenuButton(alignment: .trailing, above: true) {
+            menuEntries
+        } label: {
+            Image(icon: Icons.more)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 28, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .hoverHighlight(radius: 6)
+        }
+        .help("Account and settings")
+        .accessibilityLabel("Account and settings menu")
+    }
+
+    @MenuBuilder private var menuEntries: [MenuEntry] {
+        for tab in SettingsTab.allCases {
+            MenuEntry(tab.title) { appState.openSettings(tab) }
+        }
+        MenuEntry.divider
+        MenuEntry("Welcome screen") { appState.sidebarItem = .welcome }
     }
 
     @ViewBuilder
     private func avatar(_ account: GatewayAccount?) -> some View {
         if let account {
             Text(verbatim: account.initial)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 22, height: 22)
-                .background(Theme.accentSoft, in: Circle())
+                .font(.app(size: 12, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 26, height: 26)
+                .background(Theme.surfaceRaised, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.border, lineWidth: hovering || appState.sidebarItem == .account ? 1 : 0))
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: Icons.account)
+            Image(icon: Icons.account)
                 .font(.system(size: 18, weight: .regular))
                 .foregroundStyle(Theme.textSecondary)
-                .frame(width: 22, height: 22)
+                .frame(width: 26, height: 26)
                 .accessibilityHidden(true)
         }
     }
 
     private func title(_ gateway: GatewayState) -> String {
         if let account = gateway.account { return account.name }
-        return gateway.isSigningIn ? "Signing in to ModelGateway…" : "Sign in with ModelGateway"
+        return gateway.isSigningIn ? "Signing in…" : "Sign in"
     }
 
     private func subtitle(_ gateway: GatewayState) -> String {
         if let account = gateway.account {
-            return account.displayInCurrency ? "ModelGateway · \(UsageFormat.usd(account.balanceUSD)) left" : "ModelGateway · \(UsageFormat.compact(account.quota)) left"
+            return account.displayInCurrency ? "\(UsageFormat.usd(account.balanceUSD)) credit" : "\(UsageFormat.compact(account.quota)) credit"
         }
-        if case .waiting? = gateway.flow { return "Approve the code in your browser" }
+        if case .waiting? = gateway.flow { return "Approve in your browser" }
         if gateway.isSigningIn { return "Contacting ModelGateway…" }
-        return "Optional · usage and billing"
+        return "With ModelGateway"
     }
 }
 

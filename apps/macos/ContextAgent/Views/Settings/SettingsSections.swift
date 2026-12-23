@@ -286,26 +286,14 @@ private struct DefaultEditorPicker: View {
     @Environment(AppState.self) private var appState
     @State private var installed = EditorApp.installed()
 
-    private static let chooseTag = "\u{0}choose"
-
     var body: some View {
-        Picker("Default editor", selection: selection) {
-            Text("System default").tag("")
-            Divider()
-            ForEach(options) { editor in
-                Label {
-                    Text(editor.name)
-                } icon: {
-                    Image(nsImage: editor.icon)
-                }
-                .tag(editor.id)
-            }
-            Divider()
-            Text("Choose…").tag(Self.chooseTag)
+        MenuPicker(
+            "Default editor", selection: selection,
+            options: [.init(value: "", title: "System default")] + options.map { .init(value: $0.id, title: $0.name, image: $0.icon) }
+        ) {
+            MenuEntry("Choose…", icon: Icons.folder, action: chooseApp)
         }
-        .labelsHidden()
         .fixedSize()
-        .controlSize(.small)
     }
 
     /// Installed editors plus the chosen one when it is not among them.
@@ -318,11 +306,7 @@ private struct DefaultEditorPicker: View {
         Binding(
             get: { appState.preferences.defaultEditor?.id ?? "" },
             set: { tag in
-                if tag == Self.chooseTag {
-                    chooseApp()
-                } else {
-                    appState.preferences.defaultEditorPath = tag.isEmpty ? nil : tag
-                }
+                appState.preferences.defaultEditorPath = tag.isEmpty ? nil : tag
             }
         )
     }
@@ -363,28 +347,42 @@ struct ModelSettingsSection: View {
         .onChange(of: appState.config?.model, initial: true) { _, model in
             sync(model)
         }
+        // The models.dev limits load after `initialize`: fetch them on opening.
+        .task { await appState.refreshConfig() }
     }
 
     // MARK: Model
 
     private func modelGroup(_ config: InitializeResult) -> some View {
         SettingsGroup("Model", footer: appState.gatewayRoutingActive
-            ? "Requests go through ModelGateway, which serves the models of its catalogue under their own names. Saving rewrites ~/.context-agent/config.toml; idle projects use the new model at once, running ones after their task finishes."
-            : "Saving rewrites ~/.context-agent/config.toml; idle projects use the new model at once, running ones after their task finishes. The endpoint and its key are on the BYOK tab.") {
+            ? "Requests go through ModelGateway, which serves the models of its catalogue under their own names. Saving rewrites ~/.context-agent/config.toml; every project's next task uses it, while a running task finishes as it started."
+            : "Saving rewrites ~/.context-agent/config.toml; every project's next task uses it, while a running task finishes as it started. The endpoint and its key are on the BYOK tab.") {
             SettingsRow("Model name") {
                 TextField("gpt-4.1", text: $draft.name)
                     .settingsField()
                     .onSubmit(save)
             }
             SettingsRow("Context window") {
-                HStack(spacing: 6) {
-                    TextField("128000", text: $draft.contextWindow)
-                        .settingsField()
-                        .frame(width: 120)
-                        .onSubmit(save)
-                    Text("tokens")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textTertiary)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let auto = config.model.autoContextWindow {
+                        Toggle("Match the model", isOn: autoWindowBinding(auto))
+                            .disabled(saving || !appState.connection.isReady)
+                    }
+                    if config.model.autoContextWindow == true, let window = config.model.catalogContextWindow {
+                        Text("\(window.formatted()) tokens, from models.dev for \(config.model.name)")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                    } else {
+                        HStack(spacing: 6) {
+                            TextField("128000", text: $draft.contextWindow)
+                                .settingsField()
+                                .frame(width: 120)
+                                .onSubmit(save)
+                            Text(config.model.autoContextWindow == true ? "tokens (models.dev does not list this model)" : "tokens")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.textTertiary)
+                        }
+                    }
                 }
             }
             SettingsRow("Max output") {
@@ -393,23 +391,14 @@ struct ModelSettingsSection: View {
                         .settingsField()
                         .frame(width: 120)
                         .onSubmit(save)
-                    Text("tokens")
+                    Text(outputCaption(config.model))
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
             SettingsRow("Reasoning effort") {
                 HStack(spacing: 8) {
-                    Picker("Reasoning effort", selection: effortBinding(config)) {
-                        let offered = EffortLevel.levels(for: appState.modelInfo(config.model.name)?.effortLevels)
-                        ForEach(offered) { level in
-                            Text(level.value.isEmpty ? "Default (model decides)" : level.isUltra ? "Ultra (deploys agents)" : level.title).tag(level.value)
-                        }
-                        if let current = config.model.reasoningEffort, !offered.contains(where: { $0.value == current }) {
-                            Text(verbatim: EffortLevel.level(for: current).title).tag(current)
-                        }
-                    }
-                    .labelsHidden()
+                    MenuPicker("Reasoning effort", selection: effortBinding(config), options: effortOptions(config))
                     .frame(maxWidth: 220)
                     .disabled(saving || !appState.connection.isReady)
                     Text(config.model.reasoningEffort == "ultra" ? "Ultra asks the model for its strongest reasoning and lets it deploy sub-agents that explore and implement in parallel." : "The model's own effort values. Only sent to models that support it.")
@@ -466,7 +455,35 @@ struct ModelSettingsSection: View {
             return
         }
         guard !prepared.values.isEmpty else { return }
-        apply(prepared.values, success: "Saved. Idle projects use the new model now; the context window and max output tokens apply when a project is reopened.")
+        apply(prepared.values, success: "Saved. The next task in every project uses it.")
+    }
+
+    private func autoWindowBinding(_ auto: Bool) -> Binding<Bool> {
+        Binding(
+            get: { auto },
+            set: { value in
+                guard value != auto else { return }
+                apply(["model.auto_context_window": .bool(value)], success: value ? "The context window now follows the model." : "The context window is now the number set here.")
+            }
+        )
+    }
+
+    /// "tokens", or the cap the model's own output limit puts on it.
+    private func outputCaption(_ model: ModelSettings) -> String {
+        guard let effective = model.effectiveMaxOutputTokens, effective < model.maxOutputTokens else { return "tokens" }
+        return "tokens (\(effective.formatted()) for this model)"
+    }
+
+    /// What the model offers, plus the current value when it is not among them.
+    private func effortOptions(_ config: InitializeResult) -> [MenuPicker<String>.Option] {
+        let offered = EffortLevel.levels(for: appState.modelInfo(config.model.name)?.effortLevels)
+        var options = offered.map { level in
+            MenuPicker<String>.Option(value: level.value, title: level.value.isEmpty ? "Default (model decides)" : level.isUltra ? "Ultra (deploys agents)" : level.title)
+        }
+        if let current = config.model.reasoningEffort, !offered.contains(where: { $0.value == current }) {
+            options.append(.init(value: current, title: EffortLevel.level(for: current).title))
+        }
+        return options
     }
 
     private func effortBinding(_ config: InitializeResult) -> Binding<String> {
@@ -672,7 +689,7 @@ private struct ProfileOptionRow: View {
     var body: some View {
         Button(action: select) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: isSelected ? Icons.radioOn : Icons.radioOff)
+                Image(icon: isSelected ? Icons.radioOn : Icons.radioOff)
                     .font(.system(size: 14))
                     .foregroundStyle(isSelected ? Theme.accent : Theme.textTertiary)
                     .padding(.top, 1)
@@ -680,7 +697,7 @@ private struct ProfileOptionRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(option.title)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.app(size: 13, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
                         Text(verbatim: option.id)
                             .font(Theme.Font.caption)
@@ -956,7 +973,7 @@ struct InlineMessage: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: icon)
+            Image(icon: icon)
                 .font(.system(size: 12, weight: .medium))
                 .padding(.top, 1)
             Text(verbatim: message.text)
@@ -1071,7 +1088,7 @@ struct DoctorResultView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(verbatim: report.problems == 0 ? "✓" : "✗")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(.code(size: 13, weight: .semibold))
                 Text(report.problems == 0 ? "No problems found" : "\(report.problems) problem\(report.problems == 1 ? "" : "s") found")
                     .font(Theme.Font.secondary)
             }
@@ -1085,7 +1102,7 @@ struct DoctorResultView: View {
                     ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(verbatim: row.ok ? "✓" : "✗")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .font(.code(size: 12, weight: .semibold))
                                 .foregroundStyle(row.ok ? Theme.success : Theme.danger)
                                 .frame(width: 12)
                             Text(verbatim: row.label)

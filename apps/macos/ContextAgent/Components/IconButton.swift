@@ -22,7 +22,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
+            Image(icon: systemImage)
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(foreground)
                 .frame(width: size + 12, height: size + 12)
@@ -41,8 +41,7 @@ struct IconButton: View {
     }
 
     private var foreground: Color {
-        if isActive { return Theme.accent }
-        return hovering ? Theme.textPrimary : Theme.textSecondary
+        return hovering || isActive ? Theme.textPrimary : Theme.textSecondary
     }
 }
 

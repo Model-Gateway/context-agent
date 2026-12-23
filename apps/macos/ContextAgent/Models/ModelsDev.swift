@@ -42,6 +42,8 @@ final class ModelsDevCatalog {
     private var index: ModelsDevIndex?
     /// Provider id → logo; `nil` once a fetch failed (no retry this run).
     private var logos: [String: NSImage?] = [:]
+    /// The first load ended, with or without an index.
+    private var settled = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var logoTasks: Set<String> = []
     @ObservationIgnored private var fetchedAt: Date?
@@ -67,7 +69,11 @@ final class ModelsDevCatalog {
         loadTask = task
         await task.value
         loadTask = nil
+        if !settled { settled = true }
     }
+
+    /// Nothing is known yet, but may be in a moment: views keep room for it.
+    var isLoading: Bool { index == nil && !settled }
 
     private func performLoad(force: Bool) async {
         let url = cacheURL
@@ -124,6 +130,9 @@ final class ModelsDevCatalog {
         fetchLogo(labId)
         return nil
     }
+
+    /// The logo is still on its way (`logo(for:)` asked for it).
+    func isLogoLoading(_ labId: String) -> Bool { logos[labId] == nil }
 
     private func fetchLogo(_ labId: String) {
         guard !logoTasks.contains(labId), let url = URL(string: "https://models.dev/logos/\(labId).svg") else { return }
@@ -388,12 +397,6 @@ extension ModelsDevInfo {
         // Powers of two read as such: 32 768 → "32K", 200 000 → "200K".
         if count >= 1_000 { return "\(count % 1_024 == 0 ? count / 1_024 : Int((Double(count) / 1_000).rounded()))K" }
         return "\(count)"
-    }
-
-    /// "$2 in · $8 out per M"; nil without a price.
-    var costLine: String? {
-        guard let inputCost, let outputCost else { return nil }
-        return "\(Self.money(inputCost)) in · \(Self.money(outputCost)) out per M"
     }
 
     /// "$2", "$0.20".

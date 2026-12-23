@@ -12,14 +12,14 @@ enum Theme {
     /// The window, sidebar and cards share one background (`surface`);
     /// panes and cards are told apart by hairlines and shadows only.
     enum Hex {
-        static let surfaceLight = "#FFFFFF", surfaceDark = "#1E1E20"
+        static let surfaceLight = "#FFFFFF", surfaceDark = "#1C1C1E"
         static let canvasLight = surfaceLight, canvasDark = surfaceDark
         static let sidebarLight = surfaceLight, sidebarDark = surfaceDark
-        static let surfaceRaisedLight = "#F2F2F4", surfaceRaisedDark = "#2B2B2E"
-        static let borderLight = "#E7E7EA", borderDark = "#343438"
-        static let textPrimaryLight = "#1A1A1C", textPrimaryDark = "#F3F3F5"
-        static let textSecondaryLight = "#6B6F76", textSecondaryDark = "#A3A6AD"
-        static let textTertiaryLight = "#9A9EA6", textTertiaryDark = "#6F7278"
+        static let surfaceRaisedLight = "#F4F4F5", surfaceRaisedDark = "#2B2B2F"
+        static let borderLight = "#EDEDEF", borderDark = "#2F2F34"
+        static let textPrimaryLight = "#262629", textPrimaryDark = "#EDEDEF"
+        static let textSecondaryLight = "#5E6066", textSecondaryDark = "#A8AAB0"
+        static let textTertiaryLight = "#85878D", textTertiaryDark = "#7C7E85"
         static let accentLight = "#2F7BF6", accentDark = "#5B9BFF"
         static let successLight = "#1A9E57", successDark = "#3DD68C"
         static let dangerLight = "#D93A3A", dangerDark = "#FF6B6B"
@@ -31,12 +31,20 @@ enum Theme {
     static let surface = Color.adaptive(light: Hex.surfaceLight, dark: Hex.surfaceDark)
     /// Hover, selected rows, chips.
     static let surfaceRaised = Color.adaptive(light: Hex.surfaceRaisedLight, dark: Hex.surfaceRaisedDark)
+    /// A page behind cards, and the quiet rows inside them.
+    static let surfaceSunken = Color.adaptive(light: "#FAFAFA", dark: "#232326")
+    /// A filled button that cannot be pressed yet, on any background.
+    static let disabledFill = textPrimary.opacity(0.07)
+    /// Sheets: a step lighter in dark mode, or they melt into the dimmed window.
+    static let sheet = Color.adaptive(light: Hex.surfaceLight, dark: "#29292D")
+    /// The row under the pointer on a `sheet` surface, where `surfaceRaised` would not show in the dark.
+    static let sheetHighlight = Color.adaptive(light: Hex.surfaceRaisedLight, dark: "#3A3A40")
     /// Sidebar background (the same colour as `surface`).
     static let sidebar = Color.adaptive(light: Hex.sidebarLight, dark: Hex.sidebarDark)
     /// Hairlines.
     static let border = Color.adaptive(light: Hex.borderLight, dark: Hex.borderDark)
     /// Focused inputs.
-    static let borderStrong = Color.adaptive(light: "#D8D8DC", dark: "#45454A")
+    static let borderStrong = Color.adaptive(light: "#DFDFE2", dark: "#404046")
 
     // MARK: Text
 
@@ -50,6 +58,10 @@ enum Theme {
     /// AppKit twins for the AppKit-drawn views (diff text view, editor gutter).
     static var nsSurface: NSColor { NSColor.adaptive(light: Hex.surfaceLight, dark: Hex.surfaceDark) }
     static var nsSurfaceRaised: NSColor { NSColor.adaptive(light: Hex.surfaceRaisedLight, dark: Hex.surfaceRaisedDark) }
+    static var nsSurfaceSunken: NSColor { NSColor.adaptive(light: "#FAFAFA", dark: "#232326") }
+    /// Added and removed lines of a diff.
+    static var nsDiffAdded: NSColor { NSColor.adaptive(light: "#EAF7F0", dark: "#1F3329") }
+    static var nsDiffRemoved: NSColor { NSColor.adaptive(light: "#FDEFEF", dark: "#3C2527") }
     static var nsBorder: NSColor { NSColor.adaptive(light: Hex.borderLight, dark: Hex.borderDark) }
     static var nsTextSecondary: NSColor { NSColor.adaptive(light: Hex.textSecondaryLight, dark: Hex.textSecondaryDark) }
     static var nsTextTertiary: NSColor { NSColor.adaptive(light: Hex.textTertiaryLight, dark: Hex.textTertiaryDark) }
@@ -66,7 +78,7 @@ enum Theme {
     /// The Ultra effort tier (effort chip and popover).
     static let ultra = Color.adaptive(light: "#9B5DE5", dark: "#B98CFF")
     static let success = Color.adaptive(light: Hex.successLight, dark: Hex.successDark)
-    static let warning = Color.adaptive(light: "#D98806", dark: "#F5B544")
+    static let warning = Color.adaptive(light: "#B86E00", dark: "#F5B544")
     static let danger = Color.adaptive(light: Hex.dangerLight, dark: Hex.dangerDark)
 
     // MARK: Code
@@ -90,24 +102,27 @@ enum Theme {
 
     enum Font {
         /// 22 semibold — hero titles ("Where should we begin?").
-        static let title: SwiftUI.Font = .system(size: 22, weight: .semibold)
+        static let title: SwiftUI.Font = .app(size: 22, weight: .semibold)
         /// 15 semibold — card and section headings.
-        static let heading: SwiftUI.Font = .system(size: 15, weight: .semibold)
+        static let heading: SwiftUI.Font = .app(size: 15, weight: .semibold)
         /// 14 regular — transcript text, composer.
-        static let body: SwiftUI.Font = .system(size: 14, weight: .regular)
+        static let body: SwiftUI.Font = .app(size: 14, weight: .regular)
         /// 13 — secondary lines, chips, meta text.
-        static let secondary: SwiftUI.Font = .system(size: 13)
+        static let secondary: SwiftUI.Font = .app(size: 13)
         /// 12 — captions, timestamps, section headers.
-        static let caption: SwiftUI.Font = .system(size: 12)
+        static let caption: SwiftUI.Font = .app(size: 12)
         /// 12.5 monospaced — code, tool output, paths.
-        static let mono: SwiftUI.Font = .system(size: 12.5, design: .monospaced)
-        /// 13.5 — sidebar rows.
-        static let sidebar: SwiftUI.Font = .system(size: 13.5)
+        static let mono: SwiftUI.Font = .code(size: 12.5)
+        /// 13 — sidebar rows; medium for the one on show.
+        static let sidebar: SwiftUI.Font = .app(size: 13)
+        static let sidebarSelected: SwiftUI.Font = .app(size: 13, weight: .medium)
 
         /// 11.5 monospaced — dense logs (Inspector Terminal tab).
-        static let monoSmall: SwiftUI.Font = .system(size: 11.5, design: .monospaced)
+        static let monoSmall: SwiftUI.Font = .code(size: 11.5)
         /// AppKit twin of `mono`, for `NSTextView`-based views.
-        static var nsMono: NSFont { .monospacedSystemFont(ofSize: 12.5, weight: .regular) }
+        static var nsMono: NSFont { AppFont.ns(AppFont.code, size: 12.5) }
+        /// AppKit interface text.
+        static func nsUI(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont { AppFont.ns(AppFont.ui, size: size, weight: weight) }
     }
 
     // MARK: Metrics

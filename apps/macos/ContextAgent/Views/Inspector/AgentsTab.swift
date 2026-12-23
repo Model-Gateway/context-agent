@@ -52,7 +52,7 @@ private struct AgentTabStrip: View {
                         .transition(.scale(scale: 0.85).combined(with: .opacity))
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 12)
                 .frame(maxHeight: .infinity)
             }
             .scrollIndicators(.never)
@@ -64,7 +64,7 @@ private struct AgentTabStrip: View {
                 withAnimation { proxy.scrollTo(id) }
             }
         }
-        .frame(height: 36)
+        .frame(height: 40)
         .hairline(.bottom)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Agent tabs")
@@ -84,20 +84,20 @@ private struct AgentTabChip: View {
             if agent.status.isRunning {
                 BrailleSpinner(size: 10, tint: agent.waitingForApproval ? Theme.warning : Theme.accent)
             } else {
-                Image(systemName: agent.statusIcon)
-                    .font(.system(size: 10, weight: .medium))
+                Image(icon: agent.statusIcon)
+                    .font(.system(size: 11))
                     .foregroundStyle(agent.statusTint)
                     .accessibilityHidden(true)
             }
             Text(verbatim: agent.name)
-                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .font(.app(size: 12, weight: selected ? .medium : .regular))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: 140, alignment: .leading)
         }
         .foregroundStyle(selected || hovering ? Theme.textPrimary : Theme.textSecondary)
         .padding(.horizontal, 8)
-        .frame(height: 24)
+        .frame(height: 26)
         .background(shape.fill(selected ? Theme.surfaceRaised : (hovering ? Theme.surfaceRaised.opacity(0.55) : Color.clear)))
         .contentShape(shape)
         .onTapGesture(perform: select)
@@ -135,11 +135,13 @@ private struct AgentPane: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-                .padding(12)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
                 .hairline(.bottom)
             ScrollView(.vertical) {
                 timeline
-                    .padding(12)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .tailWindow($window, count: agent.calls.count, rows: rows)
@@ -155,7 +157,7 @@ private struct AgentPane: View {
                 ToolCallSkeleton(label: Self.skeletonWidths[index % Self.skeletonWidths.count])
             }
             if !range.isEmpty {
-                ToolTimelineView(group: Self.slice(agent.toolGroup, range, atNewest: atNewest), showsHeader: false)
+                ToolTimelineView(group: Self.slice(agent.toolGroup, range, atNewest: atNewest))
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rows = MeasuredRows(height: $0, count: range.count) }
             }
             TailWindowSpacer(height: window.spacerBelow(count: agent.calls.count), rowsEdge: .top, placeholderRowHeight: 36) { index in
@@ -182,8 +184,8 @@ private struct AgentPane: View {
     private var brief: some View {
         DisclosureRow(isExpanded: $briefExpanded) {
             Text("Brief")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.textTertiary)
+                .font(.app(size: 13, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
         } content: {
             Text(agent.objective)
                 .font(Theme.Font.secondary)
@@ -237,11 +239,11 @@ private struct AgentPane: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            AgentStatusIcon(agent: agent, size: 28)
+            AgentStatusIcon(agent: agent, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(agent.name)
-                        .font(Theme.Font.body.weight(.semibold))
+                        .font(.app(size: 13, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)

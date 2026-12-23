@@ -1,23 +1,23 @@
 import SwiftUI
 import AppKit
 
-// The sidebar's rows (ARCHITECTURE.md "Sidebar"): 30 pt tall, 13.5 pt text,
-// 16 pt symbols in `textSecondary`, an 8 pt `surfaceRaised` background on
-// hover and selection. `NavRow` is a fixed item, `ProjectRow` an open
+// The sidebar's rows (ARCHITECTURE.md "Sidebar"): 32 pt tall, 13 pt text in
+// `textSecondary` (the row you are on: `textPrimary`, medium), 16 pt symbols,
+// an 8 pt `surfaceRaised` background on hover and selection. `NavRow` is a fixed item, `ProjectRow` an open
 // project, `PinnedRecentRow` a pinned recent that is not open and
 // `SessionRow` one chat with inline rename and delete confirmation.
 
 // MARK: - Shared row chrome
 
-/// The 30 pt row background used by every sidebar row.
+/// The 32 pt row background used by every sidebar row.
 private struct SidebarRowChrome: ViewModifier {
     var isSelected: Bool
     var isHovering: Bool
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 8)
-            .frame(height: 30)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
@@ -33,23 +33,23 @@ extension View {
     }
 }
 
-/// A 16 pt sidebar symbol in `textSecondary` (or `accent` on a selected row).
+/// A 16 pt sidebar symbol in `textSecondary` (`textPrimary` on the row you are on).
 struct RowIcon: View {
     var systemImage: String
     var tint: Color = Theme.textSecondary
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 16, weight: .medium))
+        Image(icon: systemImage)
+            .font(.system(size: 13))
             .foregroundStyle(tint)
-            .frame(width: 22, height: 22)
+            .frame(width: 16, height: 16)
             .accessibilityHidden(true)
     }
 }
 
 // MARK: - NavRow
 
-/// Welcome · New chat · Projects · Changes · Project.
+/// New chat · Projects · Apps, and Welcome while no project is open.
 struct NavRow<Trailing: View>: View {
     var systemImage: String
     var title: String
@@ -72,10 +72,10 @@ struct NavRow<Trailing: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                RowIcon(systemImage: systemImage)
+                RowIcon(systemImage: systemImage, tint: isSelected ? Theme.textPrimary : Theme.textSecondary)
                 Text(title)
-                    .font(Theme.Font.sidebar)
-                    .foregroundStyle(Theme.textPrimary)
+                    .font(isSelected ? Theme.Font.sidebarSelected : Theme.Font.sidebar)
+                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 trailing()
@@ -101,7 +101,7 @@ extension NavRow where Trailing == EmptyView {
 
 // MARK: - ProjectRow
 
-/// One open project: folder icon, name, branch chip, a collapse chevron when
+/// One open project: folder icon (open for the selected one), name, a collapse chevron when
 /// worktrees are listed below it, a spinner while it runs unselected, an
 /// unseen-chats badge, a close × on hover and a context menu. Collapsed, the
 /// hidden worktrees' spinner and badge roll up into this row.
@@ -138,7 +138,7 @@ struct ProjectRow: View {
 
     private var collapseButton: some View {
         Button(action: toggleCollapsed) {
-            Image(systemName: Icons.chevronRight)
+            Image(icon: Icons.chevronRight)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
                 .rotationEffect(.degrees(isCollapsed ? 0 : 90))
@@ -153,7 +153,7 @@ struct ProjectRow: View {
     private var nameLabel: some View {
         Text(verbatim: project.name)
             .font(Theme.Font.sidebar)
-            .foregroundStyle(Theme.textPrimary)
+            .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -163,30 +163,16 @@ struct ProjectRow: View {
             appState.select(project: project.id)
         } label: {
             HStack(spacing: 10) {
-                RowIcon(systemImage: Icons.folder, tint: isSelected ? Theme.accent : Theme.textSecondary)
-                // Name + branch chip when both fit; otherwise the name alone
-                // (truncated at the end) rather than "cont…gent" next to a chip.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        nameLabel
-                            .fixedSize()
-                        if let branch = project.branch, !branch.isEmpty {
-                            Chip(branch, systemImage: Icons.branch)
-                                .fixedSize()
-                                .help("Branch \(branch)")
-                        }
-                    }
-                    nameLabel
-                }
-                .layoutPriority(1)
+                RowIcon(systemImage: isSelected ? Icons.reveal : Icons.folder, tint: isSelected ? Theme.textPrimary : Theme.textSecondary)
+                nameLabel
+                    .layoutPriority(1)
                 if hasWorktrees {
                     collapseButton
                         .padding(.leading, -4)
                 }
                 Spacer(minLength: 4)
                 // One trailing slot, always as wide as the close button: hover
-                // swaps the spinner / badge for it without changing the layout,
-                // so the name-and-branch arrangement above never flips.
+                // swaps the spinner / badge for it without moving the name.
                 ZStack(alignment: .trailing) {
                     HStack(spacing: 10) {
                         if showsSpinner {
@@ -209,60 +195,55 @@ struct ProjectRow: View {
                     .accessibilityHidden(!hovering)
                 }
             }
-            .sidebarRow(selected: isSelected, hovering: hovering)
+            // The open folder marks the project; the grey fill belongs to the
+            // screen or chat below it that is on show.
+            .sidebarRow(selected: false, hovering: hovering)
         }
         .buttonStyle(.plain)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
-        .contextMenu {
-            Button("New Chat in a Worktree") {
+        .help(project.branch.map { "\(project.root)\nBranch \($0)" } ?? project.root)
+        .rightClickMenu {
+            MenuEntry("New chat in a worktree", icon: Icons.worktree) {
                 Task { await appState.newWorktree(in: project) }
             }
             .disabled(!project.isGitRepository || project.creatingWorktree)
             let closedWorktrees = project.worktrees.filter { $0.managed && !openRoots.contains($0.path) }
             if !closedWorktrees.isEmpty {
-                Menu("Open Worktree") {
-                    ForEach(closedWorktrees) { entry in
-                        Button {
-                            Task { await appState.openWorktree(entry, of: project) }
-                        } label: {
-                            Text(verbatim: entry.branch.map { $0.hasPrefix("ctx/") ? String($0.dropFirst(4)) : $0 } ?? entry.name)
-                        }
+                MenuEntry.divider
+                MenuEntry.heading("Open worktree")
+                for entry in closedWorktrees {
+                    MenuEntry(entry.branch.map { $0.hasPrefix("ctx/") ? String($0.dropFirst(4)) : $0 } ?? entry.name, icon: Icons.worktree) {
+                        Task { await appState.openWorktree(entry, of: project) }
                     }
                 }
+                MenuEntry.divider
             }
             if hasWorktrees {
-                Button(isCollapsed ? "Show Worktrees" : "Hide Worktrees", action: toggleCollapsed)
+                MenuEntry(isCollapsed ? "Show worktrees" : "Hide worktrees", icon: Icons.worktree, action: toggleCollapsed)
             }
-            Divider()
-            Button(isPinned ? "Unpin" : "Pin") {
+            MenuEntry.divider
+            MenuEntry(isPinned ? "Unpin" : "Pin", icon: Icons.pin) {
                 if appState.recents.item(for: project.root, hostId: project.host?.id) == nil {
                     appState.recents.touch(path: project.root, name: project.name, host: project.host)
                 }
                 appState.recents.togglePin(path: project.root, hostId: project.host?.id)
             }
-            Button("Reveal in Finder") {
+            MenuEntry("Reveal in Finder", icon: Icons.reveal) {
                 NSWorkspace.shared.activateFileViewerSelecting([project.rootURL])
             }
-            Button("Copy Path") {
+            MenuEntry("Copy path", icon: Icons.copy) {
                 appState.copyToPasteboard(project.root)
             }
-            Divider()
-            Button("Close…") {
+            MenuEntry.divider
+            MenuEntry("Close…", icon: Icons.close) {
                 confirmClose = true
             }
         }
-        .confirmationDialog("Close “\(project.name)”?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button(project.isRunning ? (project.runningSessionIds.count > 1 ? "Stop Tasks and Close" : "Stop Task and Close") : "Close Project", role: .destructive) {
-                Task { await appState.closeProject(project.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(project.isRunning
-                 ? "Its running \(project.runningSessionIds.count > 1 ? "tasks" : "task") will be cancelled. Chats are kept; reopen the project any time from Projects."
-                 : "Chats are kept; reopen the project any time from Projects.")
-        }
+        .confirm("Close “\(project.name)”?", isPresented: $confirmClose, message: project.isRunning ? "Its running \(project.runningSessionIds.count > 1 ? "tasks" : "task") will be cancelled. Chats are kept; reopen the project any time from Projects." : "Chats are kept; reopen the project any time from Projects.", buttons: [
+            DialogButton(project.isRunning ? (project.runningSessionIds.count > 1 ? "Stop tasks and close" : "Stop task and close") : "Close project", isDestructive: true) { Task { await appState.closeProject(project.id) } },
+        ])
         .accessibilityLabel("Project \(project.name)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
@@ -294,10 +275,10 @@ struct WorktreeRow: View {
             appState.select(project: project.id)
         } label: {
             HStack(spacing: 10) {
-                RowIcon(systemImage: Icons.worktree, tint: isSelected ? Theme.accent : Theme.textSecondary)
+                RowIcon(systemImage: Icons.worktree, tint: isSelected ? Theme.textPrimary : Theme.textSecondary)
                 Text(verbatim: project.worktreeLabel)
                     .font(Theme.Font.sidebar)
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
@@ -329,65 +310,47 @@ struct WorktreeRow: View {
                 }
             }
             .padding(.leading, 18)
-            .sidebarRow(selected: isSelected, hovering: hovering)
+            .sidebarRow(selected: false, hovering: hovering)
         }
         .buttonStyle(.plain)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
         .help("Worktree on \(project.branch ?? project.name)\n\(project.root)")
-        .contextMenu {
-            Button("Reveal in Finder") {
+        .rightClickMenu {
+            MenuEntry("Reveal in Finder", icon: Icons.reveal) {
                 NSWorkspace.shared.activateFileViewerSelecting([project.rootURL])
             }
-            Button("Copy Path") {
+            MenuEntry("Copy path", icon: Icons.copy) {
                 appState.copyToPasteboard(project.root)
             }
             if let branch = project.branch {
-                Button("Copy Branch Name") {
+                MenuEntry("Copy branch name", icon: Icons.branch) {
                     appState.copyToPasteboard(branch)
                 }
             }
-            Divider()
-            Button("Merge into \(parentBranch)…") {
+            MenuEntry.divider
+            MenuEntry("Merge into \(parentBranch)…", icon: Icons.merge) {
                 confirmMerge = true
             }
             .disabled(!canMerge)
-            Divider()
-            Button("Close (Keep Worktree)") {
+            MenuEntry.divider
+            MenuEntry("Close, keep worktree", icon: Icons.close) {
                 Task { await appState.closeProject(project.id) }
             }
-            Button("Remove Worktree…", role: .destructive) {
+            MenuEntry("Remove worktree…", icon: Icons.trash, isDestructive: true) {
                 confirmRemove = true
             }
             .disabled(project.isRunning)
         }
-        .confirmationDialog("Merge “\(project.worktreeLabel)” into \(parentBranch)?", isPresented: $confirmMerge, titleVisibility: .visible) {
-            Button("Merge") {
-                Task { await appState.mergeWorktree(project, deleteAfter: false) }
-            }
-            Button("Merge and Remove Worktree") {
-                Task { await appState.mergeWorktree(project, deleteAfter: true) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(project.dirtyCount > 0
-                 ? "The worktree has \(project.dirtyCount) uncommitted change\(project.dirtyCount == 1 ? "" : "s"); commit them in its Changes tab first. The branch is merged into \(parentBranch) with a merge commit; a conflict leaves \(parentBranch) untouched."
-                 : "The branch is merged into \(parentBranch) with a merge commit; a conflict leaves \(parentBranch) untouched. “Merge and Remove Worktree” also deletes the checkout and the branch.")
-        }
-        .confirmationDialog("Remove worktree “\(project.worktreeLabel)”?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove, Keep Branch") {
-                Task { await appState.removeWorktree(project, deleteBranch: false) }
-            }
-            Button("Remove and Delete Branch", role: .destructive) {
-                Task { await appState.removeWorktree(project, deleteBranch: true) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(project.dirtyCount > 0
-                 ? "The checkout and its \(project.dirtyCount) uncommitted change\(project.dirtyCount == 1 ? "" : "s") are deleted. Commits on the branch are kept unless the branch is deleted too."
-                 : "The checkout is deleted. Commits on the branch are kept unless the branch is deleted too.")
-        }
+        .confirm("Merge “\(project.worktreeLabel)” into \(parentBranch)?", isPresented: $confirmMerge, message: project.dirtyCount > 0 ? "The worktree has \(project.dirtyCount) uncommitted change\(project.dirtyCount == 1 ? "" : "s"); commit them in its Changes tab first. The branch is merged into \(parentBranch) with a merge commit; a conflict leaves \(parentBranch) untouched." : "The branch is merged into \(parentBranch) with a merge commit; a conflict leaves \(parentBranch) untouched. “Merge and remove worktree” also deletes the checkout and the branch.", buttons: [
+            DialogButton("Merge and remove worktree") { Task { await appState.mergeWorktree(project, deleteAfter: true) } },
+            DialogButton("Merge") { Task { await appState.mergeWorktree(project, deleteAfter: false) } },
+        ])
+        .confirm("Remove worktree “\(project.worktreeLabel)”?", isPresented: $confirmRemove, message: project.dirtyCount > 0 ? "The checkout and its \(project.dirtyCount) uncommitted change\(project.dirtyCount == 1 ? "" : "s") are deleted. Commits on the branch are kept unless the branch is deleted too." : "The checkout is deleted. Commits on the branch are kept unless the branch is deleted too.", buttons: [
+            DialogButton("Remove, keep branch") { Task { await appState.removeWorktree(project, deleteBranch: false) } },
+            DialogButton("Remove and delete branch", isDestructive: true) { Task { await appState.removeWorktree(project, deleteBranch: true) } },
+        ])
         .accessibilityLabel("Worktree \(project.worktreeLabel)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
@@ -430,7 +393,7 @@ struct OpeningProjectRow: View {
 }
 
 /// Placeholder chat rows while the chat list loads: bars of varied width in
-/// the 30 pt row, pulsing together.
+/// the 32 pt row, pulsing together.
 struct SessionRowsSkeleton: View {
     var count = 5
 
@@ -471,7 +434,7 @@ struct PinnedRecentRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                Image(systemName: Icons.pinned)
+                Image(icon: Icons.pinned)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
@@ -484,20 +447,20 @@ struct PinnedRecentRow: View {
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
         .help(recent.abbreviatedPath)
-        .contextMenu {
-            Button("Open") {
+        .rightClickMenu {
+            MenuEntry("Open", icon: Icons.folder) {
                 Task { await appState.openRecent(recent) }
             }
-            Button("Unpin") {
+            MenuEntry("Unpin", icon: Icons.pin) {
                 appState.recents.setPinned(false, path: recent.path, hostId: recent.hostId)
             }
             if !recent.isRemote {
-                Button("Reveal in Finder") {
+                MenuEntry("Reveal in Finder", icon: Icons.reveal) {
                     NSWorkspace.shared.activateFileViewerSelecting([recent.url])
                 }
             }
-            Divider()
-            Button("Remove from Recents") {
+            MenuEntry.divider
+            MenuEntry("Remove from recents", icon: Icons.close) {
                 appState.recents.remove(recent)
             }
         }
@@ -523,7 +486,8 @@ struct SessionRow: View {
     @State private var confirmDelete = false
     @FocusState private var renameFocused: Bool
 
-    private var isSelected: Bool { appState.selectedSessionId == session.id }
+    /// Also while its project's other tabs are up, but not on Projects, Apps…
+    private var isSelected: Bool { appState.selectedSessionId == session.id && appState.sidebarItem.isProjectTab }
     private var isRunning: Bool { project.isRunning(session: session.id) }
     private var unseen: Unseen? { project.existingChat(for: session.id)?.unseen }
     private var needsHelp: Bool { project.existingChat(for: session.id)?.needsHelp ?? false }
@@ -552,22 +516,16 @@ struct SessionRow: View {
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
-        .contextMenu {
-            Button("Rename") { startRename() }
-            Button("Copy Title") { appState.copyToPasteboard(session.title) }
-            Divider()
-            Button("Delete…", role: .destructive) { confirmDelete = true }
+        .rightClickMenu {
+            MenuEntry("Rename", icon: Icons.edit) { startRename() }
+            MenuEntry("Copy title", icon: Icons.copy) { appState.copyToPasteboard(session.title) }
+            MenuEntry.divider
+            MenuEntry("Delete…", icon: Icons.trash, isDestructive: true) { confirmDelete = true }
                 .disabled(isRunning)
-                .help(isRunning ? "Finish or cancel the running task first" : "Delete this chat")
         }
-        .confirmationDialog("Delete “\(session.title)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                Task { await appState.deleteSession(session.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its tasks and history are removed.")
-        }
+        .confirm("Delete “\(session.title)”?", isPresented: $confirmDelete, message: "Its tasks and history are removed.", buttons: [
+            DialogButton("Delete", isDestructive: true) { Task { await appState.deleteSession(session.id) } },
+        ])
         .help(isRunning ? "Running · \(session.title)" : session.title)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -576,8 +534,8 @@ struct SessionRow: View {
     private var rowContent: some View {
         HStack(spacing: 8) {
             Text(verbatim: session.title)
-                .font(Theme.Font.sidebar)
-                .foregroundStyle(Theme.textPrimary)
+                .font(isSelected ? Theme.Font.sidebarSelected : Theme.Font.sidebar)
+                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
@@ -707,14 +665,15 @@ struct SidebarSectionHeader<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(Theme.Font.caption)
                 .foregroundStyle(Theme.textTertiary)
             Spacer(minLength: 4)
             trailing()
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 14)
-        .padding(.bottom, 4)
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: 26)
+        .padding(.top, 16)
         .accessibilityAddTraits(.isHeader)
     }
 }

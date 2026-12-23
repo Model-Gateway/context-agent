@@ -645,10 +645,22 @@ struct ModelSettings: Codable, Equatable {
     /// The key is the app's sign-in forwarded to a remote host
     /// (`auth/forward`), not one of the host's own.
     var keyForwarded: Bool? = nil
+    /// `model.auto_context_window`: the window follows the model's
+    /// models.dev entry. Nil from a ctx that predates the setting.
+    var autoContextWindow: Bool? = nil
+    /// The model's window as models.dev lists it; nil when unknown.
+    var catalogContextWindow: Int? = nil
+    /// What runs are sized for (the catalogue's or the configured values).
+    var effectiveContextWindow: Int? = nil
+    var effectiveMaxOutputTokens: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case name, credential
         case keyForwarded = "key_forwarded"
+        case autoContextWindow = "auto_context_window"
+        case catalogContextWindow = "catalog_context_window"
+        case effectiveContextWindow = "effective_context_window"
+        case effectiveMaxOutputTokens = "effective_max_output_tokens"
         case baseUrl = "base_url"
         case apiKeyEnv = "api_key_env"
         case apiKeySet = "api_key_set"
@@ -1736,14 +1748,6 @@ struct ModelStat: Codable, Equatable {
         let rounded = (errorRate24h * 10).rounded() / 10
         return rounded == rounded.rounded() ? "\(Int(rounded))%" : String(format: "%.1f%%", rounded)
     }
-
-    /// "$0.20 in · $1 out per M", or "$1 out per M" without an input price.
-    var costLine: String? {
-        guard let outputPrice else { return nil }
-        let output = ModelsDevInfo.money(outputPrice)
-        guard let inputPrice else { return "\(output) out per M" }
-        return "\(ModelsDevInfo.money(inputPrice)) in · \(output) out per M"
-    }
 }
 
 struct CapabilitySummary: Codable, Equatable {
@@ -1808,9 +1812,10 @@ struct GitStatus: Codable, Equatable {
         case headSubject = "head_subject"
     }
 
-    var stagedFiles: [GitFileStatus] { files.filter { $0.staged } }
+    /// What a commit takes now; a conflicted file is not among them.
+    var stagedFiles: [GitFileStatus] { files.filter(\.inIndex) }
     /// Working-tree changes: unstaged, untracked, and files with both kinds (`MM`).
-    var unstagedFiles: [GitFileStatus] { files.filter { !$0.staged || $0.status.count > 1 } }
+    var unstagedFiles: [GitFileStatus] { files.filter(\.inWorkingTree) }
 }
 
 struct GitCommitResult: Codable, Equatable {
@@ -1886,6 +1891,18 @@ struct FileWriteResult: Codable, Equatable {
     var size: Int
     var language: String?
     var created: Bool
+}
+
+/// What `file/create`, `file/move`, `file/copy` and `file/delete` answer:
+/// the entry's (new) repository-relative path.
+struct FileEntryResult: Codable, Equatable {
+    var path: String
+    var isDir: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case path
+        case isDir = "is_dir"
+    }
 }
 
 /// One `symbols/find` hit: a definition the index knows.

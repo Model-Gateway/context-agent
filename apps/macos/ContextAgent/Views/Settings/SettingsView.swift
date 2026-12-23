@@ -117,7 +117,7 @@ private struct SettingsTabRow: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 9) {
-                Image(systemName: tab.icon)
+                Image(icon: tab.icon)
                     .font(.system(size: compact ? 14 : 13, weight: .medium))
                     .frame(width: 18)
                     .foregroundStyle(isSelected ? Theme.accent : Theme.textSecondary)

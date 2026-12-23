@@ -49,7 +49,8 @@ struct DetailView: View {
         case .project:
             ProjectView()
         case .editor:
-            EditorView()
+            // `MainWindow` shows `EditorModeView` instead of these panes.
+            noProject
         case .account:
             ProfileView()
         }
@@ -71,41 +72,35 @@ struct DetailView: View {
 
 // MARK: - Top bar
 
-/// The 52 pt bar across the whole window, above the sidebar, centre pane and
-/// inspector (ARCHITECTURE.md "Top bar"): after the traffic lights, the
-/// Chat · Changes · Project tabs; the palette search field centred in the
-/// window; at the right the approvals pill, the project / branch chip, the
-/// approval-mode chip (opens `PermissionsPopover`), the inspector toggle and
-/// the Settings gear. The model is chosen from the composer's chip only.
+/// The 52 pt bar across the whole window, above every pane (ARCHITECTURE.md
+/// "Top bar"): after the traffic lights the Agent | Editor switch and, in
+/// Agent mode, the Chat · Changes · Project tabs; the palette search field
+/// centred in the window; at the right the approvals pill, the right-pane
+/// button and the Settings gear. Project, branch and the approval mode are
+/// in the strip under the composer.
 struct TopBar: View {
     @Environment(AppState.self) private var appState
-    @State private var permissionsPresented = false
 
     /// One arrangement of the bar, from roomiest to tightest.
     private struct Layout {
-        enum ProjectChip { case nameAndBranch, branch, hidden }
-        var project: ProjectChip = .nameAndBranch
         /// Ideal width of the search field; nil shows the magnifier icon only.
         var paletteIdealWidth: CGFloat? = 320
-        /// Titles on the selected tab only.
-        var compactTabs = false
-        /// Approval mode as an icon without its label.
-        var compactApproval = false
+        /// The Agent | Editor switch without its titles.
+        var compactSwitch = false
+        /// The approvals pill without the chat's title.
+        var compactPill = false
     }
 
-    /// Widest arrangement that fits: the search field narrows first, then
-    /// the project chip loses its name and goes, then tab titles and the
-    /// approval label; the field itself turns into an icon last.
+    /// Widest arrangement that fits: the search field narrows, then the
+    /// approvals pill and the switch lose their text (only near the 960 pt
+    /// minimum with an approval waiting).
     private static let layouts: [Layout] = [
         Layout(paletteIdealWidth: 320),
         Layout(paletteIdealWidth: 220),
-        Layout(paletteIdealWidth: 140),
-        Layout(project: .branch, paletteIdealWidth: 140),
-        Layout(project: .hidden, paletteIdealWidth: 140),
-        // Near the 960 pt minimum window width.
-        Layout(project: .hidden, paletteIdealWidth: 120, compactTabs: true),
-        Layout(project: .hidden, paletteIdealWidth: 120, compactTabs: true, compactApproval: true),
-        Layout(project: .hidden, paletteIdealWidth: nil, compactTabs: true, compactApproval: true),
+        Layout(paletteIdealWidth: 220, compactPill: true),
+        Layout(paletteIdealWidth: 140, compactPill: true),
+        Layout(paletteIdealWidth: 140, compactSwitch: true, compactPill: true),
+        Layout(paletteIdealWidth: nil, compactSwitch: true, compactPill: true),
     ]
 
     var body: some View {
@@ -116,7 +111,7 @@ struct TopBar: View {
         }
         // The traffic lights sit over the bar's left edge.
         .padding(.leading, Self.trafficLightsInset)
-        .padding(.trailing, 12)
+        .padding(.trailing, 14)
         .frame(height: 52)
         .frame(maxWidth: .infinity)
         // Empty space acts as the title bar: drag moves, double-click zooms.
@@ -128,14 +123,21 @@ struct TopBar: View {
     }
 
     /// Room for the close / minimise / zoom buttons of the hidden title bar.
-    static let trafficLightsInset: CGFloat = 90
+    static let trafficLightsInset: CGFloat = 92
 
     private func bar(_ layout: Layout) -> some View {
-        CenteredBarLayout(spacing: 16, leadingInset: Self.trafficLightsInset, trailingInset: 12) {
-            TabSwitcher(compact: layout.compactTabs)
-                .fixedSize()
+        CenteredBarLayout(spacing: 16, leadingInset: Self.trafficLightsInset, trailingInset: 14) {
+            HStack(spacing: 10) {
+                ModeSwitch(compact: layout.compactSwitch)
+                if !appState.isEditorMode {
+                    Theme.border
+                        .frame(width: 1, height: 18)
+                    TabSwitcher()
+                }
+            }
+            .fixedSize()
             if let idealWidth = layout.paletteIdealWidth {
-                paletteField(wide: idealWidth >= 220)
+                paletteField
                     .frame(width: idealWidth)
             } else {
                 IconButton(Icons.search, label: "Search chats and files, opens the command palette") {
@@ -148,17 +150,29 @@ struct TopBar: View {
         }
     }
 
-    /// Looks like the search field; clicking it opens the command palette.
-    private func paletteField(wide: Bool) -> some View {
-        Button {
+    /// Looks like a search field; clicking it opens the command palette.
+    private var paletteField: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return Button {
             appState.showPalette()
         } label: {
-            // The field itself never takes clicks (it would focus its text
-            // field); the shape gives the button something to hit, or the
-            // click falls through to the title strip and drags the window.
-            SearchField(wide ? "Search chats and files…" : "Search…", text: .constant(""), kbdHint: "⌘K")
-                .allowsHitTesting(false)
-                .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
+            HStack(spacing: 8) {
+                Image(icon: Icons.search)
+                    .font(.system(size: 11.5))
+                    .accessibilityHidden(true)
+                Text("Search")
+                    .font(Theme.Font.secondary)
+                Spacer(minLength: 8)
+                Text("⌘K")
+                    .font(Theme.Font.caption)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Theme.textTertiary)
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(Theme.surface, in: shape)
+            .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .help("Search chats, files and actions (⌘K)")
@@ -166,100 +180,34 @@ struct TopBar: View {
     }
 
     private func trailing(_ layout: Layout) -> some View {
-        HStack(spacing: 8) {
+        let editing = appState.isEditorMode
+        let paneVisible = editing ? appState.editorChatVisible : appState.inspectorVisible
+        return HStack(spacing: 10) {
             if let first = appState.pendingApprovals.first {
-                approvalsPill(count: appState.pendingApprovals.count, first: first)
+                approvalsPill(count: appState.pendingApprovals.count, first: first, compact: layout.compactPill)
             }
-            if let project = appState.selectedProject {
-                if layout.project != .hidden {
-                    projectChip(project, showName: layout.project == .nameAndBranch)
-                }
-                approvalModeChip(project, compact: layout.compactApproval)
-                    .fixedSize()
+            IconButton(Icons.inspector, label: editing ? (paneVisible ? "Hide chat" : "Show chat") : (paneVisible ? "Hide inspector" : "Show inspector"), isActive: paneVisible) {
+                appState.toggleRightPane()
             }
-            IconButton(Icons.inspector, label: appState.inspectorVisible ? "Hide inspector" : "Show inspector", isActive: appState.inspectorVisible) {
-                appState.inspectorVisible.toggle()
-            }
-            Button {
+            .help(editing ? "The agent chat beside your files (⇧⌘I)" : "Model, context, files, terminal, agents and browser (⇧⌘I)")
+            IconButton(Icons.settings, label: "Settings", isActive: appState.sidebarItem == .account) {
                 appState.openSettings()
-            } label: {
-                Image(systemName: Icons.settings)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .hoverHighlight(radius: 6)
             .help("Settings (⌘,)")
-            .accessibilityLabel("Settings")
         }
     }
 
-    private func approvalsPill(count: Int, first: (chat: ChatState, request: ApprovalRequest)) -> some View {
+    private func approvalsPill(count: Int, first: (chat: ChatState, request: ApprovalRequest), compact: Bool) -> some View {
         let title = count == 1 ? "1 approval waiting" : "\(count) approvals waiting"
         return Button {
             appState.select(project: first.chat.projectId, restoreSession: false)
             Task { await appState.select(session: first.chat.sessionId) }
         } label: {
-            Chip("\(title) · “\(ChatState.clip(first.chat.title, 28))”", systemImage: Icons.approval, style: .tinted(Theme.warning))
+            Chip(compact ? title : "\(title) · “\(ChatState.clip(first.chat.title, 28))”", systemImage: Icons.approval, style: .tinted(Theme.warning))
         }
         .buttonStyle(.plain)
         .help("\(first.request.summary) — click to open the chat")
         .accessibilityLabel("\(title) in \(first.chat.title); open the chat")
-    }
-
-    /// Folder icon + name (dropped first when the bar is tight) + branch chip.
-    private func projectChip(_ project: ProjectState, showName: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: Icons.folder)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            if showName {
-                Text(verbatim: project.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 180)
-                    .fixedSize()
-            }
-            if let branch = project.branch, !branch.isEmpty {
-                Chip(branch, systemImage: Icons.branch)
-                    .fixedSize()
-            }
-        }
-        .help(project.root)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Project \(project.name)\(project.branch.map { ", branch \($0)" } ?? "")")
-    }
-
-    private func approvalModeChip(_ project: ProjectState, compact: Bool) -> some View {
-        let label = AppState.approvalModeLabel(project.info.permissionProfile)
-        return Button {
-            permissionsPresented = true
-        } label: {
-            if compact {
-                Image(systemName: PermissionProfileOption.systemImage(for: project.info.permissionProfile))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .hoverHighlight(radius: 6)
-            } else {
-                Chip(label, systemImage: PermissionProfileOption.systemImage(for: project.info.permissionProfile))
-            }
-        }
-        .buttonStyle(.plain)
-        .help("Approval mode: \(label) · click to change")
-        .accessibilityLabel("Approval mode \(label)")
-        .popover(isPresented: $permissionsPresented, arrowEdge: .bottom) {
-            PermissionsPopover()
-        }
-        .onChange(of: permissionsPresented) { _, shown in
-            if !shown { appState.composerFocusToken += 1 }
-        }
     }
 }
 
@@ -337,63 +285,118 @@ struct CenteredBarLayout: Layout {
 
 // MARK: - Tabs
 
-/// Chat · Changes · Project pills; the selected one is `surface` with a
-/// hairline and a soft shadow. Disabled without a project. `compact` shows
-/// the title on the selected pill only.
+/// Agent | Editor: a grey track with the current mode's card on it. The
+/// editor needs a project; its half shows a dot while files have unsaved
+/// edits and it is not on show.
+private struct ModeSwitch: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+    var compact = false
+
+    var body: some View {
+        let editing = appState.isEditorMode
+        HStack(spacing: 0) {
+            segment("Agent", icon: Icons.chat, selected: !editing, help: "Chat with the agent (⌘1)") { appState.setEditorMode(false) }
+            segment("Editor", icon: Icons.editor, selected: editing, dot: !editing && unsaved > 0, help: unsaved > 0 ? "Edit files beside the chat (⌘4) · \(unsaved) unsaved" : "Edit files beside the chat (⌘4)") { appState.setEditorMode(true) }
+                .disabled(appState.selectedProject == nil)
+                .opacity(appState.selectedProject == nil ? 0.5 : 1)
+        }
+        .padding(2)
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86), value: editing)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Mode")
+    }
+
+    private var unsaved: Int {
+        appState.selectedProject.flatMap { appState.editors[$0.id]?.unsavedCount } ?? 0
+    }
+
+    private func segment(_ title: String, icon: String, selected: Bool, dot: Bool = false, help: String, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Button(action: action) {
+            HStack(spacing: 6) {
+                Image(icon: icon)
+                    .font(.system(size: 11.5))
+                    .frame(width: 14, height: 14)
+                    .accessibilityHidden(true)
+                if !compact {
+                    Text(title)
+                        .font(.app(size: 13, weight: .medium))
+                }
+            }
+            .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.leading, 9)
+            .padding(.trailing, compact ? 9 : 10)
+            .frame(height: 26)
+            .background {
+                if selected {
+                    shape
+                        .fill(Theme.surface)
+                        .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
+                        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+                        .matchedGeometryEffect(id: "mode", in: selection)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if dot {
+                    Circle()
+                        .fill(Theme.warning)
+                        .frame(width: 6, height: 6)
+                        .padding(4)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// Chat · Changes · Project, the screens of Agent mode; the one on show has
+/// a grey fill. Disabled without a project.
 private struct TabSwitcher: View {
     @Environment(AppState.self) private var appState
-    var compact = false
 
     private struct Tab: Identifiable {
         let item: SidebarItem
         let title: String
-        let systemImage: String
         let shortcut: String
         var id: String { item.rawValue }
     }
 
     private static let tabs: [Tab] = [
-        Tab(item: .chat, title: "Chat", systemImage: Icons.chat, shortcut: "⌘1"),
-        Tab(item: .changes, title: "Changes", systemImage: Icons.changes, shortcut: "⌘2"),
-        Tab(item: .project, title: "Project", systemImage: Icons.project, shortcut: "⌘3"),
-        Tab(item: .editor, title: "Editor", systemImage: Icons.editor, shortcut: "⌘4"),
+        Tab(item: .chat, title: "Chat", shortcut: "⌘1"),
+        Tab(item: .changes, title: "Changes", shortcut: "⌘2"),
+        Tab(item: .project, title: "Project", shortcut: "⌘3"),
     ]
 
     var body: some View {
-        let enabled = appState.selectedProject != nil
+        let project = appState.selectedProject
         HStack(spacing: 2) {
             ForEach(Self.tabs) { tab in
-                let selected = appState.sidebarItem == tab.item
-                TabPill(title: tab.title, systemImage: tab.systemImage, isSelected: selected, showTitle: !compact || selected, badge: badge(for: tab.item)) {
+                TabPill(title: tab.title, isSelected: project != nil && appState.sidebarItem == tab.item, count: tab.item == .changes ? project?.dirtyCount ?? 0 : 0) {
                     appState.sidebarItem = tab.item
                     if tab.item == .chat { appState.composerFocusToken += 1 }
                 }
                 .help("\(tab.title) (\(tab.shortcut))")
             }
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
+        .disabled(project == nil)
+        .opacity(project == nil ? 0.5 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
-    }
-
-    /// Changes: dirty files · Editor: documents with unsaved edits.
-    private func badge(for item: SidebarItem) -> Int {
-        guard let project = appState.selectedProject else { return 0 }
-        switch item {
-        case .changes: return project.dirtyCount
-        case .editor: return appState.editors[project.id]?.unsavedCount ?? 0
-        default: return 0
-        }
     }
 }
 
 private struct TabPill: View {
     var title: String
-    var systemImage: String
     var isSelected: Bool
-    var showTitle = true
-    var badge: Int
+    /// Changed files, after the title.
+    var count: Int
     var action: () -> Void
 
     @State private var hovering = false
@@ -402,36 +405,25 @@ private struct TabPill: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                    .accessibilityHidden(true)
-                if showTitle {
-                    Text(title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                }
-                if badge > 0 {
-                    Text("\(badge)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Theme.surfaceRaised, in: Capsule())
+                Text(title)
+                    .font(.app(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected || hovering ? Theme.textPrimary : Theme.textSecondary)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .background(isSelected ? Theme.surface : (hovering ? Theme.surfaceRaised : Color.clear), in: shape)
-            .overlay(shape.strokeBorder(isSelected ? Theme.border : Color.clear, lineWidth: 1))
-            .shadow(color: Color.black.opacity(isSelected ? 0.05 : 0), radius: 3, x: 0, y: 1)
+            .background(isSelected ? Theme.surfaceRaised : Color.clear, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
-        .accessibilityLabel(badge > 0 ? "\(title), \(badge)" : title)
+        .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }

@@ -1,156 +1,176 @@
 import SwiftUI
 
-/// Every SF Symbol name used in the app, in one place.
+/// Every icon used in the app, in one place: Lucide's, drawn as custom
+/// symbols by `scripts/icons/icons.mjs` into the asset catalog's `Icons`
+/// folder. Show one with `Image(icon:)`; `.font(.system(size:))` sizes it,
+/// and the weight is always the same.
 enum Icons {
-    static let welcome = "hand.wave"
+    static let welcome = "hand"
     static let newChat = "plus"
-    static let projects = "folder.badge.plus"
-    static let changes = "arrow.triangle.branch"
-    static let project = "cube"
-    static let inspector = "sidebar.right"
-    static let settings = "gearshape"
-    static let search = "magnifyingglass"
-    static let filter = "line.3.horizontal.decrease"
-    static let send = "arrow.up"
-    static let stop = "stop.fill"
+    static let projects = "folder-plus"
+    static let changes = "git-branch"
+    static let project = "box"
+    static let inspector = "panel-right"
+    static let settings = "settings"
+    static let search = "search"
+    static let filter = "list-filter"
+    static let send = "arrow-up"
+    static let stop = "stop"
     static let queued = "clock"
     static let attach = "plus"
     static let model = "asterisk"
-    static let copy = "doc.on.doc"
-    static let check = "checkmark.circle"
-    static let failed = "xmark.circle"
-    static let stopped = "stop.circle"
-    static let approval = "hand.raised"
-    static let permissionAuto = "bolt"
-    static let permissionBypass = "exclamationmark.shield"
-    static let effort = "gauge.with.dots.needle.50percent"
+    static let copy = "copy"
+    static let check = "circle-check"
+    static let failed = "circle-x"
+    static let stopped = "circle-stop"
+    static let approval = "hand"
+    static let permissionAuto = "zap"
+    static let permissionBypass = "shield-alert"
+    static let effort = "gauge-50"
     /// Sub-agents (the Ultra effort tier).
-    static let agents = "point.3.connected.trianglepath.dotted"
-    static let agentExplore = "magnifyingglass"
+    static let agents = "bot"
+    static let agentExplore = "search"
     static let agentImplement = "hammer"
-    static let validationPass = "checkmark.seal"
-    static let validationFail = "xmark.seal"
-    static let chevronDown = "chevron.down"
-    static let chevronRight = "chevron.right"
+    static let validationPass = "badge-check"
+    static let validationFail = "badge-x"
+    static let chevronDown = "chevron-down"
+    static let chevronRight = "chevron-right"
     static let folder = "folder"
-    static let branch = "arrow.triangle.branch"
+    static let branch = "git-branch"
     static let pin = "pin"
-    static let close = "xmark"
-    static let refresh = "arrow.clockwise"
-    static let warning = "exclamationmark.triangle"
-    static let info = "info.circle"
+    static let close = "x"
+    static let refresh = "rotate-cw"
+    static let warning = "triangle-alert"
+    static let info = "info"
     static let thinking = "brain"
-    static let file = "doc.text"
-    static let editor = "chevron.left.forwardslash.chevron.right"
-    static let save = "square.and.arrow.down"
+    static let file = "file-text"
+    static let editor = "code-xml"
+    static let save = "download"
     static let terminal = "terminal"
     /// The Inspector Browser tab and the `browser` tool.
     static let browser = "globe"
-    static let mcp = "puzzlepiece.extension"
-    static let apps = "square.grid.2x2"
+    static let mcp = "puzzle"
+    static let apps = "layout-grid"
     static let run = "play"
-    static let memory = "brain.head.profile"
-    static let context = "text.magnifyingglass"
-    static let prompt = "doc.plaintext"
+    static let memory = "brain-circuit"
+    static let context = "scan-search"
+    static let prompt = "file-text"
 
     // Used by the shared components.
-    static let copied = "checkmark"
-    static let clear = "xmark.circle.fill"
-    static let openFull = "arrow.up.forward.square"
+    static let copied = "check"
+    static let clear = "circle-x-fill"
+    static let openFull = "external-link"
 
     // Names the views used to write inline.
-    static let chat = "bubble.left"
-    static let pinned = "pin.fill"
+    static let chat = "message-circle"
+    static let pinned = "pin-fill"
     static let key = "key"
     static let doctor = "stethoscope"
-    static let chart = "chart.bar"
+    static let chart = "chart-no-axes-column"
     static let trash = "trash"
-    static let follow = "arrow.down.to.line"
-    static let chevronUp = "chevron.up"
-    static let arrowDown = "arrow.down"
-    static let addCustom = "plus.circle"
-    static let fix = "wrench.and.screwdriver"
-    static let refactor = "arrow.triangle.2.circlepath"
-    static let pricing = "dollarsign.circle"
+    static let follow = "arrow-down-to-line"
+    static let chevronUp = "chevron-up"
+    static let arrowDown = "arrow-down"
+    static let addCustom = "circle-plus"
+    static let fix = "wrench"
+    static let refactor = "refresh-cw"
+    static let pricing = "circle-dollar-sign"
     static let byok = "key"
-    static let spending = "gauge.with.dots.needle.33percent"
-    static let billing = "creditcard"
-    static let appearance = "circle.lefthalf.filled"
-    static let radioOn = "largecircle.fill.circle"
+    static let spending = "gauge-33"
+    static let billing = "credit-card"
+    static let appearance = "contrast"
+    static let radioOn = "radio-on"
     static let radioOff = "circle"
-    static let externalLink = "arrow.up.forward"
+    static let externalLink = "arrow-up-right"
     static let edit = "pencil"
-    static let undo = "arrow.uturn.backward"
+    static let undo = "undo-2"
+    static let reveal = "folder-open"
+    static let merge = "git-merge"
+    static let newFile = "file-plus"
+    static let more = "ellipsis"
     // Changes tab git actions
     static let stage = "plus"
     static let unstage = "minus"
-    static let discard = "arrow.uturn.backward"
-    static let commit = "checkmark.circle"
-    static let push = "arrow.up.circle"
-    static let pull = "arrow.down.circle"
-    static let fetch = "arrow.triangle.2.circlepath"
-    static let generate = "sparkles"
-    static let commits = "clock.arrow.circlepath"
-    static let newBranch = "plus.square.on.square"
+    static let discard = "undo-2"
+    static let commit = "circle-check"
+    static let commitDot = "git-commit-horizontal"
+    static let push = "arrow-up"
+    static let pull = "arrow-down"
+    static let fetch = "refresh-cw"
+    static let generate = "sparkle"
+    static let commits = "rotate-ccw-clock"
+    static let newBranch = "git-branch-plus"
     // Account (ModelGateway)
-    static let account = "person.crop.circle"
-    static let signIn = "person.badge.key"
-    static let signOut = "rectangle.portrait.and.arrow.right"
-    static let gateway = "network"
-    static let usage = "square.grid.3x3.fill"
-    static let plan = "creditcard"
+    static let account = "circle-user"
+    static let signIn = "user-key"
+    static let signOut = "log-out"
+    static let gateway = "globe"
+    static let usage = "grid-3x3"
+    static let plan = "credit-card"
     static let contextCredit = "gift"
-    static let invite = "person.2"
-    static let worktree = "arrow.branch"
+    static let invite = "users"
+    static let worktree = "git-fork"
     /// A machine reached over SSH (Settings → Remote hosts, the sidebar).
-    static let remoteHost = "server.rack"
-    static let remoteProject = "externaldrive.connected.to.line.below"
+    static let remoteHost = "server"
+    static let remoteProject = "hard-drive"
 
     /// The glyph of a `suggest/starters` kind (empty chat suggestions).
     static func starter(_ kind: String) -> String {
         switch kind {
-        case "fix": return fix
+        case "fix": return "bug"
         case "explain": return context
         case "refactor": return refactor
-        case "test": return validationPass
+        case "test": return check
         case "docs": return file
         case "review": return "eye"
         case "feature": return generate
         case "cleanup": return "scissors"
-        default: return "text.bubble"
+        default: return "message-square-text"
         }
     }
 
-    /// The file-type glyph for a path, by extension (file chips in chat).
+    /// The file-type glyph for a path, by extension.
     static func fileType(_ path: String) -> String {
         switch (path as NSString).pathExtension.lowercased() {
-        case "html", "htm", "xhtml", "xml", "svg", "vue", "svelte", "jsx", "tsx", "astro":
-            return "chevron.left.forwardslash.chevron.right"
-        case "swift":
-            return "swift"
-        case "css", "scss", "sass", "less":
-            return "paintbrush"
-        case "md", "markdown", "mdx", "rst":
-            return "doc.richtext"
-        case "txt", "log":
-            return "doc.plaintext"
         case "json", "jsonc":
-            return "curlybraces.square"
+            return "file-braces"
         case "toml", "yaml", "yml", "ini", "cfg", "conf", "plist", "env", "lock":
-            return "slider.horizontal.3"
+            return "file-cog"
         case "sh", "bash", "zsh", "fish", "ps1":
-            return "terminal"
+            return "file-terminal"
         case "png", "jpg", "jpeg", "gif", "webp", "heic", "avif", "ico", "bmp", "tiff":
-            return "photo"
+            return "file-picture"
         case "csv", "tsv", "xlsx":
-            return "tablecells"
+            return "file-spreadsheet"
         case "sql", "db", "sqlite":
-            return "cylinder"
-        case "rs", "py", "js", "mjs", "cjs", "ts", "go", "c", "h", "cc", "cpp", "hpp", "m", "mm",
+            return "database"
+        case "html", "htm", "xhtml", "xml", "svg", "vue", "svelte", "jsx", "tsx", "astro",
+             "css", "scss", "sass", "less", "swift",
+             "rs", "py", "js", "mjs", "cjs", "ts", "go", "c", "h", "cc", "cpp", "hpp", "m", "mm",
              "java", "kt", "kts", "rb", "php", "cs", "scala", "lua", "dart", "zig", "ex", "exs", "hs":
-            return "curlybraces"
+            return "file-code"
         default:
             return file
+        }
+    }
+
+    /// The icon of an app in the catalog, which names SF Symbols.
+    static func app(_ symbol: String) -> String {
+        switch symbol {
+        case "macwindow.and.cursorarrow": return "square-mouse-pointer"
+        case "books.vertical": return "library-big"
+        case "arrow.down.doc": return "file-down"
+        case "theatermasks": return "drama"
+        case "list.number": return "list-ordered"
+        case "brain": return thinking
+        case "checklist": return "list-checks"
+        case "chevron.left.forwardslash.chevron.right": return editor
+        case "cylinder.split.1x2": return "database"
+        case "exclamationmark.triangle": return warning
+        case "magnifyingglass": return search
+        case "paintbrush.pointed": return "paintbrush"
+        case "wrench.and.screwdriver": return fix
+        default: return mcp
         }
     }
 
@@ -208,6 +228,20 @@ enum Icons {
     }
 }
 
+extension Image {
+    /// One of `Icons`. VoiceOver skips it: the control or the text beside it
+    /// carries the label.
+    init(icon: String) {
+        self.init(decorative: icon)
+    }
+}
+
+extension Label where Title == Text, Icon == Image {
+    init(_ title: String, icon: String) {
+        self.init { Text(title) } icon: { Image(icon: icon) }
+    }
+}
+
 #Preview("Icons") {
     let names: [String] = [
         Icons.welcome, Icons.newChat, Icons.projects, Icons.changes, Icons.project, Icons.inspector,
@@ -223,7 +257,7 @@ enum Icons {
         }
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(28)), count: 12), spacing: 8) {
             ForEach(names, id: \.self) { name in
-                Image(systemName: name).font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
+                Image(icon: name).font(.system(size: 16)).foregroundStyle(Theme.textSecondary)
             }
         }
     }

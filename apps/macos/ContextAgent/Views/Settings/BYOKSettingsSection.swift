@@ -92,7 +92,7 @@ struct BYOKSettingsSection: View {
                         .onSubmit(save)
                     switch apiKeyStored {
                     case true?:
-                        Chip("Stored", systemImage: "checkmark", style: .tinted(Theme.success))
+                        Chip("Stored", systemImage: "check", style: .tinted(Theme.success))
                         Button("Remove") { removeKey() }
                             .controlSize(.small)
                             .disabled(saving)

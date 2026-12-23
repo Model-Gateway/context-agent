@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The card that opens under a timeline row: `codeBackground`, 14 pt radius,
+/// The card that opens under a timeline row: `codeBackground`, 12 pt radius,
 /// *Arguments* | *Output* segments top-left with the format label, a
 /// `CopyButton` top-right, capped monospace lines ("+ N more lines · Open
 /// full output" opens a sheet with a read-only `NSTextView` and Save…), a
@@ -48,9 +48,9 @@ struct ToolOutputView: View {
         .padding(.top, 10)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
                 .strokeBorder(Theme.border, lineWidth: 1)
         )
         .sheet(isPresented: $showingFull) {
@@ -146,7 +146,7 @@ struct ToolOutputView: View {
             Spacer(minLength: 8)
             if call.status == .running {
                 HStack(spacing: 6) {
-                    BrailleSpinner(size: 11)
+                    ActivitySpinner(size: 11)
                     Text("Running")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.textTertiary)
@@ -181,7 +181,7 @@ struct ToolOutputView: View {
             chosenSegment = candidate
         } label: {
             Text(candidate.rawValue)
-                .font(.system(size: 12, weight: .medium))
+                .font(.app(size: 12, weight: .medium))
                 .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)

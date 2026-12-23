@@ -93,7 +93,7 @@ struct UsageBarChart: View {
             let midX = CGFloat(index) * pitch + pitch / 2
             let anchor: UnitPoint = midX < 20 ? .topLeading : (midX > Self.width - 20 ? .topTrailing : .top)
             let x = anchor == .topLeading ? CGFloat(index) * pitch + (pitch - barWidth) / 2 : (anchor == .topTrailing ? CGFloat(index) * pitch + (pitch + barWidth) / 2 : midX)
-            context.draw(Text(text).font(.system(size: 10)).foregroundStyle(Theme.textTertiary), at: CGPoint(x: x, y: plotHeight + 4), anchor: anchor)
+            context.draw(Text(text).font(.app(size: 10)).foregroundStyle(Theme.textTertiary), at: CGPoint(x: x, y: plotHeight + 4), anchor: anchor)
         }
     }
 

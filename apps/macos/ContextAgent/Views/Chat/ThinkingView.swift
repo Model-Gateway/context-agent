@@ -1,75 +1,77 @@
 import SwiftUI
 
-/// The collapsible reasoning row above an assistant message:
-/// "Thinking ⠋ 1.2s" while reasoning streams, "Thinking · 1.2s" once the
-/// answer has started. It is open while the model thinks and collapses on
-/// the first text delta; the user can reopen it at any time, and a click
-/// anywhere in the open reasoning closes it again.
+/// The model's reasoning behind an activity line: text alone when the line
+/// holds nothing else, else a row "Thought for 4s ›" among the other steps
+/// that opens it. A click anywhere in that text closes it again.
 struct ThinkingView: View {
     var turn: AssistantTurn
+    /// The reasoning is all there is to show.
+    var isAlone: Bool
 
     @State private var isExpanded = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(turn: AssistantTurn) {
+    init(turn: AssistantTurn, isAlone: Bool = false) {
         self.turn = turn
+        self.isAlone = isAlone
     }
 
     var body: some View {
-        DisclosureRow(isExpanded: $isExpanded) {
-            Image(systemName: Icons.thinking)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textTertiary)
+        if isAlone {
+            text.padding(.vertical, 2)
+        } else {
+            DisclosureRow(isExpanded: $isExpanded) {
+                Group {
+                    if turn.isThinking {
+                        ActivitySpinner()
+                    } else {
+                        Image(icon: Icons.thinking)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .frame(width: 18, height: 18)
+                .padding(.trailing, 2)
                 .accessibilityHidden(true)
-            Text("Thinking")
-                .font(Theme.Font.secondary)
-                .foregroundStyle(Theme.textSecondary)
+                Text(label)
+                    .font(Theme.Font.secondary)
+                    .foregroundStyle(Theme.textSecondary)
+            } content: {
+                text
+                    .padding(.leading, 32)
+                    .padding(.bottom, 4)
+                    // Simultaneous, so drag-to-select still reaches the text.
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { collapse() })
+                    .help("Click to collapse")
+                    .accessibilityAction(named: "Collapse") { collapse() }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+        }
+    }
+
+    /// One `Text` holding the whole reasoning is re-laid out on every 33 ms
+    /// flush, which stalls the main thread once it runs to tens of KB. While
+    /// streaming only the tail is shown; once finished each paragraph is its
+    /// own `Text`, so layout cost stays per paragraph rather than per document.
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 8) {
             if turn.isThinking {
-                BrailleSpinner()
-                if let started = turn.thinkingStarted {
-                    TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                        elapsedText(context.date.timeIntervalSince(started))
-                    }
-                }
-            } else if let duration = turn.thinkingDuration {
-                elapsedText(duration)
-            }
-        } content: {
-            // One `Text` holding the whole reasoning is re-laid out on every
-            // 33 ms flush, which stalls the main thread once it runs to tens
-            // of KB. While streaming only the tail is shown; once finished
-            // each paragraph is its own `Text`, so layout cost stays per
-            // paragraph rather than per document.
-            VStack(alignment: .leading, spacing: 8) {
-                if turn.isThinking {
-                    reasoningText(Self.streamingTail(turn.reasoning))
-                } else {
-                    ForEach(Array(Self.paragraphs(turn.reasoning).enumerated()), id: \.offset) { _, paragraph in
-                        reasoningText(paragraph)
-                    }
+                reasoningText(Self.streamingTail(turn.reasoning))
+            } else {
+                ForEach(Array(Self.paragraphs(turn.reasoning).enumerated()), id: \.offset) { _, paragraph in
+                    reasoningText(paragraph)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 6)
-            .padding(.bottom, 4)
-            // A click anywhere in the reasoning collapses it, so a long one
-            // can be closed without scrolling back up to the header. It is
-            // simultaneous so drag-to-select still reaches the text.
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { collapse() })
-            .help("Click to collapse")
-            .accessibilityAction(named: "Collapse") { collapse() }
         }
-        .onAppear { isExpanded = turn.isThinking }
-        .onChange(of: turn.isThinking) { _, thinking in
-            // Auto-collapse once the answer starts; a manual reopen stays open.
-            if !thinking {
-                withAnimation(.easeInOut(duration: 0.18)) { isExpanded = false }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var label: String {
+        if turn.isThinking { return "Thinking" }
+        return ActivitySummary.thinking(turn.thinkingDuration)
     }
 
     private func collapse() {
@@ -80,7 +82,7 @@ struct ThinkingView: View {
         Text(text)
             .font(Theme.Font.secondary)
             .foregroundStyle(Theme.textSecondary)
-            .lineSpacing(2)
+            .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .selectableText()
@@ -108,26 +110,6 @@ struct ThinkingView: View {
             .components(separatedBy: "\n\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-    }
-
-    private func elapsedText(_ seconds: TimeInterval) -> some View {
-        Text(Self.elapsedLabel(seconds))
-            .font(Theme.Font.caption)
-            .foregroundStyle(Theme.textTertiary)
-            .monospacedDigit()
-    }
-
-    private var accessibilityText: String {
-        if turn.isThinking { return "Thinking" }
-        if let duration = turn.thinkingDuration { return "Thought for \(Self.elapsedLabel(duration))" }
-        return "Thinking"
-    }
-
-    /// 1.234 → "1.2s"; ≥ 60 s falls back to the shared "1m 05s" style.
-    static func elapsedLabel(_ seconds: TimeInterval) -> String {
-        let clamped = max(0, seconds)
-        if clamped < 60 { return String(format: "%.1fs", clamped) }
-        return TranscriptFormat.duration(clamped)
     }
 }
 

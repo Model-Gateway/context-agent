@@ -59,7 +59,7 @@ private struct SignInCard: View {
         let gateway = appState.gateway
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: Icons.gateway)
+                Image(icon: Icons.gateway)
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 44, height: 44)
@@ -96,7 +96,7 @@ private struct SignInCard: View {
             case .failed(let message)?:
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: Icons.warning)
+                        Image(icon: Icons.warning)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Theme.danger)
                             .padding(.top, 1)
@@ -121,7 +121,7 @@ private struct SignInCard: View {
                 appState.dismissGatewayError()
                 appState.beginGatewaySignIn()
             } label: {
-                Label("Sign in with ModelGateway", systemImage: Icons.signIn)
+                Label("Sign in with ModelGateway", icon: Icons.signIn)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
@@ -146,7 +146,7 @@ private struct SignInCard: View {
                 .foregroundStyle(Theme.textSecondary)
             HStack(spacing: 12) {
                 Text(verbatim: userCode)
-                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    .font(.code(size: 30, weight: .semibold))
                     .kerning(3)
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 16)
@@ -166,7 +166,7 @@ private struct SignInCard: View {
                 Button {
                     AppState.openInBrowser(url)
                 } label: {
-                    Label("Open ModelGateway again", systemImage: Icons.externalLink)
+                    Label("Open ModelGateway again", icon: Icons.externalLink)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -191,7 +191,7 @@ private struct AccountHeader: View {
             if let account = gateway.account {
                 HStack(alignment: .center, spacing: 14) {
                     Text(verbatim: account.initial)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.app(size: 20, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 48, height: 48)
                         .background(Theme.accentSoft, in: Circle())
@@ -244,7 +244,7 @@ private struct AccountHeader: View {
             }
             if let error = gateway.accountError {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: Icons.warning)
+                    Image(icon: Icons.warning)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.warning)
                         .padding(.top, 1)
@@ -299,7 +299,7 @@ private struct ContextCreditCard: View {
         if let account = appState.gateway.account, let credit = account.contextCredit,
            credit.claimed ? credit.balance > 0 : credit.offerQuota > 0 {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: Icons.contextCredit)
+                Image(icon: Icons.contextCredit)
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 40, height: 40)
@@ -431,7 +431,7 @@ private struct InviteCard: View {
             let detail = appState.gateway.referral
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
-                    Image(systemName: Icons.invite)
+                    Image(icon: Icons.invite)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
@@ -601,7 +601,7 @@ private struct PlanCard: View {
         if let account = appState.gateway.account, let subscriptions = account.subscriptions {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
-                    Image(systemName: Icons.plan)
+                    Image(icon: Icons.plan)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
@@ -639,7 +639,7 @@ private struct PlanCard: View {
     private func payAsYouGo(_ account: GatewayAccount) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Pay as you go")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.app(size: 13.5, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             Text(verbatim: "No active plan. Requests are billed to your balance (\(account.displayInCurrency ? UsageFormat.usd(account.balanceUSD) : UsageFormat.compact(account.quota)) left).")
                 .font(Theme.Font.caption)
@@ -652,7 +652,7 @@ private struct PlanCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: subscription.name)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.app(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Chip("Active", style: .tinted(Theme.success))
@@ -730,7 +730,7 @@ private struct UsageCard: View {
         let gateway = appState.gateway
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: Icons.usage)
+                Image(icon: Icons.usage)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
@@ -832,7 +832,7 @@ private struct UsageCard: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Text(verbatim: item.title)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.app(size: 13.5, weight: .semibold))
                                 .foregroundStyle(item.title == UsageBreakdown.unattributed ? Theme.textSecondary : Theme.textPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -890,7 +890,7 @@ private struct UsageCard: View {
 
     private func usageError(_ error: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: Icons.warning)
+            Image(icon: Icons.warning)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.warning)
                 .padding(.top, 1)
@@ -923,7 +923,7 @@ private struct GatewaySettingsCard: View {
         )
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: Icons.settings)
+                Image(icon: Icons.settings)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
@@ -999,7 +999,7 @@ private struct SignOutCard: View {
                     if gateway.signingOut {
                         BrailleSpinner(size: 10, tint: Theme.textSecondary)
                     } else {
-                        Image(systemName: Icons.signOut)
+                        Image(icon: Icons.signOut)
                     }
                     Text("Sign out")
                 }

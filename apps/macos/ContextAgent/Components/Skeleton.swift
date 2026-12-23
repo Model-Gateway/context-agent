@@ -82,18 +82,18 @@ struct TranscriptSkeleton: View {
     }
 
     /// A user bubble at the right over a reply of `reply.count` lines
-    /// (each a fraction of the width); 132 pt with four lines.
+    /// (each a fraction of the width); 140 pt with four lines.
     struct Exchange: View {
         var question: CGFloat
         var reply: [CGFloat]
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
                 GeometryReader { geometry in
-                    SkeletonBar(width: geometry.size.width * question, height: 38, cornerRadius: Theme.Metrics.radiusLarge)
+                    SkeletonBar(width: geometry.size.width * question, height: 44, cornerRadius: Theme.Metrics.radiusLarge)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .frame(height: 38)
+                .frame(height: 44)
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(reply.enumerated()), id: \.offset) { _, fraction in
                         GeometryReader { geometry in
@@ -133,7 +133,7 @@ struct ChatLoadingView: View {
         ScrollView(.vertical) {
             TranscriptSkeleton()
                 .padding(.horizontal, 24)
-                .padding(.top, 20)
+                .padding(.top, 28)
                 .frame(maxWidth: Theme.Metrics.contentMaxWidth + 48)
                 .frame(maxWidth: .infinity)
         }
@@ -143,25 +143,30 @@ struct ChatLoadingView: View {
 }
 
 /// The empty chat's shape (logo, title, composer, three starter cards) while
-/// the project it belongs to is still opening at launch.
+/// the project it belongs to is still opening at launch; measured from
+/// `EmptyChatView`, so that nothing moves when it takes over.
 struct EmptyChatSkeleton: View {
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 14) {
-                SkeletonBar(width: 30, height: 30, cornerRadius: 15)
-                SkeletonBar(width: 240, height: 20, cornerRadius: 6)
-            }
-            SkeletonBar(height: 112, cornerRadius: Theme.Metrics.radiusLarge)
-            HStack(spacing: 12) {
-                ForEach(0..<3, id: \.self) { _ in
-                    SkeletonBar(height: 64, cornerRadius: Theme.Metrics.radius)
+        VStack(spacing: 0) {
+            ForEach(0..<2, id: \.self) { _ in Spacer(minLength: 12) }
+            VStack(spacing: 28) {
+                VStack(spacing: 14) {
+                    SkeletonBar(width: 24, height: 24, cornerRadius: 12)
+                    SkeletonBar(width: 220, height: 20, cornerRadius: 6)
+                        .frame(height: 28)
+                }
+                SkeletonBar(height: 161, cornerRadius: Theme.Metrics.radiusLarge)
+                HStack(spacing: 12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        SkeletonBar(height: 120, cornerRadius: 14)
+                    }
                 }
             }
+            .skeletonPulse("Opening project")
+            .frame(maxWidth: Theme.Metrics.contentMaxWidth)
+            .padding(.horizontal, 24)
+            ForEach(0..<3, id: \.self) { _ in Spacer(minLength: 8) }
         }
-        .skeletonPulse("Opening project")
-        .frame(maxWidth: Theme.Metrics.contentMaxWidth)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 56)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.canvas)
     }

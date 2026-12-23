@@ -86,7 +86,7 @@ private struct RunButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: Icons.run)
+            Image(icon: Icons.run)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(hovering ? Theme.success : Theme.textSecondary)
                 .scaleEffect(hovering ? 1.08 : 1)

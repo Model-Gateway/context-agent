@@ -49,7 +49,7 @@ struct WelcomeView: View {
         VStack(spacing: 14) {
             Icons.LogoView(size: 34)
             Text("Context")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.app(size: 28, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             openButton
@@ -67,11 +67,11 @@ struct WelcomeView: View {
                         // No tint: inherits the prominent button's label colour.
                         BrailleSpinner(size: 13, tint: nil)
                     } else {
-                        Image(systemName: Icons.projects)
+                        Image(icon: Icons.projects)
                             .font(.system(size: 14, weight: .semibold))
                     }
                     Text("Open a project…")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.app(size: 15, weight: .semibold))
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
@@ -102,7 +102,7 @@ struct WelcomeView: View {
             appState.chooseRemoteProject()
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: Icons.remoteHost)
+                Image(icon: Icons.remoteHost)
                     .font(.system(size: 11, weight: .medium))
                 Text(appState.hosts.hosts.isEmpty ? "Open on a remote host via SSH…" : "Open on a remote host…")
             }
@@ -146,7 +146,7 @@ struct WelcomeView: View {
                 appState.openSettings()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: Icons.settings)
+                    Image(icon: Icons.settings)
                         .font(.system(size: 11, weight: .medium))
                     Text("Settings")
                 }
@@ -281,7 +281,7 @@ struct RecentCard: View {
                         } else if let project = indexingProject {
                             ProgressRing(fraction: project.indexFraction)
                         } else {
-                            Image(systemName: recent.isRemote ? Icons.remoteProject : Icons.folder)
+                            Image(icon: recent.isRemote ? Icons.remoteProject : Icons.folder)
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(recent.exists ? Theme.textSecondary : Theme.textTertiary)
                         }
@@ -289,13 +289,13 @@ struct RecentCard: View {
                     .frame(width: 20, height: 20)
                     .accessibilityHidden(true)
                     Text(verbatim: recent.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.app(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
                     if recent.pinned {
-                        Image(systemName: Icons.pinned)
+                        Image(icon: Icons.pinned)
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.textTertiary)
                             .accessibilityLabel("Pinned")
@@ -350,26 +350,26 @@ struct RecentCard: View {
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
         .help(recent.exists ? recent.path : "Missing: \(recent.path)")
-        .contextMenu {
-            Button("Open") {
+        .rightClickMenu {
+            MenuEntry("Open", icon: Icons.folder) {
                 Task { await appState.openRecent(recent) }
             }
             .disabled(!canOpen)
-            Button(recent.pinned ? "Unpin" : "Pin") {
+            MenuEntry(recent.pinned ? "Unpin" : "Pin", icon: Icons.pin) {
                 appState.recents.togglePin(recent)
             }
             .disabled(!isRemembered)
             if !recent.isRemote {
-                Button("Reveal in Finder") {
+                MenuEntry("Reveal in Finder", icon: Icons.reveal) {
                     NSWorkspace.shared.activateFileViewerSelecting([recent.url])
                 }
                 .disabled(!recent.exists)
             }
-            Button("Copy Path") {
+            MenuEntry("Copy path", icon: Icons.copy) {
                 appState.copyToPasteboard(recent.path)
             }
-            Divider()
-            Button("Remove from Recents", role: .destructive) {
+            MenuEntry.divider
+            MenuEntry("Remove from recents", icon: Icons.close, isDestructive: true) {
                 appState.recents.remove(recent)
             }
             .disabled(!isRemembered)
@@ -393,7 +393,7 @@ struct BackendFailurePanel: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: Icons.warning)
+                Image(icon: Icons.warning)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.danger)
                     .accessibilityHidden(true)
@@ -416,7 +416,7 @@ struct BackendFailurePanel: View {
                         if appState.backendStarting {
                             BrailleSpinner(size: 11, tint: nil)
                         } else {
-                            Image(systemName: Icons.refresh)
+                            Image(icon: Icons.refresh)
                         }
                         Text("Retry")
                     }
@@ -437,7 +437,7 @@ struct BackendFailurePanel: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: copied ? Icons.copied : Icons.copy)
+                        Image(icon: copied ? Icons.copied : Icons.copy)
                         Text(copied ? "Copied" : "Copy build command")
                     }
                 }
@@ -480,7 +480,7 @@ struct BackendFailurePanel: View {
     private func pathList(title: String, paths: [String]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.app(size: 11, weight: .medium))
                 .foregroundStyle(Theme.textTertiary)
             ForEach(paths, id: \.self) { path in
                 Text(verbatim: (path as NSString).abbreviatingWithTildeInPath)

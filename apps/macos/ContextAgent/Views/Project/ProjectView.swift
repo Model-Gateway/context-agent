@@ -184,7 +184,7 @@ private struct ProjectCard<Trailing: View, Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: systemImage)
+                Image(icon: systemImage)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
@@ -300,7 +300,7 @@ private struct IndexCard: View {
             }
         } else if let error = project.lastIndexReady?.error {
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: Icons.warning)
+                Image(icon: Icons.warning)
                     .font(.system(size: 12, weight: .medium))
                 Text("Indexing failed: \(error) · retrieval falls back to text tools")
                     .font(Theme.Font.secondary)
@@ -309,7 +309,7 @@ private struct IndexCard: View {
             .foregroundStyle(Theme.danger)
         } else {
             HStack(spacing: 6) {
-                Image(systemName: Icons.check)
+                Image(icon: Icons.check)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.success)
                 Text(project.indexSummary)
@@ -440,7 +440,7 @@ private struct ValidationCard: View {
                             showAll.toggle()
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.app(size: 12.5, weight: .medium))
                         .foregroundStyle(Theme.accent)
                         .padding(.top, 2)
                     }
@@ -542,7 +542,7 @@ private struct DoctorCard: View {
         } content: {
             if let error = project.doctorError {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: Icons.warning)
+                    Image(icon: Icons.warning)
                         .font(.system(size: 12, weight: .medium))
                     Text(error)
                         .font(Theme.Font.secondary)
@@ -581,7 +581,7 @@ private struct DoctorReportView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(verbatim: report.problems == 0 ? "✓" : "✗")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(.code(size: 13, weight: .semibold))
                 Text(report.problems == 0 ? "No problems found" : "\(report.problems) problem\(report.problems == 1 ? "" : "s") found")
                     .font(Theme.Font.secondary)
             }
@@ -595,7 +595,7 @@ private struct DoctorReportView: View {
                     ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(verbatim: row.ok ? "✓" : "✗")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .font(.code(size: 12, weight: .semibold))
                                 .foregroundStyle(row.ok ? Theme.success : Theme.danger)
                                 .frame(width: 12)
                             Text(verbatim: row.label)
@@ -729,7 +729,7 @@ private struct MemoryRow: View {
                         .foregroundStyle(Theme.textTertiary)
                 }
                 if expandable {
-                    Image(systemName: Icons.chevronDown)
+                    Image(icon: Icons.chevronDown)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .rotationEffect(.degrees(expanded ? 0 : -90))
@@ -765,7 +765,7 @@ private struct RecentTasksCard: View {
     var body: some View {
         ProjectCard("Recent tasks", systemImage: Icons.queued) {
             if let error = project.extrasError {
-                Image(systemName: Icons.warning)
+                Image(icon: Icons.warning)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .help(error)

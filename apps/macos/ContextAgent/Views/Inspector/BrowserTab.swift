@@ -38,8 +38,8 @@ private struct BrowserPane: View {
                     .foregroundStyle(Theme.danger)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     .hairline(.bottom)
             }
             ZStack {
@@ -62,28 +62,28 @@ private struct BrowserToolbar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            IconButton("chevron.left", label: "Back", size: 12) { workspace.goBack() }
+            IconButton("chevron-left", label: "Back", size: 13) { workspace.goBack() }
                 .disabled(!workspace.canGoBack)
                 .opacity(workspace.canGoBack ? 1 : 0.4)
-            IconButton("chevron.right", label: "Forward", size: 12) { workspace.goForward() }
+            IconButton("chevron-right", label: "Forward", size: 13) { workspace.goForward() }
                 .disabled(!workspace.canGoForward)
                 .opacity(workspace.canGoForward ? 1 : 0.4)
             if workspace.isLoading {
-                IconButton(Icons.close, label: "Stop loading", size: 12) { workspace.stop() }
+                IconButton(Icons.close, label: "Stop loading", size: 13) { workspace.stop() }
             } else {
-                IconButton(Icons.refresh, label: "Reload", size: 12) { workspace.reload() }
+                IconButton(Icons.refresh, label: "Reload", size: 11.5) { workspace.reload() }
                     .disabled(!workspace.hasPage)
                     .opacity(workspace.hasPage ? 1 : 0.4)
             }
             addressField
             if let url = workspace.url, workspace.hasPage {
-                IconButton(Icons.externalLink, label: "Open in default browser", size: 11) {
+                IconButton(Icons.externalLink, label: "Open in default browser", size: 11.5) {
                     NSWorkspace.shared.open(url)
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 36)
+        .padding(.horizontal, 10)
+        .frame(height: 40)
         .hairline(.bottom)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Browser toolbar")
@@ -91,13 +91,13 @@ private struct BrowserToolbar: View {
 
     private var addressField: some View {
         HStack(spacing: 6) {
-            Image(systemName: workspace.url?.scheme == "https" ? "lock" : Icons.browser)
-                .font(.system(size: 10, weight: .medium))
+            Image(icon: workspace.url?.scheme == "https" ? "lock" : Icons.browser)
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityHidden(true)
             TextField("Address or search", text: $workspace.addressText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(.app(size: 12))
                 .focused($addressFocused)
                 .onSubmit {
                     workspace.open(workspace.addressText)
@@ -106,13 +106,13 @@ private struct BrowserToolbar: View {
                 .accessibilityLabel("Address")
         }
         .padding(.horizontal, 8)
-        .frame(height: 24)
+        .frame(height: 26)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Theme.surfaceRaised)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(addressFocused ? Theme.accent.opacity(0.6) : Color.clear, lineWidth: 1)
         )
         .help(workspace.title.isEmpty ? "Address" : workspace.title)
@@ -145,8 +145,8 @@ private struct AgentActivityLine: View {
             if live {
                 BrailleSpinner(size: 10, tint: Theme.accent)
             } else {
-                Image(systemName: Icons.check)
-                    .font(.system(size: 10, weight: .medium))
+                Image(icon: Icons.check)
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -157,8 +157,8 @@ private struct AgentActivityLine: View {
                 .truncationMode(.middle)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
         .background(live ? Theme.accentSoft.opacity(0.5) : Color.clear)
         .hairline(.bottom)
         .transition(.opacity)

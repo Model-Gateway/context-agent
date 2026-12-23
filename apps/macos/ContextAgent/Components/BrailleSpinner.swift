@@ -43,7 +43,7 @@ struct BrailleSpinner: View {
     @ViewBuilder
     private func glyph(_ text: String) -> some View {
         let base = Text(text)
-            .font(.system(size: size, weight: .regular, design: .monospaced))
+            .font(.code(size: size, weight: .regular))
         Group {
             if let tint {
                 base.foregroundStyle(tint)

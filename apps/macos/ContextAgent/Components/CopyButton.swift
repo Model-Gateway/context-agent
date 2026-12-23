@@ -18,7 +18,7 @@ struct CopyButton: View {
 
     var body: some View {
         Button(action: copy) {
-            Image(systemName: copied ? Icons.copied : Icons.copy)
+            Image(icon: copied ? Icons.copied : Icons.copy)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(foreground)
                 .frame(width: 28, height: 28)

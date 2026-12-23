@@ -23,12 +23,17 @@ final class ProjectState: Identifiable {
 
     var gitStatus: GitStatus?
     var gitError: String?
+    /// The row picked in the Changes tab, and which half of the file it is.
     var selectedChangePath: String?
-    var diff: GitDiff?
-    var diffLoading = false
-    var diffError: String?
-    /// Changes tab "staged" toggle.
-    var showStaged = false
+    var selectedChangeStaged = false
+    /// The Changes page's diffs, one card per file (`loadChangeCards`); only
+    /// loaded and kept fresh while the page is on screen.
+    var changeCards: [ChangeCard]?
+    var changeCardsError: String?
+    var changesVisible = false
+    var changeScroll: ChangeScrollRequest?
+    @ObservationIgnored var changeCardsGeneration = 0
+    @ObservationIgnored var requestedChangeCards: Set<String> = []
 
     // Git actions (Changes tab; see App/GitActions.swift)
     /// The commit box's draft.
@@ -38,8 +43,15 @@ final class ProjectState: Identifiable {
     var generatingMessage = false
     var branches: GitBranches?
     var commitLog: [GitLogEntry] = []
-    /// Commit was asked with nothing staged: the view shows "stage all and commit?".
-    var askCommitAll = false
+    /// The commits the upstream branch does not have yet, newest first.
+    var unpushedCommits: [GitLogEntry] = []
+    /// Ticks shown ahead of git while a file is being included or left out, by card id.
+    var pendingInclude: [String: Bool] = [:]
+    @ObservationIgnored var includeQueue: Task<Void, Never>?
+    /// The Inspector's "Commit…" asks the Changes page to focus the message.
+    var wantsCommitFocus = false
+    /// The commit message has the keyboard (⌘⏎ in the editor's left pane).
+    @ObservationIgnored var commitBoxFocused = false
 
     /// Sessions with a task running: every session of a project can run at
     /// the same time, in the same checkout.
@@ -292,12 +304,12 @@ final class ProjectState: Identifiable {
         if sessionsLoad == load { sessionsLoad = nil }
     }
 
-    /// `git/status` (+ `git/diff` for the selected path). Errors stay inline in the Changes tab.
+    /// `git/status` (+ every diff while the Changes page shows). Errors stay inline in the Changes tab.
     func refreshGit() async {
         guard isGitRepository else {
             gitStatus = nil
             gitError = nil
-            diff = nil
+            changeCards = nil
             return
         }
         do {
@@ -310,35 +322,10 @@ final class ProjectState: Identifiable {
             }
             if let path = selectedChangePath, !status.files.contains(where: { $0.path == path }) {
                 selectedChangePath = nil
-                diff = nil
             }
-            if selectedChangePath != nil {
-                await loadDiff()
-            }
+            await loadChangeCards()
         } catch {
             gitError = error.localizedDescription
-        }
-    }
-
-    func loadDiff() async {
-        guard let path = selectedChangePath else {
-            diff = nil
-            return
-        }
-        diffLoading = true
-        defer { diffLoading = false }
-        do {
-            let result = try await backend.gitDiff(projectId: id, path: path, staged: showStaged)
-            // The selection may have moved while the diff was loading.
-            if selectedChangePath == path {
-                diff = result
-                diffError = nil
-            }
-        } catch {
-            if selectedChangePath == path {
-                diff = nil
-                diffError = error.localizedDescription
-            }
         }
     }
 
@@ -450,7 +437,7 @@ extension AppState {
     }
 
     /// ⌘⇧M and the palette: the picker hangs off the composer, so opening it
-    /// switches to the Chat tab first.
+    /// shows the editor's chat, or switches to the Chat tab, first.
     func toggleModelPicker() {
         if modelPickerVisible {
             modelPickerVisible = false
@@ -460,7 +447,11 @@ extension AppState {
             toasts.show("Open a project to choose its model.", kind: .info)
             return
         }
-        if sidebarItem != .chat { sidebarItem = .chat }
+        if isEditorMode {
+            editorChatVisible = true
+        } else if sidebarItem != .chat {
+            sidebarItem = .chat
+        }
         modelPickerVisible = true
     }
 
@@ -478,14 +469,6 @@ extension AppState {
     func modelStat(_ id: String, in project: ProjectState? = nil) -> ModelStat? {
         guard gateway.isSignedIn else { return nil }
         return (project ?? selectedProject)?.models.stats[id]
-    }
-
-    /// The picker's hover card: models.dev's entry and/or the gateway's stats; nil with neither.
-    func modelCard(_ id: String) -> ModelHoverCard? {
-        let info = modelInfo(id)
-        let stat = modelStat(id)
-        guard info != nil || stat != nil else { return nil }
-        return ModelHoverCard(modelId: id, name: modelDisplayName(id), info: info, stat: stat, catalog: modelsDev)
     }
 
     /// The picker's fetch: a no-op unless the list is missing or stale
@@ -573,20 +556,19 @@ extension AppState {
         await project.loadExtras()
     }
 
-    /// Changes tab selection → loads the diff and remembers the path.
-    func selectChange(path: String?, in project: ProjectState) async {
+    /// Changes tab selection: highlights the row, scrolls the diffs to the
+    /// file and remembers the path. Without `staged`, the half that exists.
+    func selectChange(path: String?, staged: Bool? = nil, in project: ProjectState) {
         project.selectedChangePath = path
-        if let path {
-            preferences.lastChangesPath[project.id] = path
-        } else {
+        guard let path else {
             preferences.lastChangesPath.removeValue(forKey: project.id)
+            return
         }
-        await project.loadDiff()
-    }
-
-    func setShowStaged(_ staged: Bool, in project: ProjectState) async {
-        project.showStaged = staged
-        await project.loadDiff()
+        preferences.lastChangesPath[project.id] = path
+        let file = project.gitStatus?.files.first { $0.path == path }
+        let half = staged ?? file.map { !$0.inWorkingTree } ?? false
+        project.selectedChangeStaged = half
+        project.changeScroll = ChangeScrollRequest(path: path, staged: half, token: (project.changeScroll?.token ?? 0) + 1)
     }
 
     func reveal(path: String, in project: ProjectState, action: PathAction) {
@@ -599,7 +581,7 @@ extension AppState {
             sidebarItem = .changes
             Task {
                 if project.gitStatus == nil { await project.refreshGit() }
-                await selectChange(path: relative, in: project)
+                selectChange(path: relative, in: project)
             }
         case .revealInFinder:
             guard !project.isRemote else {
@@ -617,6 +599,8 @@ extension AppState {
             openInEditor(path: Self.relativePath(absolute, root: project.root), in: project)
         case .copyPath:
             copyToPasteboard(absolute)
+        case .copyRelativePath:
+            copyToPasteboard(Self.relativePath(absolute, root: project.root))
         }
     }
 

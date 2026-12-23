@@ -42,6 +42,9 @@ final class Preferences: @MainActor BackendLocatorPreferences {
         static let sidebarVisible = "sidebarVisible"
         static let inspectorVisible = "inspectorVisible"
         static let inspectorWidth = "inspectorWidth"
+        static let editorPanelWidth = "editorPanelWidth"
+        static let editorChatWidth = "editorChatWidth"
+        static let editorTerminalHeight = "editorTerminalHeight"
         static let lastTab = "lastTab"
         static let lastChangesPath = "lastChangesPath"
         static let permissionProfiles = "permissionProfiles"
@@ -105,6 +108,17 @@ final class Preferences: @MainActor BackendLocatorPreferences {
     /// Last width the inspector was dragged to (pt).
     var inspectorWidth: Double {
         didSet { defaults.set(inspectorWidth, forKey: Key.inspectorWidth) }
+    }
+
+    /// The editor's panes, as they were dragged (pt).
+    var editorPanelWidth: Double {
+        didSet { defaults.set(editorPanelWidth, forKey: Key.editorPanelWidth) }
+    }
+    var editorChatWidth: Double {
+        didSet { defaults.set(editorChatWidth, forKey: Key.editorChatWidth) }
+    }
+    var editorTerminalHeight: Double {
+        didSet { defaults.set(editorTerminalHeight, forKey: Key.editorTerminalHeight) }
     }
 
     /// project id → `SidebarItem` raw value.
@@ -233,6 +247,9 @@ final class Preferences: @MainActor BackendLocatorPreferences {
         sidebarVisible = defaults.object(forKey: Key.sidebarVisible) as? Bool ?? true
         inspectorVisible = defaults.object(forKey: Key.inspectorVisible) as? Bool ?? false
         inspectorWidth = defaults.object(forKey: Key.inspectorWidth) as? Double ?? Double(Theme.Metrics.inspectorWidth)
+        editorPanelWidth = defaults.object(forKey: Key.editorPanelWidth) as? Double ?? 228
+        editorChatWidth = defaults.object(forKey: Key.editorChatWidth) as? Double ?? 368
+        editorTerminalHeight = defaults.object(forKey: Key.editorTerminalHeight) as? Double ?? 176
         lastTab = defaults.dictionary(forKey: Key.lastTab) as? [String: String] ?? [:]
         lastChangesPath = defaults.dictionary(forKey: Key.lastChangesPath) as? [String: String] ?? [:]
         permissionProfiles = defaults.dictionary(forKey: Key.permissionProfiles) as? [String: String] ?? [:]

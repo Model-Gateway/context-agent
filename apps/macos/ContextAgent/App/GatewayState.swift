@@ -408,7 +408,7 @@ extension AppState {
         }
     }
 
-    /// Reports a finished assistant message as a bad response; the gateway
+    /// Reports the exchange that ended in `turn` as a bad response; the gateway
     /// counts it against the provider that served it. True once filed.
     func reportResponse(projectId: String, turn: AssistantTurn, reason: ResponseReportReason, comment: String) async -> Bool {
         guard let taskId = turn.taskId, connection.isReady else { return false }

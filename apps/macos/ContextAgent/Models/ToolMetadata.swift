@@ -29,35 +29,35 @@ struct ToolMetadata {
     static func info(for toolName: String) -> ToolMetadata {
         switch toolName {
         case "read_file":
-            return ToolMetadata(icon: "doc.text", label: "Read file", category: .file, verb: "Reading", pastVerb: "Read")
+            return ToolMetadata(icon: "file-text", label: "Read file", category: .file, verb: "Reading", pastVerb: "Read")
         case "search_code":
-            return ToolMetadata(icon: "magnifyingglass", label: "Search code", category: .search, verb: "Searching", pastVerb: "Searched")
+            return ToolMetadata(icon: "search", label: "Search code", category: .search, verb: "Searching", pastVerb: "Searched")
         case "find_symbol":
-            return ToolMetadata(icon: "function", label: "Find symbol", category: .search, verb: "Finding", pastVerb: "Found")
+            return ToolMetadata(icon: "square-function", label: "Find symbol", category: .search, verb: "Finding", pastVerb: "Found")
         case "find_references":
-            return ToolMetadata(icon: "arrow.triangle.branch", label: "Find references", category: .search, verb: "Finding", pastVerb: "Found")
+            return ToolMetadata(icon: "git-branch", label: "Find references", category: .search, verb: "Finding", pastVerb: "Found")
         case "list_files":
             return ToolMetadata(icon: "folder", label: "List files", category: .file, verb: "Listing", pastVerb: "Listed")
         case "apply_patch":
-            return ToolMetadata(icon: "pencil.line", label: "Apply patch", category: .file, verb: "Editing", pastVerb: "Edited")
+            return ToolMetadata(icon: "pencil", label: "Apply patch", category: .file, verb: "Editing", pastVerb: "Edited")
         case "write_file":
-            return ToolMetadata(icon: "square.and.pencil", label: "Write file", category: .file, verb: "Writing", pastVerb: "Wrote")
+            return ToolMetadata(icon: "square-pen", label: "Write file", category: .file, verb: "Writing", pastVerb: "Wrote")
         case "execute_command":
             return ToolMetadata(icon: "terminal", label: "Run command", category: .shell, verb: "Running", pastVerb: "Ran")
         case "run_validation":
-            return ToolMetadata(icon: "checkmark.seal", label: "Run validation", category: .validation, verb: "Validating", pastVerb: "Validated")
+            return ToolMetadata(icon: "badge-check", label: "Run validation", category: .validation, verb: "Validating", pastVerb: "Validated")
         case "git_status":
-            return ToolMetadata(icon: "arrow.triangle.pull", label: "Git status", category: .git, verb: "Inspecting", pastVerb: "Inspected")
+            return ToolMetadata(icon: "git-compare", label: "Git status", category: .git, verb: "Inspecting", pastVerb: "Inspected")
         case "git_diff":
-            return ToolMetadata(icon: "arrow.triangle.pull", label: "Git diff", category: .git, verb: "Inspecting", pastVerb: "Inspected")
+            return ToolMetadata(icon: "git-compare", label: "Git diff", category: .git, verb: "Inspecting", pastVerb: "Inspected")
         case "retrieve_memory":
-            return ToolMetadata(icon: "brain.head.profile", label: "Retrieve memory", category: .memory, verb: "Recalling", pastVerb: "Recalled")
+            return ToolMetadata(icon: "brain-circuit", label: "Retrieve memory", category: .memory, verb: "Recalling", pastVerb: "Recalled")
         case "inspect_context":
-            return ToolMetadata(icon: "text.magnifyingglass", label: "Inspect context", category: .context, verb: "Inspecting", pastVerb: "Inspected")
+            return ToolMetadata(icon: "scan-search", label: "Inspect context", category: .context, verb: "Inspecting", pastVerb: "Inspected")
         case "web_search":
             return ToolMetadata(icon: "globe", label: "Search the web", category: .search, verb: "Searching", pastVerb: "Searched")
         case "web_fetch":
-            return ToolMetadata(icon: "safari", label: "Fetch page", category: .search, verb: "Fetching", pastVerb: "Fetched")
+            return ToolMetadata(icon: "compass", label: "Fetch page", category: .search, verb: "Fetching", pastVerb: "Fetched")
         case "spawn_agents":
             return ToolMetadata(icon: Icons.agents, label: "Deploy agents", category: .agents, verb: "Deploying", pastVerb: "Deployed")
         case "send_input":
@@ -71,7 +71,7 @@ struct ToolMetadata {
         case "browser":
             return ToolMetadata(icon: Icons.browser, label: "Browser", category: .browser, verb: "Browsing", pastVerb: "Browsed")
         case "ask_user":
-            return ToolMetadata(icon: "questionmark.bubble", label: "Ask you", category: .context, verb: "Asking", pastVerb: "Asked")
+            return ToolMetadata(icon: "message-circle-question-mark", label: "Ask you", category: .context, verb: "Asking", pastVerb: "Asked")
         case ApprovalRequest.discountDropTool:
             return ToolMetadata(icon: Icons.spending, label: "Lower discount", category: .shell, verb: "Continuing", pastVerb: "Continued")
         default:

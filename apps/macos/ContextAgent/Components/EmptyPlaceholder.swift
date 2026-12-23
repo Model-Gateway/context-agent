@@ -19,7 +19,7 @@ struct EmptyPlaceholder: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: systemImage)
+            Image(icon: systemImage)
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.bottom, 4)

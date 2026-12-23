@@ -1,125 +1,27 @@
 import SwiftUI
 import AppKit
 
-/// One tool group of a run (reference-tools.png): a header "✳ 18 tools,
-/// edited 5 files, ran 2 commands ⌄" with the elapsed time at the right,
-/// then one row per call (24 pt rounded-square icon, verb + target label,
-/// category chip) joined by a 1 px connector, and a last "Done" / "Stopped"
-/// / "Failed" row once the task finished. Clicking a row toggles its
-/// `ToolOutputView` card. Rows whose target is a path get a context menu.
-/// A group of one call is just that call's row ("Listing .", no header and
-/// no "Done"); a Stopped / Failed / Blocked ending still shows below it.
+/// The tool calls of a run, one quiet row each (icon, verb and target, line
+/// counts), as they show behind an activity line and in the Inspector's agent
+/// view; a last "Stopped" / "Failed" / "Blocked" row when they ended that way.
+/// Clicking a row toggles its `ToolOutputView` card. Rows whose target is a
+/// path get a context menu.
 struct ToolTimelineView: View {
     var group: ToolGroup
-    /// False shows the rows without the collapsible "N tools" header (the
-    /// Inspector's agent view, which shows a slice of the agent's calls).
-    var showsHeader = true
+    /// Keeps the opened rows while the view comes and goes.
+    var memory: ActivityMemory?
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isExpanded: Bool
-    @State private var expandedCalls: Set<String> = []
+    @State private var expandedCalls: Set<String>
 
-    /// Left inset of the icon column; the connector sits at its centre.
-    private static let columnInset: CGFloat = 6
-    private static let iconSize: CGFloat = 24
-    private static let rowPadding: CGFloat = 6
-
-    /// Groups that ended within this window start expanded, so a run the user
-    /// just watched keeps showing its rows and the "Done" row once it is
-    /// committed; older history starts collapsed.
-    private static let recentWindow: TimeInterval = 120
-
-    init(group: ToolGroup, showsHeader: Bool = true) {
+    init(group: ToolGroup, memory: ActivityMemory? = nil) {
         self.group = group
-        self.showsHeader = showsHeader
-        _isExpanded = State(initialValue: Self.startsExpanded(group))
-    }
-
-    /// Open groups, groups with a failed call and recently finished groups start expanded.
-    private static func startsExpanded(_ group: ToolGroup) -> Bool {
-        if group.isOpen || group.failedCount > 0 { return true }
-        guard let ended = group.endedAt else { return true }
-        return Date().timeIntervalSince(ended) < recentWindow
+        self.memory = memory
+        _expandedCalls = State(initialValue: memory.map { $0.calls.intersection(group.calls.map(\.id)) } ?? [])
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if isSingleCall || !showsHeader {
-                rows
-            } else {
-                header
-                if isExpanded {
-                    rows
-                        .padding(.top, 2)
-                        .transition(.opacity)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tool timeline, \(group.headline)")
-    }
-
-    private var isSingleCall: Bool { group.calls.count == 1 }
-
-    /// The ending row, only when the group ended other than normally
-    /// (stopped, failed, blocked); a finished group shows no "Done" row.
-    private var shownTerminal: ToolGroupTerminal? {
-        guard let terminal = group.terminal, terminal != .done else { return nil }
-        return terminal
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { isExpanded.toggle() }
-        } label: {
-            HStack(spacing: 10) {
-                Text(group.headline)
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Image(systemName: Icons.chevronDown)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .rotationEffect(.degrees(isExpanded ? 0 : -90))
-                    .accessibilityHidden(true)
-                Spacer(minLength: 12)
-                elapsed
-            }
-            .padding(.horizontal, Self.columnInset)
-            .padding(.vertical, Self.rowPadding)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .hoverHighlight()
-        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-        .accessibilityHint("Shows or hides the tool calls")
-    }
-
-    @ViewBuilder
-    private var elapsed: some View {
-        Group {
-            if group.isOpen {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(TranscriptFormat.duration(max(0, context.date.timeIntervalSince(group.startedAt))))
-                }
-            } else {
-                // Tool-only groups can finish in milliseconds: `duration` floors at "<1s".
-                Text(TranscriptFormat.duration(max(0, group.elapsed)))
-            }
-        }
-        .font(Theme.Font.secondary)
-        .foregroundStyle(Theme.textSecondary)
-        .monospacedDigit()
-        .accessibilityLabel("Elapsed")
-    }
-
-    // MARK: - Rows
-
-    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(group.calls) { call in
                 ToolRow(call: call, isExpanded: expandedCalls.contains(call.id)) {
@@ -138,34 +40,26 @@ struct ToolTimelineView: View {
                 TerminalRow(terminal: terminal)
             }
         }
-        .background(alignment: .topLeading) {
-            // A lone call with no ending row has nothing to connect.
-            if !(isSingleCall && shownTerminal == nil) {
-                connector
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tool timeline, \(group.headline)")
     }
 
-    /// The 1 px line behind the icon column, from the first icon to the last row's icon.
-    private var connector: some View {
-        let iconCentre = Self.columnInset + Self.iconSize / 2
-        let bottom = shownTerminal == nil ? Self.rowPadding + Self.iconSize / 2 : Self.rowPadding + Self.iconSize
-        return Rectangle()
-            .fill(Theme.border)
-            .frame(width: 1)
-            .padding(.leading, iconCentre - 0.5)
-            .padding(.top, Self.rowPadding + Self.iconSize / 2)
-            .padding(.bottom, bottom)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    /// The ending row, only when the group ended other than normally
+    /// (stopped, failed, blocked); a finished group shows no "Done" row.
+    private var shownTerminal: ToolGroupTerminal? {
+        guard let terminal = group.terminal, terminal != .done else { return nil }
+        return terminal
     }
 
     private func toggle(_ callId: String) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
             if expandedCalls.contains(callId) {
                 expandedCalls.remove(callId)
+                memory?.calls.remove(callId)
             } else {
                 expandedCalls.insert(callId)
+                memory?.calls.insert(callId)
             }
         }
     }
@@ -200,12 +94,12 @@ private struct ToolRow: View, Equatable {
 
     var body: some View {
         Button(action: toggle) {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
                 iconSlot
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ToolMetadata.rowLabel(for: call))
-                        .font(Theme.Font.body)
-                        .foregroundStyle(Theme.textPrimary)
+                    Text(ToolMetadata.rowLabel(for: call).replacingOccurrences(of: "`", with: ""))
+                        .font(Theme.Font.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if let detail {
@@ -223,12 +117,11 @@ private struct ToolRow: View, Equatable {
                         .monospacedDigit()
                 }
                 if let changes {
-                    LineChangeCounts(added: changes.added, removed: changes.removed)
+                    LineCounts(added: changes.added, removed: changes.removed, weight: .regular)
                 }
-                Chip(meta.category.rawValue)
             }
             .padding(.horizontal, 6)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -265,20 +158,16 @@ private struct ToolRow: View, Equatable {
     }
 
     private var iconSlot: some View {
-        ZStack {
-            // A plain `surfaceRaised` square (reference-tools.png); no border,
-            // which competed with the connector line.
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isFailed ? Theme.danger.opacity(0.12) : Theme.surfaceRaised)
-            if isRunning {
-                BrailleSpinner(size: 11, tint: waitingForApproval ? Theme.warning : Theme.textSecondary)
+        Group {
+            if isRunning, !waitingForApproval {
+                ActivitySpinner()
             } else {
-                Image(systemName: meta.icon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isFailed ? Theme.danger : Theme.textSecondary)
+                Image(icon: waitingForApproval ? Icons.approval : meta.icon)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(isFailed ? Theme.danger : waitingForApproval ? Theme.warning : Theme.textTertiary)
             }
         }
-        .frame(width: 24, height: 24)
+        .frame(width: 18, height: 18)
         .accessibilityHidden(true)
     }
 
@@ -294,47 +183,25 @@ private struct ToolRow: View, Equatable {
     }
 }
 
-// MARK: - Line change counts
-
-/// "+12 −3" in the diff colours; a zero side is left out ("+40" for a new file).
-private struct LineChangeCounts: View {
-    let added: Int
-    let removed: Int
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if added > 0 || removed == 0 {
-                Text("+\(added)").foregroundStyle(Theme.success)
-            }
-            if removed > 0 {
-                Text("−\(removed)").foregroundStyle(Theme.danger)
-            }
-        }
-        .font(Theme.Font.caption)
-        .monospacedDigit()
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Terminal row
 
 private struct TerminalRow: View {
     let terminal: ToolGroupTerminal
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .regular))
+        HStack(spacing: 8) {
+            Image(icon: icon)
+                .font(.system(size: 11.5))
                 .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
+                .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
             Text(label)
-                .font(Theme.Font.body)
-                .foregroundStyle(Theme.textPrimary)
+                .font(Theme.Font.secondary)
+                .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Tools \(label.lowercased())")
     }
@@ -373,13 +240,13 @@ private extension View {
     @ViewBuilder
     func timelinePathContextMenu(path: String?, perform: @escaping (String, PathAction) -> Void) -> some View {
         if let path {
-            contextMenu {
-                Button("Show in Changes") { perform(path, .showInChanges) }
-                Button("Open in Editor") { perform(path, .openInEditor) }
-                Button("Reveal in Finder") { perform(path, .revealInFinder) }
-                Button("Open with Default Editor") { perform(path, .openWithEditor) }
-                Divider()
-                Button("Copy Path") { perform(path, .copyPath) }
+            rightClickMenu {
+                MenuEntry("Show in Changes", icon: Icons.changes) { perform(path, .showInChanges) }
+                MenuEntry("Open in Editor", icon: Icons.editor) { perform(path, .openInEditor) }
+                MenuEntry("Reveal in Finder", icon: Icons.reveal) { perform(path, .revealInFinder) }
+                MenuEntry("Open in default app", icon: Icons.openFull) { perform(path, .openWithEditor) }
+                MenuEntry.divider
+                MenuEntry("Copy path", icon: Icons.copy) { perform(path, .copyPath) }
             }
         } else {
             self

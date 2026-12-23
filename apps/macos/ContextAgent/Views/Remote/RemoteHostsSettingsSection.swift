@@ -35,13 +35,22 @@ struct RemoteHostsSettingsSection: View {
                     }
                     let aliases = SSHConfigHosts.aliases().filter { alias in !appState.hosts.hosts.contains { $0.address == alias } }
                     if !aliases.isEmpty {
-                        Menu("From ~/.ssh/config") {
-                            ForEach(aliases, id: \.self) { alias in
-                                Button(alias) {
-                                    editing = SSHHost(name: alias, address: alias)
-                                }
+                        MenuButton {
+                            for alias in aliases {
+                                MenuEntry(alias, icon: Icons.remoteHost) { editing = SSHHost(name: alias, address: alias) }
                             }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("From ~/.ssh/config")
+                                Image(icon: Icons.chevronDown).font(.system(size: 9)).foregroundStyle(Theme.textTertiary)
+                            }
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.horizontal, 6)
+                            .frame(height: 20)
+                            .contentShape(Rectangle())
                         }
+                        .hoverHighlight(radius: 6)
                         .fixedSize()
                     }
                 }
@@ -96,7 +105,7 @@ private struct HostSettingsRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: Icons.remoteHost)
+            Image(icon: Icons.remoteHost)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 20)
@@ -163,14 +172,9 @@ private struct HostSettingsRow: View {
             .controlSize(.small)
         }
         .padding(.vertical, 8)
-        .confirmationDialog("Remove “\(host.displayName)”?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task { await appState.removeHost(host) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its open projects close and its recents are forgotten. Nothing on the host is touched.")
-        }
+        .confirm("Remove “\(host.displayName)”?", isPresented: $confirmRemove, message: "Its open projects close and its recents are forgotten. Nothing on the host is touched.", buttons: [
+            DialogButton("Remove", isDestructive: true) { Task { await appState.removeHost(host) } },
+        ])
     }
 }
 
@@ -234,17 +238,21 @@ private struct HostEditorSheet: View {
                         .textFieldStyle(.roundedBorder)
                     let aliases = SSHConfigHosts.aliases()
                     if !aliases.isEmpty {
-                        Menu {
-                            ForEach(aliases, id: \.self) { alias in
-                                Button(alias) {
+                        MenuButton(alignment: .trailing) {
+                            for alias in aliases {
+                                MenuEntry(alias, icon: Icons.remoteHost) {
                                     login = alias
                                     if host.name.isEmpty { host.name = alias }
                                 }
                             }
                         } label: {
-                            Image(systemName: Icons.chevronDown)
+                            Image(icon: Icons.chevronDown)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
-                        .menuStyle(.borderlessButton)
+                        .hoverHighlight(radius: 6)
                         .fixedSize()
                         .help("Hosts from ~/.ssh/config")
                     }
@@ -267,7 +275,7 @@ private struct HostEditorSheet: View {
                 advanced.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: advanced ? Icons.chevronDown : Icons.chevronRight)
+                    Image(icon: advanced ? Icons.chevronDown : Icons.chevronRight)
                         .font(.system(size: 9, weight: .semibold))
                     Text("Advanced")
                 }

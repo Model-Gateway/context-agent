@@ -2,11 +2,11 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// The chat composer (ARCHITECTURE.md "Composer"): a floating `surface` card
-/// with the attachment chips (files dropped on the card or picked from the
-/// + button), a growing `NSTextView`, the + button, the permissions chip (opens
-/// `PermissionsPopover`), the reasoning-effort chip (`EffortPopover`), the model chip and the
-/// send / stop / queue button. The context engine is always on unless
+/// The chat composer (ARCHITECTURE.md "Composer"): a `surface` card with the
+/// attachment chips (files dropped on the card or picked from the + button),
+/// a growing `NSTextView`, the + button, the model chip (model and effort,
+/// opens `ModelPicker`) and the send / stop / queue button, and attached
+/// under it the `ComposerStrip` (project, branch, permissions). The context engine is always on unless
 /// Settings → General turns it off. `ComposerView(chat:)` edits a live chat's draft and shows
 /// its queue row; `ComposerView(draftFor:)` edits `appState.pendingDraft`
 /// and `appState.pendingAttachments` for the empty state.
@@ -82,6 +82,7 @@ private struct DraftComposer: View {
 
 private struct ComposerCard: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.isCompactChat) private var isCompact
     let project: ProjectState
     let chat: ChatState?
     @Binding var text: String
@@ -91,9 +92,7 @@ private struct ComposerCard: View {
     /// A file drag is over the card (SwiftUI drop area) or over the text view (`ComposerTextView`).
     @State private var cardDropTargeted = false
     @State private var textDropTargeted = false
-    @State private var permissionsPresented = false
-    @State private var effortSaving = false
-    @State private var effortPresented = false
+    @State private var effort = EffortSelection()
     @State private var mentions = MentionBridge()
 
     private enum PrimaryAction: Equatable {
@@ -103,46 +102,51 @@ private struct ComposerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let hint = concurrentHint {
-                HStack(spacing: 6) {
-                    BrailleSpinner(size: 10, tint: Theme.textTertiary)
-                    Text(hint)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                    if project.isGitRepository {
-                        Text("·")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.textTertiary)
-                        Button {
-                            Task { await appState.sendDraftInNewWorktree() }
-                        } label: {
-                            Text(project.creatingWorktree ? "Creating a worktree…" : "Start in a new worktree instead")
-                                .font(Theme.Font.caption)
-                                .foregroundStyle(Theme.accent)
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSubmit || project.creatingWorktree)
-                        .help("Run this prompt in a second checkout of the repository, apart from the other chats (⇧⌘Return)")
-                    }
-                }
-                .padding(.horizontal, 6)
+                hintRow(hint)
             }
-            card
-        }
-        .onChange(of: effortPresented) { _, shown in
-            if !shown { appState.composerFocusToken += 1 }
-        }
-        .onChange(of: permissionsPresented) { _, shown in
-            if !shown { appState.composerFocusToken += 1 }
+            VStack(spacing: 0) {
+                card
+                ComposerStrip(project: project, isHome: chat == nil)
+            }
+            .background(Theme.surfaceSunken, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusLarge, style: .continuous))
         }
         .onChange(of: appState.modelPickerVisible) { _, shown in
-            guard !shown else { return }
-            // However the picker closed (choice, Esc, click outside, ⌘⇧M),
-            // its hover card goes with it.
-            HoverCardPanel.shared.hide()
-            appState.composerFocusToken += 1
+            // However the picker closed: a choice, Esc, a click elsewhere, ⌘⇧M.
+            if !shown { appState.composerFocusToken += 1 }
         }
+    }
+
+    /// Other chats at work here, and the way out: on one line, or on two in
+    /// the editor's side pane.
+    private func hintRow(_ hint: String) -> some View {
+        let layout = isCompact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 6))
+        return HStack(alignment: .top, spacing: 6) {
+            BrailleSpinner(size: 10, tint: Theme.textTertiary)
+                .padding(.top, 2)
+            layout {
+                Text(hint)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                if project.isGitRepository {
+                    if !isCompact {
+                        Text("·")
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                    Button {
+                        Task { await appState.sendDraftInNewWorktree() }
+                    } label: {
+                        Text(project.creatingWorktree ? "Creating a worktree…" : "Start in a new worktree instead")
+                            .foregroundStyle(Theme.accent)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmit || project.creatingWorktree)
+                    .help("Run this prompt in a second checkout of the repository, apart from the other chats (⇧⌘Return)")
+                }
+            }
+            .font(Theme.Font.caption)
+        }
+        .padding(.horizontal, 6)
     }
 
     private var card: some View {
@@ -150,7 +154,7 @@ private struct ComposerCard: View {
         return VStack(alignment: .leading, spacing: 0) {
             if !attachments.isEmpty {
                 if let visionWarning {
-                    Label(visionWarning, systemImage: "exclamationmark.triangle")
+                    Label(visionWarning, icon: "triangle-alert")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.warning)
                         .padding(.horizontal, 14)
@@ -165,14 +169,26 @@ private struct ComposerCard: View {
             editor
             controls
         }
-        .background(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
+        .background {
+            shape.fill(Theme.surface)
+                .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
+                .shadow(color: .black.opacity(0.03), radius: 5, y: 3)
+        }
+        .overlay(shape.strokeBorder(Theme.borderStrong, lineWidth: 1))
+        .background {
+            ModelPickerPanel(isPresented: appState.modelPickerVisible, chipTop: Self.controlsHeight) {
+                appState.modelPickerVisible = false
+            } content: { placement in
+                ModelPicker(project: project, effort: effort, placement: placement)
+                    .environment(appState)
+                    .environment(\.font, .app(size: 13))
+            }
+        }
         .overlay {
             if cardDropTargeted || textDropTargeted {
                 AttachmentDropHighlight()
             }
         }
-        .floatingShadow()
         // The `@` app menu floats just above the card's top-left corner.
         .overlay(alignment: .topLeading) {
             MentionMenu(bridge: mentions, projectId: project.id)
@@ -217,7 +233,7 @@ private struct ComposerCard: View {
             if text.isEmpty {
                 // The suggested next message (→ accepts it), else the placeholder.
                 HStack(spacing: 8) {
-                    Text(verbatim: suggestion ?? (chat?.pendingQuestion != nil ? "Answer in your own words…" : chat?.isRunning == true ? "Steer the running task · ⌘Return to queue" : "Ask anything…"))
+                    Text(verbatim: suggestion ?? placeholder)
                         .font(Theme.Font.body)
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -238,38 +254,44 @@ private struct ComposerCard: View {
             // Typing (or accepting it) replaces the suggestion.
             if !value.isEmpty, chat?.suggestion != nil { chat?.suggestion = nil }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
     }
 
-    /// 1 → 8 lines: min(max(measured, line + 12), line * 8 + 12).
+    private var placeholder: String {
+        guard let chat else { return "Ask anything…" }
+        if chat.pendingQuestion != nil { return "Answer in your own words…" }
+        return chat.isRunning ? "Steer the running task · ⌘Return to queue" : "Ask for a follow-up…"
+    }
+
+    /// Up to 8 lines, from about three on the home screen and two in a chat.
     private var editorHeight: CGFloat {
-        let line = ComposerTextView.lineHeight
-        let insets = ComposerTextView.verticalInset * 2
-        return min(max(measuredHeight, line + insets), line * 8 + insets)
+        let most = ComposerTextView.lineHeight * 8 + ComposerTextView.verticalInset * 2
+        return min(max(measuredHeight, chat == nil ? 74 : 50), most)
     }
 
     // MARK: Bottom row
 
+    /// The row's 30 pt and the 10 pt under it.
+    private static let controlsHeight: CGFloat = 40
+
     private var controls: some View {
         HStack(spacing: 6) {
             attachButton
-            permissionsChip
-            Spacer(minLength: 8)
-            effortMenu
+            Spacer(minLength: 0)
             modelChip
             primaryButton
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 11)
+        .padding(.bottom, 11)
+        .frame(height: Self.controlsHeight + 1, alignment: .bottom)
     }
 
     private var attachButton: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
         return Button(action: chooseAttachments) {
-            Image(systemName: Icons.attach)
-                .font(.system(size: 13, weight: .medium))
+            Image(icon: Icons.attach)
+                .font(.system(size: 12.5))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 28, height: 28)
                 .background(shape.strokeBorder(Theme.border, lineWidth: 1))
@@ -281,129 +303,54 @@ private struct ComposerCard: View {
         .accessibilityLabel("Attach files")
     }
 
-    /// Opens `PermissionsPopover`; Bypass is tinted as a warning.
-    private var permissionsChip: some View {
-        let profile = project.info.permissionProfile
-        let label = AppState.approvalModeLabel(profile)
-        let tint = profile == "bypass_permissions" ? Theme.warning : Theme.textSecondary
-        let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-        return Button {
-            permissionsPresented = true
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: PermissionProfileOption.systemImage(for: profile))
-                    .font(.system(size: 11, weight: .medium))
-                Text(label)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(1)
-                Image(systemName: Icons.chevronDown)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(shape.strokeBorder(Theme.border, lineWidth: 1))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .hoverHighlight(radius: Theme.Metrics.radiusSmall)
-        .fixedSize()
-        .help("Permissions: \(label) · click to change")
-        .accessibilityLabel("Permissions \(label)")
-        .popover(isPresented: $permissionsPresented, arrowEdge: .top) {
-            PermissionsPopover()
-        }
-    }
-
-    /// Reasoning effort (`model.reasoning_effort`, all projects; idle
-    /// projects pick it up at once, a running task keeps its own). Opens
-    /// `EffortPopover`; Ultra (which also deploys sub-agents) shows in
-    /// `Theme.ultra` purple.
-    private var effortMenu: some View {
-        let effort = appState.config?.model.reasoningEffort
-        let level = EffortLevel.level(for: effort)
-        let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-        return Button {
-            effortPresented = true
-        } label: {
-            HStack(spacing: 5) {
-                if effortSaving {
-                    BrailleSpinner(size: 11, tint: Theme.textSecondary)
-                } else {
-                    Image(systemName: level.isUltra ? Icons.agents : Icons.effort)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(level.isUltra ? Theme.ultra : Theme.textSecondary)
-                }
-                Text(level.title)
-                    .font(.system(size: 13, weight: level.isUltra ? .semibold : .medium))
-                    .foregroundStyle(level.tint)
-                    .lineLimit(1)
-                Image(systemName: Icons.chevronDown)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .hoverHighlight(radius: Theme.Metrics.radiusSmall)
-        .disabled(!appState.connection.isReady || effortSaving)
-        .help("Reasoning effort for every project · Ultra also lets the model deploy sub-agents that explore and implement in parallel")
-        .accessibilityLabel("Reasoning effort \(level.title)")
-        .popover(isPresented: $effortPresented, arrowEdge: .top) {
-            EffortPopover(current: effort, offered: EffortLevel.levels(for: appState.modelInfo(project.info.model)?.effortLevels)) { value in
-                setEffort(value)
-            }
-        }
-    }
-
-    /// Presented through `appState.modelPickerVisible`, so ⌘⇧M and the
-    /// self-test driver open the same popover as a click on the chip.
+    /// Model and effort in one control: "Opus 5.6 High". It opens the picker
+    /// through `appState.modelPickerVisible`, as ⌘⇧M does. The model's name
+    /// gives way first where the card is narrow.
     private var modelChip: some View {
         let switching = project.switchingModel != nil
+        let name = appState.modelDisplayName(project.info.model)
+        let level = EffortLevel.level(for: effort.value(appState))
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-        let presented = Binding(
-            get: { appState.modelPickerVisible },
-            set: { shown in if !shown { appState.modelPickerVisible = false } }
-        )
         return Button {
             appState.modelPickerVisible = true
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 if switching {
                     BrailleSpinner(size: 11, tint: Theme.textSecondary)
                 } else {
-                    ModelLogo(modelId: project.info.model, size: 13)
+                    ModelLogo(modelId: project.info.model, size: 14, tint: Theme.textPrimary)
                 }
-                Text(verbatim: switching ? "Switching…" : appState.modelDisplayName(project.info.model))
-                    .font(.system(size: 13, weight: .medium))
+                Text(verbatim: switching ? "Switching…" : Self.shortName(name))
+                    .fontWeight(.medium)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                if !switching, let savings = appState.modelStat(project.info.model, in: project)?.savingsLabel {
-                    Text(verbatim: savings)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.success)
-                        .lineLimit(1)
+                    .truncationMode(.middle)
+                if !switching {
+                    Text(verbatim: level.title)
+                        .foregroundStyle(level.isUltra ? Theme.ultra : Theme.textTertiary)
                         .fixedSize()
                 }
-                Image(systemName: Icons.chevronDown)
-                    .font(.system(size: 9, weight: .semibold))
+                Image(icon: Icons.chevronDown)
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.textTertiary)
+                    .frame(width: 12)
             }
+            .font(Theme.Font.secondary)
             .padding(.horizontal, 8)
             .frame(height: 28)
+            .background(shape.fill(appState.modelPickerVisible ? Theme.surfaceRaised : .clear))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .hoverHighlight(radius: Theme.Metrics.radiusSmall)
-        .help("Project model")
-        .accessibilityLabel("Model \(appState.modelDisplayName(project.info.model))" + (appState.modelStat(project.info.model, in: project)?.savingsLabel.map { ", \($0)" } ?? ""))
-        .popover(isPresented: presented, arrowEdge: .top) {
-            ModelPickerPopover()
-        }
+        .help("Model and effort (⇧⌘M)")
+        .accessibilityLabel("Model \(name), effort \(level.title)" + (appState.modelStat(project.info.model, in: project)?.savingsLabel.map { ", \($0)" } ?? ""))
+    }
+
+    /// "Opus 5.6" for "Claude Opus 5.6": the logo says the rest.
+    private static func shortName(_ name: String) -> String {
+        let maker = "Claude "
+        return name.hasPrefix(maker) && name.count > maker.count ? String(name.dropFirst(maker.count)) : name
     }
 
     private var primaryButton: some View {
@@ -420,20 +367,19 @@ private struct ComposerCard: View {
             }
         } label: {
             ZStack {
-                Circle().fill(Theme.accentSoft)
+                Circle().fill(Theme.accent.opacity(disabled ? 0.42 : 1))
                 if action == .stop, cancelling {
-                    BrailleSpinner(size: 12, tint: Theme.accent)
+                    BrailleSpinner(size: 12, tint: .white)
                 } else {
-                    // The circle stays solid (reference); only the glyph dims while inert.
-                    Image(systemName: icon(for: action))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.accent.opacity(disabled ? 0.45 : 1))
+                    Image(icon: icon(for: action))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white)
                 }
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 30, height: 30)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BareButtonStyle())
         .disabled(disabled)
         .help(label)
         .accessibilityLabel(label)
@@ -503,25 +449,6 @@ private struct ComposerCard: View {
         guard canSubmit else { return }
         let (text, attachments, root) = (trimmedText, attachments, project.root)
         Task { await appState.send(await AttachmentUpload.prompt(text: text, attachments: attachments, root: root)) }
-    }
-
-    private func setEffort(_ value: String) {
-        guard value != (appState.config?.model.reasoningEffort ?? ""), !effortSaving else { return }
-        effortSaving = true
-        Task {
-            defer { effortSaving = false }
-            do {
-                try await appState.patchConfig(["model.reasoning_effort": value.isEmpty ? .null : .string(value)])
-            } catch {
-                appState.toasts.show("Could not change the reasoning effort: \(error.localizedDescription)", kind: .error, details: error.localizedDescription)
-            }
-        }
-    }
-
-    private func clearDraft() {
-        text = ""
-        attachments = []
-        appState.composerFocusToken += 1
     }
 
     private func attach(_ urls: [URL]) {
@@ -597,7 +524,7 @@ private struct SteeringRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text("Steering · \(chat.steering.count)")
-                .font(.system(size: 12, weight: .medium))
+                .font(.app(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize()
             ScrollView(.horizontal, showsIndicators: false) {
@@ -625,7 +552,7 @@ private struct QueueRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text("Queued · \(chat.queued.count)")
-                .font(.system(size: 12, weight: .medium))
+                .font(.app(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize()
             ScrollView(.horizontal, showsIndicators: false) {
@@ -663,7 +590,7 @@ private struct QueuedItem: View {
             Button { edit?() } label: {
                 HStack(spacing: 4) {
                     if attachmentCount > 0 {
-                        Image(systemName: Icons.attach)
+                        Image(icon: Icons.attach)
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                             .accessibilityLabel("\(attachmentCount) attachment\(attachmentCount == 1 ? "" : "s")")
@@ -716,7 +643,7 @@ struct ComposerTextView: NSViewRepresentable {
     /// `@` app mentions: the word under the cursor, keys while the menu is open.
     var mentions: MentionBridge? = nil
 
-    static let font = NSFont.systemFont(ofSize: 14)
+    static let font = Theme.Font.nsUI(14)
     /// `textContainerInset.height`.
     static let verticalInset: CGFloat = 6
     /// `NSTextContainer.lineFragmentPadding` (default 5); the placeholder overlay matches it.

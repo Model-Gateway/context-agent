@@ -1,31 +1,10 @@
 import SwiftUI
 import AppKit
 
-// The Chat tab: the committed transcript (VStack + day separators), the
-// live turn, auto-follow with a "Jump to latest" pill, the ⌘F find bar, the
-// model-mismatch notice, the Retry / Continue action row and the composer
-// dock (queue row, status bar, composer) at the bottom.
-
-/// Picks the Chat tab's content: the selected chat, the empty state for the
-/// selected project, or a placeholder when no project is open.
-struct ChatTabView: View {
-    @Environment(AppState.self) private var appState
-
-    var body: some View {
-        if let chat = appState.selectedChat {
-            ChatView(chat: chat)
-                .id(chat.sessionId)
-        } else if let project = appState.selectedProject {
-            EmptyChatView(project: project)
-                .id(project.id)
-        } else {
-            EmptyPlaceholder(systemImage: Icons.folder, title: "No project open", subtitle: "Open a repository folder to start a chat.", actionTitle: "Open a project…") {
-                Task { await appState.chooseProject() }
-            }
-            .background(Theme.canvas)
-        }
-    }
-}
+// One chat: the committed transcript (rows of `TranscriptLayout`, day
+// separators), the live turn, auto-follow with a "Jump to latest" pill, the
+// ⌘F find bar, the model-mismatch notice, the Retry / Continue action row and
+// the composer dock at the bottom.
 
 /// One chat session: transcript above, composer dock below.
 struct ChatView: View {
@@ -137,20 +116,33 @@ struct ChatView: View {
 
 // MARK: - Transcript rows
 
-/// Dispatches one committed `TranscriptItem` to its view.
-struct TranscriptRow: View {
-    var item: TranscriptItem
+/// Draws one `TranscriptEntry`: an activity line, or the view of its item.
+/// Equatable: every event of a run makes the rows anew, and only the ones it
+/// changed are drawn again (unchanged texts and arrays share their storage,
+/// so comparing them costs next to nothing).
+struct TranscriptRow: View, Equatable {
+    var entry: TranscriptEntry
+    /// The items the entry stands for.
+    var items: [TranscriptItem]
     var chat: ChatState
+    /// The run an outcome belongs to.
+    var run: RunContext?
     /// Find-in-chat query (empty when the find bar is closed).
-    var findQuery: String
-    /// True for the item the find cursor points at.
-    var isCurrentMatch: Bool
+    var findQuery = ""
+    /// The find cursor points at one of the items.
+    var isCurrentMatch = false
+    /// True for the chat's last reply while nothing runs: it can be reported.
+    var isReportable = false
+    /// The reply's Copy, Retry and "…" follow in the run's footer.
+    var hasFooter = false
+    /// The chat's last outcome while nothing runs. Only that row hears about
+    /// a run starting or ending: the others need no new drawing.
+    var isLatest = false
+    var memory: ActivityMemory?
 
-    init(item: TranscriptItem, chat: ChatState, findQuery: String = "", isCurrentMatch: Bool = false) {
-        self.item = item
-        self.chat = chat
-        self.findQuery = findQuery
-        self.isCurrentMatch = isCurrentMatch
+    nonisolated static func == (lhs: TranscriptRow, rhs: TranscriptRow) -> Bool {
+        lhs.entry == rhs.entry && lhs.chat === rhs.chat && lhs.isCurrentMatch == rhs.isCurrentMatch && lhs.isReportable == rhs.isReportable
+            && lhs.hasFooter == rhs.hasFooter && lhs.isLatest == rhs.isLatest && lhs.findQuery == rhs.findQuery && lhs.run == rhs.run && lhs.items == rhs.items
     }
 
     var body: some View {
@@ -159,29 +151,44 @@ struct TranscriptRow: View {
                 if isCurrentMatch {
                     RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
                         .strokeBorder(Theme.accent, lineWidth: 1.5)
-                        .padding(-8)
+                        .padding(-6)
                         .allowsHitTesting(false)
                 }
             }
     }
 
     @ViewBuilder private var content: some View {
-        switch item {
-        case .user(let turn):
-            UserMessageView(turn: turn, highlight: highlight, chat: chat)
-        case .assistant(let turn):
-            AssistantMessageView(turn: turn, projectId: chat.projectId)
-        case .tools(let group):
-            ToolTimelineView(group: group)
-        case .agents(let group):
-            AgentTimelineView(group: group)
-        case .approval(let approval):
-            ApprovalCardView(item: approval, chat: chat)
-        case .outcome(let outcome):
-            OutcomeCardView(item: outcome, chat: chat)
-        case .notice(let notice):
-            NoticeView(item: notice, highlight: highlight)
+        if entry.isActivity {
+            let steps = items.compactMap(ActivityStep.init)
+            ActivityView(id: entry.id, steps: steps, action: Self.waiting(steps), isCurrentMatch: isCurrentMatch, memory: memory)
+                .equatable()
+        } else if let item = items.first {
+            switch item {
+            case .user(let turn):
+                UserMessageView(turn: turn, highlight: highlight, chat: chat)
+            case .assistant(let turn):
+                AssistantMessageView(turn: turn, projectId: isReportable ? chat.projectId : nil, hasFooter: hasFooter)
+            case .tools(let group):
+                ToolTimelineView(group: group)
+            case .agents(let group):
+                AgentTimelineView(group: group)
+            case .approval(let approval):
+                ApprovalCardView(item: approval, chat: chat)
+            case .outcome(let outcome):
+                OutcomeCardView(item: outcome, chat: chat, run: run, isLatest: isLatest)
+            case .notice(let notice):
+                NoticeView(item: notice, highlight: highlight)
+            }
         }
+    }
+
+    /// The line above an open approval card says what it is held up by.
+    private static func waiting(_ steps: [ActivityStep]) -> ActivityAction? {
+        let held = steps.contains { step in
+            guard case .tools(let group) = step else { return false }
+            return group.calls.contains { $0.status == .running && $0.approvalRequestId != nil }
+        }
+        return held ? ActivityAction(text: "Waiting for approval", isWorking: false) : nil
     }
 
     private var highlight: String? {
@@ -189,42 +196,69 @@ struct TranscriptRow: View {
     }
 }
 
-/// The streaming part of the current run: the open tool group, then the
-/// streaming assistant turn (or a compact "Investigating…" row while the
-/// model is being called). `onGrow` fires whenever the live content grows so
-/// the pane can keep following.
+/// The end of the running turn: the latest activity line with what the agent
+/// is doing, then the text it is writing. Each piece keeps its place when it
+/// is committed: the line and the text move into the rows above as they are,
+/// and the next action (or the finished run's footer) follows where
+/// "Writing" was. `onGrow` fires whenever the content grows so the pane can
+/// keep following.
 struct LiveTurnView: View {
     var chat: ChatState
+    /// The committed steps of the activity still going on (`TranscriptLayout.tail`).
+    var tail: [ActivityStep]
+    var memory: ActivityMemory?
     var onGrow: (() -> Void)?
 
-    init(chat: ChatState, onGrow: (() -> Void)? = nil) {
+    init(chat: ChatState, tail: [ActivityStep] = [], memory: ActivityMemory? = nil, onGrow: (() -> Void)? = nil) {
         self.chat = chat
+        self.tail = tail
+        self.memory = memory
         self.onGrow = onGrow
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if let tools = chat.liveTools, !tools.calls.isEmpty {
-                ToolTimelineView(group: tools)
+        let tools = chat.liveTools.flatMap { $0.calls.isEmpty ? nil : $0 }
+        let thinking = liveThinking
+        let writing = chat.live.flatMap { $0.text.isEmpty ? nil : $0 }
+        // Run notes alone wait for the work they belong to (`TranscriptLayout`).
+        let hasSteps = tail.contains { !$0.isNotes } || tools != nil || thinking != nil
+        let action = action(tools: tools)
+        let agents = chat.liveAgents.flatMap { $0.agents.isEmpty ? nil : $0 }
+        // Below a message or the agents a line of its own says what goes on.
+        let actionBelow = writing != nil
+        VStack(alignment: .leading, spacing: ChatMetrics.spacing) {
+            if hasSteps || (action != nil && !actionBelow) {
+                let id = activityId(tools: tools, thinking: thinking)
+                ActivityView(id: id, steps: tail, liveTools: tools, liveThinking: thinking, action: actionBelow ? nil : action, memory: memory)
+                    .equatable()
+                    .id(id)
             }
-            if let agents = chat.liveAgents, !agents.agents.isEmpty {
+            if let writing {
+                AssistantMessageView(turn: writing)
+            }
+            if let agents {
                 AgentTimelineView(group: agents)
             }
-            if let live = chat.live, !live.isEmpty {
-                AssistantMessageView(turn: live)
-            } else if let label = workingLabel {
-                HStack(spacing: 8) {
-                    BrailleSpinner(size: 13)
-                    Text("\(label)…")
-                        .font(Theme.Font.secondary)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.vertical, 2)
-                .accessibilityElement(children: .combine)
+            if actionBelow, let action {
+                ActivityView(id: "activity-writing", steps: [], action: action)
+                    .equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: growth) { _, _ in onGrow?() }
+    }
+
+    /// The reasoning alone: the text streaming after it must not count as a
+    /// change of the activity line.
+    private var liveThinking: AssistantTurn? {
+        guard var turn = chat.live, !turn.reasoning.isEmpty else { return nil }
+        turn.text = ""
+        return turn
+    }
+
+    private func activityId(tools: ToolGroup?, thinking: AssistantTurn?) -> String {
+        if let step = tail.first(where: { !$0.isNotes }) { return ActivityStep.activityId(step.id) }
+        return ActivityStep.activityId(tools?.id ?? thinking?.id ?? "next")
     }
 
     private struct Growth: Equatable {
@@ -247,13 +281,31 @@ struct LiveTurnView: View {
         )
     }
 
-    /// "Preparing" / "Investigating" while nothing streams and no tool runs.
-    private var workingLabel: String? {
-        guard let progress = chat.status.progress else { return nil }
-        if chat.pendingApproval != nil || chat.pendingQuestion != nil { return nil }
-        if let tools = chat.liveTools, tools.runningCount > 0 { return nil }
+    /// What the agent is doing: the running call, "Thinking", "Writing" or
+    /// the run's state. Nil while it waits for the user, or for agents whose
+    /// own rows say so.
+    private func action(tools: ToolGroup?) -> ActivityAction? {
+        guard let progress = chat.status.progress, chat.pendingApproval == nil, chat.pendingQuestion == nil else { return nil }
+        if let live = chat.live, !live.text.isEmpty { return ActivityAction(text: "Writing") }
+        if let call = runningCall(tools) {
+            return ActivityAction(text: ToolMetadata.rowLabel(for: call).replacingOccurrences(of: "`", with: ""), since: call.startedAt)
+        }
+        if let live = chat.live, live.isThinking { return ActivityAction(text: "Thinking", since: live.thinkingStarted) }
         if let agents = chat.liveAgents, agents.runningCount > 0 { return nil }
-        return progress.state.label
+        return ActivityAction(text: progress.state.label)
+    }
+
+    /// The call in progress; one that only waits for agents is told by their card.
+    private func runningCall(_ tools: ToolGroup?) -> ToolCallItem? {
+        let agentsRun = (chat.liveAgents?.runningCount ?? 0) > 0
+        func current(_ group: ToolGroup) -> ToolCallItem? {
+            group.calls.last { $0.status == .running && !(agentsRun && ($0.name == "spawn_agents" || $0.name == "wait_agents")) }
+        }
+        if let call = tools.flatMap(current) { return call }
+        for step in tail.reversed() {
+            if case .tools(let group) = step, let call = current(group) { return call }
+        }
+        return nil
     }
 }
 
@@ -268,10 +320,12 @@ private struct TranscriptPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var follow = FollowState()
     @State private var mismatchDismissed = false
-    /// The committed items loaded into views: the newest 20 when the chat
+    @Environment(\.isCompactChat) private var isCompact
+    /// The committed rows loaded into views: the newest 20 when the chat
     /// opens, 20 more each time the user scrolls up to them, at most 60
-    /// (`TailWindow`).
+    /// (`TailWindow`). Rows, not items: a long run can be one activity line.
     @State private var window: TailWindow
+    @State private var memory = ActivityMemory()
     /// The loaded rows' height plus one row spacing per row.
     @State private var rows = MeasuredRows()
 
@@ -279,13 +333,13 @@ private struct TranscriptPane: View {
         self.chat = chat
         self.findQuery = findQuery
         self.currentMatch = currentMatch
-        _window = State(initialValue: TailWindow(count: chat.transcript.count, page: 20, limit: 60))
+        _window = State(initialValue: TailWindow(count: TranscriptLayout(items: chat.transcript.items, isRunning: chat.status.isRunning).entries.count, page: 20, limit: 60))
     }
 
     private static let bottomId = "transcript-bottom"
 
     /// Unloaded messages, while the user scrolls to them: exchanges of
-    /// varied shapes, 132 pt plus the transcript's 20 pt and 8 pt between.
+    /// varied shapes, 140 pt plus the space between.
     private static let skeletonExchangeHeight: CGFloat = 160
     private static let skeletonShapes: [(question: CGFloat, reply: [CGFloat])] = [
         (0.42, [1, 0.94, 0.62]), (0.3, [0.97, 1, 0.88, 0.4]), (0.55, [0.9, 0.7]), (0.36, [1, 0.96, 0.8, 0.92, 0.5]),
@@ -294,16 +348,21 @@ private struct TranscriptPane: View {
     private static func skeletonExchange(_ index: Int) -> some View {
         let shape = skeletonShapes[index % skeletonShapes.count]
         return TranscriptSkeleton.Exchange(question: shape.question, reply: shape.reply)
-            .padding(.vertical, 14)
+            .padding(.vertical, 10)
     }
     private static let scrollSpace = "transcript-scroll"
 
     var body: some View {
+        let items = chat.transcript.items
+        let layout = TranscriptLayout(items: items, isRunning: chat.status.isRunning)
+        let count = layout.entries.count
         GeometryReader { outer in
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 20) {
-                        // Committed rows are windowed: only the newest items
+                    // No spacing: the empty space of unloaded rows has theirs
+                    // in it, every other piece brings its own.
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Committed rows are windowed: only the newest ones
                         // are loaded (more as the user scrolls up, the
                         // oldest or newest unloaded past 60, `TailWindow`)
                         // and the others stand as empty space at the average
@@ -315,34 +374,42 @@ private struct TranscriptPane: View {
                         // in place as items load and unload above or below
                         // them (a lazy stack anchors on estimated heights and
                         // jumps).
-                        let range = window.range(count: chat.transcript.count)
+                        let range = window.range(count: count)
                         header
                         TailWindowSpacer(height: window.spacerAbove, rowsEdge: .bottom, placeholderRowHeight: Self.skeletonExchangeHeight, placeholder: Self.skeletonExchange)
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: ChatMetrics.spacing) {
                             TranscriptRows(
-                                items: chat.transcript.items,
+                                items: items,
+                                entries: layout.entries,
                                 range: range,
                                 chat: chat,
                                 findQuery: findQuery,
-                                currentMatchId: currentMatch?.itemId
+                                currentMatchId: currentMatch.flatMap { entryId(of: $0, in: layout) },
+                                isRunning: chat.status.isRunning,
+                                root: appState.project(for: chat.projectId)?.root ?? "",
+                                memory: memory
                             )
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            rows = MeasuredRows(height: height + 20, count: range.count)
+                            rows = MeasuredRows(height: height + ChatMetrics.spacing, count: range.count)
                         }
-                        TailWindowSpacer(height: window.spacerBelow(count: chat.transcript.count), rowsEdge: .top, placeholderRowHeight: Self.skeletonExchangeHeight, placeholder: Self.skeletonExchange)
-                        LiveTurnView(chat: chat) { followIfNeeded(proxy) }
+                        TailWindowSpacer(height: window.spacerBelow(count: count), rowsEdge: .top, placeholderRowHeight: Self.skeletonExchangeHeight, placeholder: Self.skeletonExchange)
+                        if chat.status.isRunning {
+                            LiveTurnView(chat: chat, tail: layout.tail.compactMap { ActivityStep(items[$0]) }, memory: memory) { followIfNeeded(proxy) }
+                                .padding(.top, ChatMetrics.spacing)
+                        }
                         if showActionRow {
                             ActionRow(chat: chat)
+                                .padding(.top, ChatMetrics.spacing)
                         }
                         Color.clear
                             .frame(height: 1)
                             .id(Self.bottomId)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 20)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: Theme.Metrics.contentMaxWidth + 48)
+                    .padding(.horizontal, ChatMetrics.margin(compact: isCompact))
+                    .padding(.top, isCompact ? 16 : 28)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: Theme.Metrics.contentMaxWidth + 2 * ChatMetrics.margin(compact: isCompact))
                     .frame(maxWidth: .infinity)
                     // Content growth (a card expanding in place, streamed
                     // text) and scrolling both move the content's bottom
@@ -366,7 +433,7 @@ private struct TranscriptPane: View {
                     }
                 }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
-                .tailWindow($window, count: chat.transcript.count, rows: rows, followsBottom: follow.followLatest)
+                .tailWindow($window, count: count, rows: rows, followsBottom: follow.followLatest)
                 .onChange(of: window.followsTail, initial: true) { _, atTail in follow.windowAtTail = atTail }
                 .coordinateSpace(name: Self.scrollSpace)
                 .onChange(of: outer.size.height) { _, height in
@@ -379,17 +446,24 @@ private struct TranscriptPane: View {
                     if running { scrollToBottom(proxy, animated: true, settle: true) }
                 }
                 .onChange(of: currentMatch) { _, match in
-                    guard let match else { return }
+                    guard let match, let index = chat.transcript.items.firstIndex(where: { $0.id == match.itemId }) else { return }
+                    let layout = TranscriptLayout(items: chat.transcript.items, isRunning: chat.status.isRunning)
                     follow.stop()
-                    // A match outside the loaded items loads a page around it first.
-                    if let index = chat.transcript.items.firstIndex(where: { $0.id == match.itemId }), !window.range(count: chat.transcript.count).contains(index) {
-                        window.reveal(index, count: chat.transcript.count)
+                    guard let row = layout.entryIndex(ofItem: index) else {
+                        // Part of the work still going on, below the rows.
+                        proxy.scrollTo(Self.bottomId, anchor: .bottom)
+                        return
+                    }
+                    let id = layout.entries[row].id
+                    // A match outside the loaded rows loads a page around it first.
+                    if !window.range(count: layout.entries.count).contains(row) {
+                        window.reveal(row, count: layout.entries.count)
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(34))
-                            proxy.scrollTo(match.itemId, anchor: .center)
+                            proxy.scrollTo(id, anchor: .center)
                         }
                     } else {
-                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(match.itemId, anchor: .center) }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
                     }
                 }
                 .onChange(of: outer.frame(in: .global)) { _, frame in
@@ -413,21 +487,28 @@ private struct TranscriptPane: View {
         }
     }
 
+    /// The row a find match is in.
+    private func entryId(of match: FindMatch, in layout: TranscriptLayout) -> String? {
+        guard let index = chat.transcript.items.firstIndex(where: { $0.id == match.itemId }) else { return nil }
+        return layout.entryIndex(ofItem: index).map { layout.entries[$0].id }
+    }
+
     // MARK: Pieces
 
     @ViewBuilder private var header: some View {
         if chat.status == .loadingHistory {
             TranscriptSkeleton()
+                .padding(.bottom, 28)
         }
         if let error = chat.historyError {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: Icons.warning)
+                Image(icon: Icons.warning)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .accessibilityHidden(true)
                 Text("Could not load history: \(error)")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.danger)
+                    .font(Theme.Font.secondary)
+                    .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .selectableText()
                 Spacer(minLength: 8)
@@ -435,14 +516,15 @@ private struct TranscriptPane: View {
                     let id = chat.sessionId
                     Task { await appState.select(session: id) }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.bar)
             }
+            .padding(.bottom, ChatMetrics.spacing)
         }
         if let mismatch = modelMismatch, !mismatchDismissed {
             ModelMismatchNotice(sessionModel: appState.modelDisplayName(mismatch.session), projectModel: appState.modelDisplayName(mismatch.project)) {
                 withAnimation(.easeOut(duration: 0.15)) { mismatchDismissed = true }
             }
+            .padding(.bottom, ChatMetrics.spacing)
         }
     }
 
@@ -474,7 +556,7 @@ private struct TranscriptPane: View {
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool, settle: Bool) {
         follow.resume()
         // Scrolled up past the newest items: load the newest page again.
-        if !window.followsTail { window.reset(count: chat.transcript.count) }
+        if !window.followsTail { window.reset(count: TranscriptLayout(items: chat.transcript.items, isRunning: chat.status.isRunning).entries.count) }
         if animated {
             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
         } else {
@@ -490,46 +572,62 @@ private struct TranscriptPane: View {
     }
 }
 
-/// The committed items, each under its day separator when the calendar day
+/// The committed rows, each under its day separator when the calendar day
 /// changes. A view of its own so that what only the pane reads (follow state,
-/// run status, the header's app state) does not rebuild every row.
+/// the header's app state) does not rebuild every row.
 private struct TranscriptRows: View {
     var items: [TranscriptItem]
-    /// The loaded slice of `items`.
+    var entries: [TranscriptEntry]
+    /// The loaded slice of `entries`.
     var range: Range<Int>
     var chat: ChatState
     var findQuery: String
     var currentMatchId: String?
+    var isRunning: Bool
+    /// The project's folder: tool calls may name files by full path.
+    var root: String
+    var memory: ActivityMemory
 
     var body: some View {
-        ForEach(Self.entries(items, range)) { entry in
-            VStack(alignment: .leading, spacing: 20) {
-                if let label = entry.separator {
+        let reportableId = isRunning ? nil : chat.transcript.lastReplyId
+        ForEach(rows) { row in
+            VStack(alignment: .leading, spacing: ChatMetrics.spacing) {
+                if let label = row.separator {
                     DaySeparator(label: label)
                 }
+                let run = runContext(row.entry)
                 TranscriptRow(
-                    item: entry.item,
+                    entry: row.entry,
+                    items: row.entry.indices.map { items[$0] },
                     chat: chat,
+                    run: run,
                     findQuery: findQuery,
-                    isCurrentMatch: currentMatchId == entry.id
+                    isCurrentMatch: currentMatchId == row.id,
+                    isReportable: reportableId == row.id,
+                    hasFooter: row.hasFooter,
+                    isLatest: run?.isLast == true && !isRunning,
+                    memory: memory
                 )
+                .equatable()
             }
-            .id(entry.id)
+            .id(row.id)
         }
     }
 
-    private struct Entry: Identifiable {
-        var item: TranscriptItem
+    private struct Row: Identifiable {
+        var entry: TranscriptEntry
         var separator: String?
-        var id: String { item.id }
+        var hasFooter = false
+        var id: String { entry.id }
     }
 
-    /// A centred day label before the first item (unless today) and whenever the calendar day changes.
-    private static func entries(_ items: [TranscriptItem], _ range: Range<Int>) -> [Entry] {
+    /// A centred day label before the first row (unless today) and whenever the calendar day changes.
+    private var rows: [Row] {
         let calendar = Calendar.current
-        var previous: Date? = range.lowerBound > 0 ? items[range.lowerBound - 1].date : nil
-        return items[range].map { item in
-            let date = item.date
+        func date(_ index: Int) -> Date { items[entries[index].indices[0]].date }
+        var previous: Date? = range.lowerBound > 0 ? date(range.lowerBound - 1) : nil
+        return range.map { index in
+            let date = date(index)
             let separator: String?
             if let previous {
                 separator = calendar.isDate(previous, inSameDayAs: date) ? nil : TranscriptTime.dayLabel(date)
@@ -537,8 +635,15 @@ private struct TranscriptRows: View {
                 separator = calendar.isDateInToday(date) ? nil : TranscriptTime.dayLabel(date)
             }
             previous = date
-            return Entry(item: item, separator: separator)
+            var hasFooter = false
+            if index + 1 < entries.count, case .outcome = items[entries[index + 1].indices[0]] { hasFooter = true }
+            return Row(entry: entries[index], separator: separator, hasFooter: hasFooter)
         }
+    }
+
+    private func runContext(_ entry: TranscriptEntry) -> RunContext? {
+        guard let index = entry.indices.first, case .outcome = items[index] else { return nil }
+        return RunContext(items: items, outcomeAt: index, root: root, memory: memory)
     }
 }
 
@@ -717,11 +822,12 @@ private struct FindBar: View {
     var onClose: () -> Void
 
     @FocusState private var focused: Bool
+    @Environment(\.isCompactChat) private var isCompact
 
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: Icons.search)
+                Image(icon: Icons.search)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
@@ -737,7 +843,7 @@ private struct FindBar: View {
                     Button {
                         query = ""
                     } label: {
-                        Image(systemName: Icons.clear)
+                        Image(icon: Icons.clear)
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.textTertiary)
                     }
@@ -746,19 +852,20 @@ private struct FindBar: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 28)
+            .frame(height: 30)
             .frame(maxWidth: 320)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous)
-                    .strokeBorder(focused ? Theme.borderStrong : Theme.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(focused ? Theme.accent : Theme.borderStrong, lineWidth: 1)
             )
 
             Text(countLabel)
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.textTertiary)
                 .monospacedDigit()
-                .frame(minWidth: 64, alignment: .leading)
+                .lineLimit(1)
+                .frame(minWidth: isCompact ? 0 : 64, alignment: .leading)
                 .accessibilityLabel(countLabel.isEmpty ? "No search" : countLabel)
 
             IconButton(Icons.chevronUp, label: "Previous match", size: 12, action: onPrevious)
@@ -766,15 +873,13 @@ private struct FindBar: View {
             IconButton(Icons.chevronDown, label: "Next match", size: 12, action: onNext)
                 .disabled(matchCount == 0)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
-            Button("Done", action: onClose)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            IconButton(Icons.close, label: "Close find", size: 12, action: onClose)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Theme.sidebar)
+        .background(Theme.canvas)
         .hairline(.bottom)
         .onAppear {
             Task { @MainActor in
@@ -825,20 +930,17 @@ private struct ModelMismatchNotice: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: Icons.info)
+            Image(icon: Icons.info)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityHidden(true)
             Text("This chat was started with \(sessionModel); new messages use \(projectModel)")
-                .font(.system(size: 12.5))
+                .font(Theme.Font.secondary)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             IconButton(Icons.close, label: "Dismiss", size: 11, action: onDismiss)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
@@ -854,7 +956,7 @@ private struct ActionRow: View {
             Button {
                 Task { await appState.retry(chat: chat) }
             } label: {
-                Label("Retry", systemImage: Icons.refresh)
+                Label("Retry", icon: Icons.refresh)
             }
             .disabled(chat.transcript.lastUserText == nil)
             .help("Send the last message again")
@@ -873,9 +975,7 @@ private struct ActionRow: View {
             }
             Spacer(minLength: 0)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .padding(.top, 2)
+        .buttonStyle(.bar)
     }
 
     /// The endpoint is the likely cause: no key at all, an auth failure, or
@@ -895,16 +995,17 @@ private struct JumpToLatestPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: Icons.arrowDown)
-                    .font(.system(size: 11, weight: .semibold))
+                Image(icon: Icons.arrowDown)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
                 Text("Jump to latest")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.app(size: 13, weight: .medium))
             }
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .frame(height: 30)
             .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 1))
             .floatingShadow()
             .contentShape(Capsule())
         }
@@ -921,6 +1022,8 @@ private struct JumpToLatestPill: View {
 private struct ComposerDock: View {
     var chat: ChatState
 
+    @Environment(\.isCompactChat) private var isCompact
+
     var body: some View {
         VStack(spacing: 10) {
             if let question = chat.pendingQuestion {
@@ -932,91 +1035,9 @@ private struct ComposerDock: View {
         }
         .animation(.easeOut(duration: 0.18), value: chat.pendingQuestion?.requestId)
         .frame(maxWidth: Theme.Metrics.contentMaxWidth)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, ChatMetrics.margin(compact: isCompact))
         .padding(.top, 8)
-        .padding(.bottom, 16)
+        .padding(.bottom, isCompact ? 14 : 16)
         .frame(maxWidth: .infinity)
     }
 }
-
-// MARK: - Previews
-
-@MainActor
-private enum ChatPreviewData {
-    static func make(streaming: Bool) -> (AppState, ChatState) {
-        let appState = AppState()
-        let info = ProjectInfo(
-            projectId: "0123456789abcdef01234567",
-            root: "/Users/me/Projects/context-agent",
-            name: "context-agent",
-            git: GitInfo(branch: "main", head: "862959a1", dirtyFiles: 3),
-            index: IndexStats(generation: 12, files: 310, symbols: 4102, chunks: 5110, relationships: 900, embeddings: 5110, lastFullIndexAt: nil, languages: []),
-            indexing: false,
-            model: "gpt-4.1",
-            permissionProfile: "approval_required",
-            sandbox: "none",
-            validationCommands: [ValidationCommand(command: "cargo test", kind: "test", cwd: ".", source: "Cargo.toml")],
-            languages: [],
-            buildFiles: ["Cargo.toml"],
-            fileCount: 310,
-            runningTask: nil
-        )
-        let project = ProjectState(info: info, models: ModelCatalog(preferences: appState.preferences, baseURL: ""))
-        appState.projects.append(project)
-        appState.selectedProjectId = project.id
-        let summary = SessionSummary(id: "s1", model: "gpt-4.1-mini", mode: "desktop", title: "Fix spacing on cards", createdAt: "2026-10-20T09:00:00Z", updatedAt: "2026-10-21T10:00:00Z", activeTaskId: nil, taskCount: 1, lastStatus: .completed)
-        project.upsert(session: summary)
-        let chat = project.chat(for: summary.id)
-        appState.selectedSessionId = summary.id
-
-        let yesterday = Date().addingTimeInterval(-86_400)
-        chat.transcript.append(.user(UserTurn(text: "Fix the failing test in cards.rs and run cargo test to verify", date: yesterday)))
-        var read = ToolCallItem(callId: "call_1", name: "read_file", arguments: .object(["path": .string("src/cards.rs")]), status: .succeeded, summary: "read 120 lines", durationMs: 12)
-        read.startedAt = yesterday
-        var run = ToolCallItem(callId: "call_2", name: "execute_command", arguments: .object(["command": .string("cargo test")]), status: .succeeded, summary: "exit 0", durationMs: 4200)
-        run.startedAt = yesterday
-        run.output = ToolOutput(content: "running 14 tests\ntest result: ok. 14 passed", fullLength: 42, isError: false, tool: "execute_command")
-        chat.transcript.append(.tools(ToolGroup(calls: [read, run], filesChanged: ["src/cards.rs"], commandsRun: 1, startedAt: yesterday, endedAt: yesterday.addingTimeInterval(6), terminal: .done)))
-        chat.transcript.append(.assistant(AssistantTurn(
-            text: "The comparator sorted by `created_at` while the fixture only sets `updated_at`.\n\n- Edited `src/cards.rs`\n- Ran `cargo test` (14 passed)",
-            isStreaming: false, step: 2, date: yesterday.addingTimeInterval(8)
-        )))
-        let record = ValidationRecord(command: "cargo test", passed: true, exitCode: 0, durationMs: 4200, summary: "14 passed")
-        let outcome = TaskOutcome(
-            taskId: "t1", status: .completed, summary: "Fixed the sort order in `src/cards.rs`.", modifiedFiles: ["src/cards.rs"],
-            validation: [record], unresolved: [], steps: 4, modelCalls: 3, toolCalls: 2,
-            usage: TokenUsage(promptTokens: 38_000, completionTokens: 4_100, cachedPromptTokens: nil, reasoningTokens: nil, source: .reported),
-            costUsd: 0.12, durationMs: 372_000
-        )
-        chat.transcript.append(.outcome(OutcomeItem(outcome: outcome, date: yesterday.addingTimeInterval(10))))
-        chat.transcript.append(.notice(NoticeItem(lines: ["Approval mode set to Auto"], detailLines: ["checkpoint: before apply_patch src/cards.rs"])))
-
-        if streaming {
-            chat.transcript.append(.user(UserTurn(text: "Now explain how the index generation counter works")))
-            chat.status = .running(RunProgress(state: .investigating, step: 1, startedAt: Date().addingTimeInterval(-12)))
-            var listing = ToolCallItem(callId: "call_3", name: "search_code", arguments: .object(["query": .string("generation")]))
-            listing.status = .running
-            chat.liveTools = ToolGroup(calls: [listing], startedAt: Date().addingTimeInterval(-3))
-            chat.live = AssistantTurn(text: "The counter lives in the index store and", reasoning: "Need to find where generation is bumped.", isStreaming: true, isThinking: false, step: 1, thinkingStarted: Date().addingTimeInterval(-2), thinkingDuration: 0.8)
-            chat.queued = [OutgoingPrompt(text: "Also document it in README.md")]
-        } else {
-            chat.status = .finished(.completed)
-        }
-        return (appState, chat)
-    }
-}
-
-#Preview("Chat · finished") {
-    let (appState, chat) = ChatPreviewData.make(streaming: false)
-    return ChatView(chat: chat)
-        .frame(width: 960, height: 760)
-        .environment(appState)
-}
-
-#Preview("Chat · streaming") {
-    let (appState, chat) = ChatPreviewData.make(streaming: true)
-    return ChatView(chat: chat)
-        .frame(width: 960, height: 760)
-        .environment(appState)
-}
-

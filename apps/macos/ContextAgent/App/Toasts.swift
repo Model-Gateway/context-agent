@@ -8,10 +8,10 @@ struct Toast: Identifiable, Equatable {
 
         var systemImage: String {
             switch self {
-            case .info: return "info.circle"
-            case .success: return "checkmark.circle"
-            case .warning: return "exclamationmark.triangle"
-            case .error: return "xmark.octagon"
+            case .info: return "info"
+            case .success: return "circle-check"
+            case .warning: return "triangle-alert"
+            case .error: return "octagon-x"
             }
         }
 

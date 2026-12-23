@@ -60,12 +60,12 @@ struct UsageHeatmap: View {
     private func draw(grid: HeatmapGrid, maxValue: Double, in context: inout GraphicsContext) {
         for (column, text) in grid.monthLabels() {
             let origin = CGPoint(x: grid.rect(column: column, row: 0).minX, y: 0)
-            context.draw(Text(text).font(.system(size: 10)).foregroundStyle(Theme.textTertiary), at: origin, anchor: .topLeading)
+            context.draw(Text(text).font(.app(size: 10)).foregroundStyle(Theme.textTertiary), at: origin, anchor: .topLeading)
         }
         for row in 0..<7 {
             if let label = grid.weekdayLabel(row: row) {
                 let rect = grid.rect(column: 0, row: row)
-                context.draw(Text(label).font(.system(size: 10)).foregroundStyle(Theme.textTertiary), at: CGPoint(x: 0, y: rect.midY), anchor: .leading)
+                context.draw(Text(label).font(.app(size: 10)).foregroundStyle(Theme.textTertiary), at: CGPoint(x: 0, y: rect.midY), anchor: .leading)
             }
         }
         for column in 0..<HeatmapGrid.weeks {
@@ -117,7 +117,7 @@ struct UsageHeatmap: View {
     private var legend: some View {
         HStack(spacing: 3) {
             Text("Less")
-                .font(.system(size: 10))
+                .font(.app(size: 10))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.trailing, 2)
             ForEach(0..<5, id: \.self) { step in
@@ -126,7 +126,7 @@ struct UsageHeatmap: View {
                     .frame(width: 10, height: 10)
             }
             Text("More")
-                .font(.system(size: 10))
+                .font(.app(size: 10))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.leading, 2)
         }

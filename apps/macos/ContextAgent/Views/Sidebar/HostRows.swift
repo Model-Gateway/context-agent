@@ -106,7 +106,7 @@ struct HostRow: View {
                 if isConnecting || connection?.installing == true {
                     BrailleSpinner(size: 11, tint: Theme.textTertiary)
                 } else if hovering {
-                    Image(systemName: Icons.newChat)
+                    Image(icon: Icons.newChat)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.textTertiary)
                         .accessibilityHidden(true)
@@ -125,23 +125,23 @@ struct HostRow: View {
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
         .help("\(host.target)\n\(statusText)")
-        .contextMenu {
-            Button("Open Project on \(host.displayName)…") {
+        .rightClickMenu {
+            MenuEntry("Open project on \(host.displayName)…", icon: Icons.projects) {
                 appState.chooseRemoteProject(host: host)
             }
             if connection?.isReady == true {
-                Button("Disconnect") {
+                MenuEntry("Disconnect", icon: "unplug") {
                     Task { await appState.disconnect(host) }
                 }
                 .disabled(appState.projects(on: host.id).contains { $0.isRunning })
             } else {
-                Button(connection?.state.failure == nil ? "Connect" : "Reconnect") {
+                MenuEntry(connection?.state.failure == nil ? "Connect" : "Reconnect", icon: "plug") {
                     Task { await appState.reconnect(host) }
                 }
                 .disabled(isConnecting)
             }
             if let connection, connection.needsCtx || connection.isOutdated {
-                Button(connection.isOutdated ? "Update ctx on Host" : "Install ctx on Host") {
+                MenuEntry(connection.isOutdated ? "Update ctx on host" : "Install ctx on host", icon: Icons.save) {
                     Task {
                         if case .failure(let error) = await appState.installCtx(on: host) {
                             appState.toasts.show("Could not install ctx on \(host.displayName).", kind: .error, details: error.localizedDescription)
@@ -150,28 +150,21 @@ struct HostRow: View {
                 }
                 .disabled(connection.installing || appState.projects(on: host.id).contains { $0.isRunning })
             }
-            Divider()
-            Button("Edit in Settings…") {
+            MenuEntry.divider
+            MenuEntry("Edit in Settings…", icon: Icons.settings) {
                 appState.openSettings(.remoteHosts)
             }
-            Button("Copy ssh Command") {
+            MenuEntry("Copy ssh command", icon: Icons.copy) {
                 appState.copyToPasteboard("ssh \(host.target)")
             }
-            Divider()
-            Button("Remove Host…", role: .destructive) {
+            MenuEntry.divider
+            MenuEntry("Remove host…", icon: Icons.trash, isDestructive: true) {
                 confirmRemove = true
             }
         }
-        .confirmationDialog("Remove “\(host.displayName)”?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task { await appState.removeHost(host) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(openCount > 0
-                 ? "Its \(openCount) open project\(openCount == 1 ? "" : "s") close\(openCount == 1 ? "s" : "") and its recents are forgotten. Nothing on the host is touched."
-                 : "Its recents are forgotten. Nothing on the host is touched.")
-        }
+        .confirm("Remove “\(host.displayName)”?", isPresented: $confirmRemove, message: openCount > 0 ? "Its \(openCount) open project\(openCount == 1 ? "" : "s") close\(openCount == 1 ? "s" : "") and its recents are forgotten. Nothing on the host is touched." : "Its recents are forgotten. Nothing on the host is touched.", buttons: [
+            DialogButton("Remove", isDestructive: true) { Task { await appState.removeHost(host) } },
+        ])
         .accessibilityLabel("Remote host \(host.displayName), \(connection?.label ?? "not connected")")
     }
 }

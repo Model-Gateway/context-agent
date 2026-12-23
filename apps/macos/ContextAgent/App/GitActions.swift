@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// The Changes tab's git actions: stage / unstage / discard, commit (box,
+// The Changes tab's git actions: include / leave out / discard, commit (box,
 // per file, amend, undo), push / pull / fetch, branches, the log and commit
 // message generation. Each action runs one backend `git/*` request under
 // `project.gitBusy`, refreshes the status afterwards and reports failures
@@ -28,7 +28,6 @@ extension AppState {
             toasts.show("\(label) failed: \(error.localizedDescription)", kind: .error, details: error.localizedDescription)
         }
         await project.refreshGit()
-        reconcileDiffMode(project)
         if refreshLog {
             await loadCommitLog(project)
             await loadBranches(project)
@@ -36,51 +35,62 @@ extension AppState {
         return ok
     }
 
-    /// After staging / unstaging the selected file, show the diff that still
-    /// exists for it (the file moved between the two sections).
-    private func reconcileDiffMode(_ project: ProjectState) {
-        guard let path = project.selectedChangePath, let file = project.gitStatus?.files.first(where: { $0.path == path }) else { return }
-        let hasStaged = file.staged
-        let hasUnstaged = !file.staged || file.status.count > 1
-        if project.showStaged, !hasStaged, hasUnstaged {
-            Task { await setShowStaged(false, in: project) }
-        } else if !project.showStaged, hasStaged, !hasUnstaged {
-            Task { await setShowStaged(true, in: project) }
-        }
-    }
-
-    /// Row click in the Staged or Changes section: the diff follows the section.
-    func selectChange(path: String, staged: Bool, in project: ProjectState) async {
-        if project.showStaged != staged { project.showStaged = staged }
-        await selectChange(path: path, in: project)
-    }
-
     // MARK: Index
 
-    /// Empty `paths` stages everything.
-    func stage(_ paths: [String], in project: ProjectState) async {
-        await gitAction(paths.isEmpty ? "Staging all changes" : "Staging", in: project) {
-            try await project.backend.gitStage(projectId: project.id, paths: paths)
+    /// Ticks or unticks files. The ticks flip at once (`pendingInclude`) and
+    /// the git calls run one after another, so quick clicks all count.
+    /// `from` is the half whose tick was clicked: a quick second click finds
+    /// the file still in its old place.
+    func setIncluded(_ included: Bool, files: [GitFileStatus], from half: Bool? = nil, in project: ProjectState) {
+        guard !files.isEmpty else { return }
+        let ids = files.map { ChangeCard.id(path: $0.path, staged: half ?? !included) }
+        for id in ids { project.pendingInclude[id] = included }
+        let paths = files.flatMap { gitPaths(of: $0.path, staged: !included, in: project) }
+        let previous = project.includeQueue
+        project.includeQueue = Task {
+            await previous?.value
+            while project.gitBusy != nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            await gitAction(included ? "Including files" : "Leaving files out", in: project) {
+                if included {
+                    try await project.backend.gitStage(projectId: project.id, paths: paths)
+                } else {
+                    try await project.backend.gitUnstage(projectId: project.id, paths: paths)
+                }
+            }
+            for id in ids { project.pendingInclude[id] = nil }
+            // The highlight follows the file to its other half.
+            if files.count == 1, project.selectedChangePath == files[0].path { project.selectedChangeStaged = included }
         }
     }
 
-    func unstage(_ paths: [String], in project: ProjectState) async {
-        await gitAction(paths.isEmpty ? "Unstaging all changes" : "Unstaging", in: project) {
-            try await project.backend.gitUnstage(projectId: project.id, paths: paths)
-        }
+    /// The path git needs for a row: a staged rename is two entries in the
+    /// index, the new name and the old one.
+    private func gitPaths(of path: String, staged: Bool, in project: ProjectState) -> [String] {
+        let id = ChangeCard.id(path: path, staged: staged)
+        guard staged, let old = project.changeCards?.first(where: { $0.id == id })?.file?.renamedFrom, old != path else { return [path] }
+        return [path, old]
     }
 
-    /// The views confirm first: tracked files go back to the index,
-    /// untracked ones are deleted.
-    func discard(_ paths: [String], in project: ProjectState) async {
+    /// The views confirm first. Files left out go back to what is ready to
+    /// commit, or to the last commit; `staged` ones are left out first, so
+    /// they always go back to the last commit. New files are deleted.
+    func discard(_ files: [GitFileStatus], staged: Bool, in project: ProjectState) async {
+        guard !files.isEmpty else { return }
+        // Refused by the backend too, but only after the files were left out.
+        guard !project.isRunning else {
+            toasts.show("Wait for the running task to finish before discarding changes.", kind: .info)
+            return
+        }
+        let paths = files.flatMap { gitPaths(of: $0.path, staged: staged, in: project) }
         var result: GitDiscardResult?
-        let ok = await gitAction(paths.isEmpty ? "Discarding all changes" : "Discarding changes", in: project) {
+        let ok = await gitAction("Discarding changes", in: project) {
+            if staged { try await project.backend.gitUnstage(projectId: project.id, paths: paths) }
             result = try await project.backend.gitDiscard(projectId: project.id, paths: paths)
         }
         if ok, let result {
             var parts: [String] = []
             if result.restored > 0 { parts.append("restored \(result.restored) file\(result.restored == 1 ? "" : "s")") }
-            if result.deleted > 0 { parts.append("deleted \(result.deleted) untracked file\(result.deleted == 1 ? "" : "s")") }
+            if result.deleted > 0 { parts.append("deleted \(result.deleted) new file\(result.deleted == 1 ? "" : "s")") }
             toasts.show(parts.isEmpty ? "Nothing to discard." : "Discarded: " + parts.joined(separator: ", ") + ".", kind: .success)
         }
     }
@@ -100,25 +110,27 @@ extension AppState {
         return result
     }
 
-    /// The commit box (button, ⌘⏎): nothing staged but changes present →
-    /// asks "stage all and commit?" (the view shows it), unless `all`.
+    /// The commit box (button, ⌘⏎): the ticked files, or every file when
+    /// none is ticked, as the button says. `amend` adds the ticked files to
+    /// the last commit and keeps its message when the box is empty.
     func commitFromBox(in project: ProjectState, amend: Bool = false, all: Bool = false) async {
+        await project.includeQueue?.value
         let message = project.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else {
-            toasts.show("Enter a commit message first.", kind: .info)
+        guard !message.isEmpty || amend else {
+            toasts.show("Describe your changes first.", kind: .info)
             return
         }
         let status = project.gitStatus
-        let nothingStaged = (status?.stagedFiles.isEmpty ?? true)
-        if nothingStaged, !all, !amend {
-            if status?.files.isEmpty ?? true {
-                toasts.show("Nothing to commit: the working tree is clean.", kind: .info)
-            } else {
-                project.askCommitAll = true
-            }
+        guard amend || !(status?.files.isEmpty ?? true) else {
+            toasts.show("There is nothing to commit.", kind: .info)
             return
         }
-        if await commit(message: message, amend: amend, all: all, in: project) != nil {
+        let nothingTicked = status?.stagedFiles.isEmpty ?? true
+        if (all || nothingTicked), !amend, status?.files.contains(where: \.isConflicted) ?? false {
+            toasts.show("Fix the merge conflicts and tick those files first.", kind: .warning)
+            return
+        }
+        if await commit(message: message, amend: amend, all: all || (nothingTicked && !amend), in: project) != nil {
             project.commitMessage = ""
         }
     }
@@ -133,7 +145,7 @@ extension AppState {
         if project.commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             project.commitMessage = undone.subject
         }
-        toasts.show("Undid \(undone.shortHash); its changes are staged again.", kind: .success)
+        toasts.show("Undid \(undone.shortHash); its files are ready to commit again.", kind: .success)
     }
 
     /// Fills the commit box from the staged changes (or everything when
@@ -172,6 +184,7 @@ extension AppState {
             let output = try await project.backend.gitPush(projectId: project.id, remote: remote, branch: branch, setUpstream: setUpstream, force: force)
             await project.refreshGit()
             await loadBranches(project)
+            await loadCommitLog(project)
             return output.output
         } catch {
             await project.refreshGit()
@@ -179,24 +192,25 @@ extension AppState {
         }
     }
 
-    func pull(rebase: Bool, in project: ProjectState) async {
+    @discardableResult
+    func pull(rebase: Bool, in project: ProjectState) async -> Bool {
         var output = ""
         let ok = await gitAction(rebase ? "Pulling (rebase)" : "Pulling", in: project, refreshLog: true) {
             output = try await project.backend.gitPull(projectId: project.id, rebase: rebase).output
         }
         if ok {
-            let line = output.split(separator: "\n").last.map(String.init) ?? "Pulled."
-            toasts.show(ChatState.clip(line, 80), kind: .success, details: output.isEmpty ? nil : output)
+            let source = project.gitStatus?.upstream ?? "the remote"
+            let unchanged = output.contains("Already up to date")
+            toasts.show(unchanged ? "Already up to date with \(source)." : "Pulled from \(source).", kind: .success, details: unchanged || output.isEmpty ? nil : output)
         }
+        return ok
     }
 
-    func fetch(in project: ProjectState) async {
-        var output = ""
-        let ok = await gitAction("Fetching", in: project, refreshLog: true) {
-            output = try await project.backend.gitFetch(projectId: project.id).output
-        }
-        if ok {
-            toasts.show("Fetched all remotes.", kind: .success, details: output.isEmpty ? nil : output)
+    /// "Refresh": what the remotes have now, then the files, diffs, log and branches.
+    func refreshChanges(in project: ProjectState) async {
+        let hasRemote = !(project.gitStatus?.remotes ?? []).isEmpty
+        await gitAction("Checking for updates", in: project, refreshLog: true) {
+            if hasRemote { _ = try await project.backend.gitFetch(projectId: project.id) }
         }
     }
 
@@ -227,6 +241,12 @@ extension AppState {
         guard project.isGitRepository else { return }
         if let log = try? await project.backend.gitLog(projectId: project.id, limit: 20) {
             project.commitLog = log
+        }
+        let ahead = project.gitStatus?.ahead ?? 0
+        if ahead == 0 {
+            project.unpushedCommits = []
+        } else if let log = try? await project.backend.gitLog(projectId: project.id, limit: min(ahead, 200), unpushed: true) {
+            project.unpushedCommits = log
         }
     }
 }

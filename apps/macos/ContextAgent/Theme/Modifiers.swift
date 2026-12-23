@@ -113,3 +113,9 @@ private struct HairlineModifier: ViewModifier {
     .padding(24)
     .background(Theme.canvas)
 }
+
+extension EnvironmentValues {
+    /// The chat is in the editor's narrow side pane rather than the centre
+    /// of the window: tighter margins, and only what fits 350 pt.
+    @Entry var isCompactChat = false
+}

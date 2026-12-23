@@ -44,8 +44,8 @@ struct RewindSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: Icons.undo)
-                    .font(.system(size: 22, weight: .medium))
+                Image(icon: Icons.undo)
+                    .font(.system(size: 20))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 32, height: 32)
                     .accessibilityHidden(true)
@@ -61,17 +61,17 @@ struct RewindSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Label(messagesLine, systemImage: Icons.chat)
+                Label(messagesLine, icon: Icons.chat)
                     .font(Theme.Font.secondary)
                     .foregroundStyle(Theme.textPrimary)
-                Label(filesLine, systemImage: Icons.file)
+                Label(filesLine, icon: Icons.file)
                     .font(Theme.Font.secondary)
                     .foregroundStyle(Theme.textPrimary)
                 if !request.changedFiles.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(request.changedFiles.prefix(Self.maxListedFiles), id: \.self) { path in
                             Text(verbatim: path)
-                                .font(Theme.Font.mono)
+                                .font(Theme.Font.monoSmall)
                                 .foregroundStyle(Theme.textSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -100,19 +100,22 @@ struct RewindSheet: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 if appState.rewindInFlight {
-                    BrailleSpinner(size: 13, tint: Theme.textSecondary)
+                    ActivitySpinner()
                         .padding(.leading, 4)
                 }
                 Spacer(minLength: 0)
                 if request.turn.hasSnapshot {
                     Button("Keep files") { perform(restoreFiles: false) }
                     Button("Revert files") { perform(restoreFiles: true) }
+                        .buttonStyle(.primary)
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Keep files") { perform(restoreFiles: false) }
+                        .buttonStyle(.primary)
                         .keyboardShortcut(.defaultAction)
                 }
             }
+            .buttonStyle(.outline)
             .disabled(appState.rewindInFlight)
         }
         .padding(20)

@@ -1,13 +1,15 @@
 import SwiftUI
 import AppKit
 
-/// The empty chat (reference-home.png): halftone band, ✳, "Where should we
-/// begin?", the composer for the project's pending draft, the generated
-/// starter suggestions and the index card (or the Connect-a-model card while no API key is set).
+/// The home screen, an empty chat: the mark, "Where should we begin?", the
+/// composer for the project's pending draft and three starter cards under it
+/// (and the Connect-a-model card while no API key is set), with a band of
+/// dots along the top.
 struct EmptyChatView: View {
     var project: ProjectState
 
     @Environment(AppState.self) private var appState
+    @Environment(\.isCompactChat) private var isCompact
 
     init(project: ProjectState) {
         self.project = project
@@ -16,37 +18,43 @@ struct EmptyChatView: View {
     var body: some View {
         GeometryReader { geometry in
             ScrollView(.vertical) {
+                // Two parts of the free space above and three below: a little
+                // over the middle.
                 VStack(spacing: 0) {
-                    HalftoneHeader()
-                    Spacer(minLength: 24)
+                    ForEach(0..<2, id: \.self) { _ in Spacer(minLength: 12) }
                     column
                         .frame(maxWidth: Theme.Metrics.contentMaxWidth)
-                        .padding(.horizontal, 24)
-                    Spacer(minLength: 24)
-                    // Sit slightly above the geometric centre, like the reference.
-                    Color.clear.frame(height: 56)
+                        .padding(.horizontal, isCompact ? 16 : 24)
+                    ForEach(0..<3, id: \.self) { _ in Spacer(minLength: 8) }
                 }
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .background(alignment: .top) {
+                    if !isCompact {
+                        HalftoneHeader(height: 64)
+                            .frame(maxWidth: 720)
+                            .opacity(0.8)
+                    }
+                }
             }
         }
         .background(Theme.canvas)
     }
 
     private var column: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 28) {
             VStack(spacing: 14) {
-                Icons.LogoView()
+                Icons.LogoView(size: 24)
                 Text("Where should we begin?")
-                    .font(Theme.Font.title)
+                    .font(.app(size: 20, weight: .medium))
+                    .tracking(-0.4)
                     .foregroundStyle(Theme.textPrimary)
+                    .frame(height: 28)
                     .accessibilityAddTraits(.isHeader)
             }
             ComposerView(draftFor: project)
             starterList
             if appState.needsAPIKey {
                 ConnectModelCard()
-            } else {
-                IndexCard(project: project)
             }
         }
     }
@@ -76,83 +84,148 @@ private struct StarterLoadKey: Equatable {
     var needsKey: Bool
 }
 
-/// Suggested prompts as plain rows (icon + text) under the composer; a
-/// click puts the prompt in the composer. Three pulsing rows while loading.
+/// Suggested prompts under the composer, three cards side by side or, where
+/// that gets too tight, rows under each other. A click puts the prompt in
+/// the composer. Pulsing shapes of the same size while loading.
 private struct StarterList: View {
     var starters: [StarterSuggestion]?
     var loading: Bool
     var insert: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let starters {
-                ForEach(starters, id: \.self) { starter in
-                    StarterRow(starter: starter) { insert(starter.text) }
-                }
-                .transition(.opacity)
-            } else {
-                skeleton
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { items(asRow: false) }
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) { items(asRow: true) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeOut(duration: 0.2), value: starters)
     }
 
-    private var skeleton: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach([0.46, 0.34, 0.4], id: \.self) { fraction in
-                HStack(spacing: 12) {
-                    SkeletonBar(width: 16, height: 16, cornerRadius: 4)
-                    GeometryReader { geometry in
-                        SkeletonBar(width: geometry.size.width * fraction, height: 10)
-                            .frame(maxHeight: .infinity)
-                    }
-                }
-                .frame(height: 20)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+    @ViewBuilder
+    private func items(asRow: Bool) -> some View {
+        if let starters {
+            ForEach(starters, id: \.self) { starter in
+                StarterCard(starter: starter, isRow: asRow) { insert(starter.text) }
+            }
+            .transition(.opacity)
+        } else {
+            // Each pulses by itself: around all three, the pulse would be one
+            // view and stack them, whatever the layout. They stay in step.
+            ForEach(0..<3, id: \.self) { index in
+                StarterSkeleton(isRow: asRow)
+                    .skeletonPulse("Loading suggestions")
+                    .accessibilityHidden(index > 0)
             }
         }
-        .skeletonPulse("Loading suggestions")
     }
 }
 
-private struct StarterRow: View {
+/// The frame a starter and its placeholder share.
+private struct StarterFrame: ViewModifier {
+    let isRow: Bool
+    var isHovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: isRow ? 12 : 14, style: .continuous)
+        content
+            .padding(isRow ? 12 : 17)
+            // Three times the ideal width decides between cards and rows.
+            .frame(minWidth: isRow ? 0 : 170, idealWidth: 170, maxWidth: .infinity, maxHeight: isRow ? nil : .infinity, alignment: .topLeading)
+            .background(shape.fill(isHovered ? Theme.surfaceSunken : Theme.surface))
+            .overlay(shape.strokeBorder(isHovered ? Theme.borderStrong : Theme.border, lineWidth: 1))
+            .contentShape(shape)
+    }
+}
+
+/// A card's heading and prompt; the placeholder takes its height from them.
+private struct StarterText: View {
+    var title: String
+    var detail: String
+    let isRow: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: title)
+                .font(.app(size: 13, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .frame(height: 18)
+            Text(verbatim: detail)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.leading)
+                .lineSpacing(1.5)
+                .lineLimit(isRow ? 1...2 : 2...2)
+        }
+    }
+}
+
+private struct StarterSkeleton: View {
+    let isRow: Bool
+
+    var body: some View {
+        let layout = isRow ? AnyLayout(HStackLayout(alignment: .top, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        layout {
+            SkeletonBar(width: 17, height: 17, cornerRadius: 4)
+            StarterText(title: " ", detail: " ", isRow: isRow)
+                .hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        SkeletonBar(width: 48, height: 10)
+                        SkeletonBar(width: 120, height: 9)
+                    }
+                    .padding(.top, 4)
+                }
+        }
+        .modifier(StarterFrame(isRow: isRow))
+    }
+}
+
+private struct StarterCard: View {
     var starter: StarterSuggestion
+    let isRow: Bool
     var action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: Icons.starter(starter.kind))
-                    .font(.system(size: 14, weight: .regular))
+            let layout = isRow ? AnyLayout(HStackLayout(alignment: .top, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+            layout {
+                Image(icon: Icons.starter(starter.kind))
+                    .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 16, height: 20)
+                    .frame(width: 17, height: 17)
                     .accessibilityHidden(true)
-                Text(starter.text)
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
+                StarterText(title: starter.title, detail: starter.detail, isRow: isRow)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(hovering ? Theme.surfaceRaised : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusSmall, style: .continuous))
+            .modifier(StarterFrame(isRow: isRow, isHovered: hovering))
         }
         .buttonStyle(.plain)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
+        .help(starter.text)
         .accessibilityLabel(starter.text)
         .accessibilityHint("Inserts this prompt into the composer")
     }
 }
 
 extension StarterSuggestion {
+    /// The card's heading, from the kind ("Explain").
+    var title: String {
+        kind.isEmpty ? "Ask" : kind.prefix(1).uppercased() + kind.dropFirst()
+    }
+
+    /// The prompt under the heading, without repeating it: "How the index is
+    /// built" under Explain.
+    var detail: String {
+        guard text.lowercased().hasPrefix(title.lowercased() + " ") else { return text }
+        let rest = text.dropFirst(title.count + 1)
+        return rest.prefix(1).uppercased() + rest.dropFirst()
+    }
+
     /// Shown when the model is not connected or `suggest/starters` came back empty.
     static func fallback(for info: ProjectInfo) -> [StarterSuggestion] {
         let command = info.validationCommands.first?.command
@@ -162,59 +235,6 @@ extension StarterSuggestion {
             StarterSuggestion(kind: "review", text: (info.git?.dirtyFiles ?? 0) > 0 ? "Review my uncommitted changes" : "Review the most recent commit"),
         ]
     }
-}
-
-// MARK: - Index card
-
-/// "Index ready · 310 files · generation 12" (Rebuild on hover), "Indexing
-/// 120/310" with the progress ring, or the failure line with a Rebuild button.
-private struct IndexCard: View {
-    var project: ProjectState
-
-    @Environment(AppState.self) private var appState
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if isIndexing {
-                ProgressRing(fraction: project.indexFraction, size: 14)
-            } else {
-                Image(systemName: project.hasIndexError ? Icons.warning : Icons.check)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(project.hasIndexError ? Theme.danger : Theme.success)
-                    .accessibilityHidden(true)
-            }
-            Text(project.indexSummary)
-                .font(Theme.Font.secondary)
-                .foregroundStyle(project.hasIndexError ? Theme.danger : Theme.textSecondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if !isIndexing, project.hasIndexError || hovering {
-                Button("Rebuild") {
-                    Task { await appState.rebuildIndex() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Rebuild the repository index")
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        )
-        .onHover { inside in
-            withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(project.indexSummary)
-    }
-
-    private var isIndexing: Bool { project.isIndexing }
 }
 
 // MARK: - Preview

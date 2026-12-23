@@ -196,12 +196,12 @@ struct AppCommands: Commands {
 
         CommandGroup(after: .sidebar) {
             Button("Toggle Sidebar") {
-                appState.sidebarVisible.toggle()
+                appState.toggleLeftPane()
             }
             .keyboardShortcut("s", modifiers: [.command, .control])
 
-            Button("Toggle Inspector") {
-                appState.inspectorVisible.toggle()
+            Button("Toggle Right Sidebar") {
+                appState.toggleRightPane()
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
         }
@@ -238,6 +238,8 @@ extension AppCommands {
             return
         }
         switch appState.sidebarItem {
+        case .editor where appState.selectedProject.map({ appState.editor(for: $0).selected == nil }) ?? true:
+            findInChat(appState: appState)
         case .editor where appState.selectedProject != nil, .changes where appState.selectedProject != nil:
             NotificationCenter.default.post(name: TextFind.notification, object: nil)
         default:
@@ -245,10 +247,20 @@ extension AppCommands {
         }
     }
 
-    /// ⌘⇧F: the search bar's palette with matching code first, starting
-    /// from the selected text. Pressed again, it closes.
+    /// ⌘⇧F: the editor's Search pane, elsewhere the search bar's palette with
+    /// matching code first (pressed again, that closes); both start from the
+    /// selected text.
     @MainActor
     static func findInFiles(appState: AppState) {
+        if appState.isEditorMode, let project = appState.selectedProject {
+            appState.paletteVisible = false
+            let search = appState.editor(for: project).search
+            if let selected = TextFind.selectedText { search.query = selected }
+            appState.editorPanel = .search
+            search.focusRequest += 1
+            search.run(in: project)
+            return
+        }
         if appState.paletteVisible, appState.paletteMode == .files {
             appState.paletteVisible = false
             appState.composerFocusToken += 1
@@ -278,7 +290,7 @@ extension AppCommands {
     @MainActor
     static func findInChat(appState: AppState) {
         guard appState.selectedChat != nil else { return }
-        if appState.sidebarItem != .chat { appState.sidebarItem = .chat }
+        appState.showChat()
         NotificationCenter.default.post(name: ChatView.findNotification, object: nil)
     }
 
@@ -348,7 +360,8 @@ extension AppCommands {
     static func installKeyMonitor(appState: AppState) {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak appState] event in
-            guard let appState, event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
+            // An open menu takes its own Esc.
+            guard let appState, !MenuPresenter.shared.isOpen, event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
                 return event
             }
             if appState.paletteVisible {

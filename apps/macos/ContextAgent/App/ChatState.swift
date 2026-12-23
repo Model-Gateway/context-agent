@@ -123,7 +123,7 @@ final class ChatState: Identifiable {
     /// Inline error when `session/history` could not be loaded.
     var historyError: String?
     /// The user item being edited in place (`UserMessageView` shows an
-    /// editor instead of the bubble) and its text.
+    /// editor instead of the card) and its text.
     var editingTurnId: String?
     var editingText = ""
     /// The sub-agent shown in the Inspector Agents tab; nil follows the
@@ -154,6 +154,10 @@ final class ChatState: Identifiable {
     @ObservationIgnored private var replayTurnStart = 0
     /// The task of the run in progress (set by `task_started`).
     @ObservationIgnored private(set) var currentTaskId: String?
+    /// The model chosen when the run in progress was sent, then by run: the
+    /// history does not say which model answered (the reply's footer).
+    @ObservationIgnored var requestedModel: String?
+    private(set) var runModels: [String: String] = [:]
 
     init(sessionId: String, projectId: String, summary: SessionSummary) {
         self.sessionId = sessionId
@@ -408,6 +412,7 @@ final class ChatState: Identifiable {
         case .taskStarted(let taskId, let objective, let continued):
             cancelFlush()
             currentTaskId = taskId
+            if !replaying { runModels[taskId] = requestedModel }
             if pendingUserItemId == nil {
                 if !replaying { transcript.append(.user(UserTurn(text: objective, date: date))) }
             }
@@ -422,6 +427,9 @@ final class ChatState: Identifiable {
             cancelRequested = false
             lastError = nil
             lastErrorKind = nil
+            // Both count one run: the last one's must not stand in for this one's.
+            usage = nil
+            costUsd = nil
             status = .running(RunProgress(state: .preparing, step: 0, startedAt: date))
             addLog("task \(continued ? "continued" : "started"): \(Self.clip(objective, 60))", date: date)
 

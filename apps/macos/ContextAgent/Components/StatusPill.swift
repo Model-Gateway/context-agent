@@ -46,7 +46,7 @@ struct StatusPill: View {
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(.system(size: 12, weight: .medium))
+                .font(.app(size: 12, weight: .medium))
                 .foregroundStyle(tint)
                 .lineLimit(1)
         }

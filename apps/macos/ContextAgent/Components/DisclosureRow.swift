@@ -24,7 +24,7 @@ struct DisclosureRow<Label: View, Content: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     label
-                    Image(systemName: Icons.chevronRight)
+                    Image(icon: Icons.chevronRight)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))

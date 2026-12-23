@@ -15,7 +15,7 @@ struct MarkdownView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             ForEach(blocks.indices, id: \.self) { index in
                 MarkdownBlockView(block: blocks[index])
             }
@@ -75,7 +75,7 @@ private struct MarkdownBlockView: View {
         switch block {
         case .heading(let level, let text):
             InlineText(text, font: headingFont(level))
-                .padding(.top, level <= 2 ? 6 : 2)
+                .padding(.top, level <= 2 ? 8 : 5)
         case .paragraph(let text):
             InlineText(text, font: Theme.Font.body)
         case .bulletList(let items):
@@ -99,10 +99,10 @@ private struct MarkdownBlockView: View {
 
     private func headingFont(_ level: Int) -> Font {
         switch level {
-        case 1: return Theme.Font.title
-        case 2: return .system(size: 18, weight: .semibold)
-        case 3: return Theme.Font.heading
-        default: return .system(size: 14, weight: .semibold)
+        case 1: return .app(size: 18, weight: .semibold)
+        case 2: return .app(size: 16, weight: .semibold)
+        case 3: return .app(size: 15, weight: .semibold)
+        default: return .app(size: 14, weight: .semibold)
         }
     }
 }
@@ -125,10 +125,11 @@ private struct InlineText: View {
         let rendered = MarkdownInline.rendered(text, font: font, files: files)
         rendered.text
             .font(font)
-            .lineSpacing(3)
+            .lineSpacing(ChatMetrics.lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
             .selectableText()
             .fileReferenceChips(paths: rendered.paths, files: files, hovered: $hoveredReference)
+            .padding(.vertical, ChatMetrics.lineInset)
     }
 }
 
@@ -138,7 +139,7 @@ private struct MarkdownListView: View {
     let start: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             ForEach(items.indices, id: \.self) { index in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(ordered ? "\(start + index)." : "•")
@@ -184,11 +185,24 @@ private struct MarkdownTableView: View {
     let headers: [String]
     let rows: [[String]]
 
+    @Environment(\.isCompactChat) private var isCompact
+
     var body: some View {
+        // Many columns share a narrow chat badly: they get room to scroll.
+        if isCompact, headers.count > 3 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                grid.frame(width: CGFloat(headers.count) * 130)
+            }
+        } else {
+            grid
+        }
+    }
+
+    private var grid: some View {
         Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(headers.indices, id: \.self) { column in
-                    cell(headers[column], font: .system(size: 13, weight: .semibold))
+                    cell(headers[column], font: .app(size: 13, weight: .semibold))
                         .background(Theme.surfaceRaised)
                 }
             }
@@ -211,7 +225,7 @@ private struct MarkdownTableView: View {
     private func cell(_ text: String, font: Font) -> some View {
         InlineText(text, font: font)
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Theme.border).frame(height: 1)

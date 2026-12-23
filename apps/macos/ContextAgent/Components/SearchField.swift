@@ -19,7 +19,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: Icons.search)
+            Image(icon: Icons.search)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityHidden(true)
@@ -36,7 +36,7 @@ struct SearchField: View {
                 Button {
                     text = ""
                 } label: {
-                    Image(systemName: Icons.clear)
+                    Image(icon: Icons.clear)
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textTertiary)
                 }

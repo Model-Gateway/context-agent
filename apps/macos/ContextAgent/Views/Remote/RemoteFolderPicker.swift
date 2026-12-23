@@ -42,7 +42,7 @@ struct RemoteFolderPicker: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: Icons.remoteHost)
+                Image(icon: Icons.remoteHost)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
@@ -58,7 +58,7 @@ struct RemoteFolderPicker: View {
                     guard let parent = listing?.parent else { return }
                     Task { await load(parent) }
                 } label: {
-                    Image(systemName: "arrow.up")
+                    Image(icon: "arrow-up")
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(.bordered)
@@ -77,7 +77,7 @@ struct RemoteFolderPicker: View {
                     guard let home = listing?.home else { return }
                     Task { await load(home) }
                 } label: {
-                    Image(systemName: "house")
+                    Image(icon: "house")
                         .font(.system(size: 11, weight: .medium))
                 }
                 .buttonStyle(.bordered)
@@ -85,7 +85,7 @@ struct RemoteFolderPicker: View {
                 .disabled(listing == nil || loading)
                 .help("Home folder")
                 Toggle(isOn: $showHidden) {
-                    Image(systemName: "eye")
+                    Image(icon: "eye")
                         .font(.system(size: 11, weight: .medium))
                 }
                 .toggleStyle(.button)
@@ -99,7 +99,7 @@ struct RemoteFolderPicker: View {
     @ViewBuilder
     private var hostPicker: some View {
         let hosts = appState.hosts.hosts
-        Picker("Host", selection: Binding(
+        MenuPicker("Host", selection: Binding(
             get: { host?.id },
             set: { id in
                 host = hosts.first { $0.id == id }
@@ -108,13 +108,7 @@ struct RemoteFolderPicker: View {
                 error = nil
                 if host != nil { Task { await load(nil) } }
             }
-        )) {
-            Text("Choose a host…").tag(UUID?.none)
-            ForEach(hosts) { candidate in
-                Text(verbatim: candidate.displayName).tag(UUID?.some(candidate.id))
-            }
-        }
-        .labelsHidden()
+        ), options: hosts.map { .init(value: UUID?.some($0.id), title: $0.displayName) }, placeholder: "Choose a host…")
         .frame(width: 200)
         .help("Hosts are configured in Settings → Remote hosts")
     }
@@ -266,7 +260,7 @@ private struct FolderRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: selected ? "folder.fill" : Icons.folder)
+            Image(icon: selected ? "folder-open" : Icons.folder)
                 .font(.system(size: 12))
                 .foregroundStyle(entry.isHidden ? Theme.textTertiary : Theme.accent)
                 .frame(width: 16)
@@ -276,13 +270,13 @@ private struct FolderRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if entry.isGit {
-                Image(systemName: Icons.branch)
+                Image(icon: Icons.branch)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .help("A Git repository")
             }
             Spacer(minLength: 4)
-            Image(systemName: Icons.chevronRight)
+            Image(icon: Icons.chevronRight)
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
                 .opacity(hovering ? 1 : 0)

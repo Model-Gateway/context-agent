@@ -22,6 +22,7 @@ struct ContextAgentApp: App {
         // dev build). Registered (volatile) defaults are consulted before the
         // persisted domain, so nothing is written to the user's preferences.
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
+        AppFont.register()
         let state = AppState()
         _appState = State(initialValue: state)
         AppDelegate.openHandler = { url in
@@ -37,6 +38,8 @@ struct ContextAgentApp: App {
         WindowGroup {
             MainWindow()
             .environment(appState)
+            // Text that sets no font of its own.
+            .environment(\.font, .app(size: 13))
             .task {
                 // A second main window (SwiftUI opens one for an open-file
                 // event that `AppDelegate` already handled) must never
