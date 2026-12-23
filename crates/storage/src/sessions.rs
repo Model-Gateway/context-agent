@@ -328,6 +328,13 @@ impl SessionStore {
         })
     }
 
+    /// The newest event of `kind` a task recorded (`task_started`: its latest run).
+    pub fn last_event_of_kind(&self, task_id: &str, kind: &str) -> Result<Option<EventRecord>> {
+        self.db.with(|c| {
+            c.query_row("SELECT * FROM events WHERE task_id = ?1 AND kind = ?2 ORDER BY id DESC LIMIT 1", params![task_id, kind], event_from_row).optional()
+        })
+    }
+
     pub fn count_events(&self, task_id: &str, kind: Option<&str>) -> Result<u64> {
         self.db.with(|c| {
             let n: i64 = match kind {

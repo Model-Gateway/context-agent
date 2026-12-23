@@ -36,6 +36,7 @@ portable-pty = "0.9"
 base64 = "0.22"
 chrono = "0.4"
 tauri-plugin-updater = "2"
+trash = "5.2.9"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_Foundation"] }

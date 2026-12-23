@@ -41,6 +41,7 @@ import {
   Flame,
   Download,
   FileBraces,
+  FilePlus,
   FileText,
   Folder,
   FolderPlus,
@@ -309,6 +310,8 @@ export const Icons = {
   question: MessageCircleQuestionMark, // questionmark.bubble (question card)
   checkboxOn: SquareCheck, // checkmark.square.fill (question card multi-select; filled, see FILL)
   checkboxOff: Square, // square (question card multi-select)
+  newFile: FilePlus, // doc.badge.plus (Files tab)
+  newFolder: FolderPlus, // folder.badge.plus (Files tab)
   collapseAll: Minimize2, // arrow.down.right.and.arrow.up.left (Files tab, "compacted" chip)
   toolUse: Wrench, // wrench.adjustable (model hover card "Tools" chip)
   vision: Eye, // eye (model hover card "Vision" chip)

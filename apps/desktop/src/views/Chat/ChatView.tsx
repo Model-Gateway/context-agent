@@ -23,6 +23,7 @@ import {
   agentGroupRunningCount,
   assistantTurnIsEmpty,
   toolGroupRunningCount,
+  lastReplyId,
   transcriptItemDate,
   type TranscriptItem,
 } from '../../models/transcript'
@@ -376,11 +377,12 @@ function TranscriptPane({ chat, items, findQuery, currentMatch }: TranscriptPane
   const showActionRow = useChatValue(chat, actionRowVisible, false)
 
   const currentMatchId = currentMatch?.itemId ?? null
+  const reportableId = useMemo(() => (running ? null : lastReplyId(items)), [running, items])
   const renderItem = useCallback(
     (item: TranscriptItem, index: number) => (
-      <TranscriptEntry item={item} separator={separatorAt(items, index)} chat={chat} findQuery={findQuery} isCurrentMatch={item.id === currentMatchId} />
+      <TranscriptEntry item={item} separator={separatorAt(items, index)} chat={chat} findQuery={findQuery} isCurrentMatch={item.id === currentMatchId} isReportable={item.id === reportableId} />
     ),
-    [items, chat, findQuery, currentMatchId],
+    [items, chat, findQuery, currentMatchId, reportableId],
   )
 
   // A new run follows the bottom again (`onChange(of: chat.status.isRunning)`).
@@ -466,16 +468,17 @@ interface TranscriptEntryProps {
   chat: ChatState
   findQuery: string
   isCurrentMatch: boolean
+  isReportable: boolean
 }
 
 /// One committed item under its day separator (`TranscriptRows`' entry): a
 /// row of its own so that what only the pane reads (follow state, run
 /// status) does not rebuild every row.
-const TranscriptEntry = memo(function TranscriptEntry({ item, separator, chat, findQuery, isCurrentMatch }: TranscriptEntryProps) {
+const TranscriptEntry = memo(function TranscriptEntry({ item, separator, chat, findQuery, isCurrentMatch, isReportable }: TranscriptEntryProps) {
   return (
     <div className={styles.entry}>
       {separator !== null ? <DaySeparator label={separator} /> : null}
-      <TranscriptRow item={item} chat={chat} findQuery={findQuery} isCurrentMatch={isCurrentMatch} />
+      <TranscriptRow item={item} chat={chat} findQuery={findQuery} isCurrentMatch={isCurrentMatch} isReportable={isReportable} />
     </div>
   )
 })
@@ -487,10 +490,12 @@ export interface TranscriptRowProps {
   findQuery?: string
   /** True for the item the find cursor points at. */
   isCurrentMatch?: boolean
+  /** True for the chat's last reply, the only one that offers Report. */
+  isReportable?: boolean
 }
 
 /** `TranscriptRow` (ChatView.swift): dispatches one committed `TranscriptItem` to its view; the current find match gets an accent ring. */
-export const TranscriptRow = memo(function TranscriptRow({ item, chat, findQuery = '', isCurrentMatch = false }: TranscriptRowProps) {
+export const TranscriptRow = memo(function TranscriptRow({ item, chat, findQuery = '', isCurrentMatch = false, isReportable = false }: TranscriptRowProps) {
   const highlight = findQuery.length === 0 ? null : findQuery
   let content: ReactNode
   switch (item.kind) {
@@ -498,7 +503,7 @@ export const TranscriptRow = memo(function TranscriptRow({ item, chat, findQuery
       content = <UserMessageView turn={item} highlight={highlight} chat={chat} />
       break
     case 'assistant':
-      content = <AssistantMessageView turn={item} projectId={chat.projectId} />
+      content = <AssistantMessageView turn={item} projectId={isReportable ? chat.projectId : null} />
       break
     case 'tools':
       content = <ToolTimelineView group={item} chat={chat} />

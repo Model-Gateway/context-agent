@@ -26,7 +26,8 @@ export interface OutcomeCardViewProps {
 
 /**
  * `OutcomeCardView` of the macOS app: the task outcome at the end of a
- * run: status pill, markdown summary (left out when it repeats the reply
+ * run: status pill (only when the run did not complete: a completed one
+ * needs no label), markdown summary (left out when it repeats the reply
  * just above), "Modified files" chips (click → Editor tab; mod-click opens
  * the default editor; path context menu), "Unresolved" bullets in
  * `warning`, and a footer "42.1k tokens · 6m 12s" whose hover shows the
@@ -54,9 +55,11 @@ export function OutcomeCardView({ item, chat }: OutcomeCardViewProps) {
 
   return (
     <div className={styles.outcome} role="group" aria-label={`Task ${taskStatusLabel(outcome.status).toLowerCase()}`}>
-      <div className={styles.pillRow}>
-        <StatusPill status={outcome.status} />
-      </div>
+      {outcome.status !== 'completed' ? (
+        <div className={styles.pillRow}>
+          <StatusPill status={outcome.status} />
+        </div>
+      ) : null}
 
       {summary.length > 0 && !item.summaryRepeatsReply ? (
         <MarkdownView markdown={summary} files={files} onRunCommand={canRunCommands ? runInTerminal : undefined} />

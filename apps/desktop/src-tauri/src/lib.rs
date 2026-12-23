@@ -76,6 +76,7 @@ pub fn run() {
             fs::fs_save_text,
             fs::fs_pick_project,
             fs::reveal_in_file_manager,
+            fs::fs_move_to_trash,
             fs::open_with_default_app,
             fs::open_url,
             updater::updater_status,

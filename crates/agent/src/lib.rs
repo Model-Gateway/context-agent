@@ -15,6 +15,7 @@ pub mod runtime;
 pub mod session;
 pub mod validation;
 
+pub use agents::AgentLink;
 pub use inbox::Inbox;
 pub use repository::RepositoryContext;
 pub use runtime::{AgentRuntime, RunOptions, DISCOUNT_DROP_APPROVAL};

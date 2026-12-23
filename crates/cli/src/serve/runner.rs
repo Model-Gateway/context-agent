@@ -186,7 +186,7 @@ impl ApprovalHandler for SessionApprovals {
 /// probed, run the agent loop with a fresh runtime, then report
 /// `task/finished` exactly once — also when the runtime, or anything
 /// around it, panics.
-pub(super) async fn execute_run(server: Arc<Server>, project: Arc<Project>, session: SessionRecord, user: UserMessage, options: RunOptions, cancel: CancellationToken, inbox: Inbox) {
+pub(super) async fn execute_run(server: Arc<Server>, project: Arc<Project>, session: SessionRecord, user: UserMessage, to_agent: Option<String>, options: RunOptions, cancel: CancellationToken, inbox: Inbox, agents: AgentLink) {
     let session_id = session.id.clone();
     let project_id = project.id.clone();
     let run = async {
@@ -244,14 +244,19 @@ pub(super) async fn execute_run(server: Arc<Server>, project: Arc<Project>, sess
         // The app can also put questions to the user (`ask_user`).
         let ask = Arc::new(AskUserTool { server: server.clone(), state: project.questions.clone(), project_id: project_id.clone(), session_id: session_id.clone() });
         let tools = ctx_tools::ToolRegistry::standard().with_tool(browser).with_tool(ask);
-        let base = AgentRuntime::new(project.ctx.clone(), provider, approvals).with_event_sink(tx).with_cancel(cancel.clone()).with_inbox(inbox).with_options(options).with_tools(tools).with_mcp(server.mcp.clone());
+        let base = AgentRuntime::new(project.ctx.clone(), provider, approvals).with_event_sink(tx).with_cancel(cancel.clone()).with_inbox(inbox).with_agent_link(agents).with_options(options).with_tools(tools).with_mcp(server.mcp.clone());
         let runtime = base.with_permission_profile(profile).with_reasoning_effort(effort);
         drop(base);
         // The agent loop runs in its own task: a panic inside the runtime,
         // a tool or storage must still end in `task/finished`.
         let agent = tokio::spawn({
             let session = session.clone();
-            async move { runtime.run_message(&session, user).await }
+            async move {
+                match to_agent {
+                    Some(agent) => runtime.run_agent_message(&session, &agent, user).await,
+                    None => runtime.run_message(&session, user).await,
+                }
+            }
         });
         let result = match agent.await {
             Ok(result) => result,

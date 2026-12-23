@@ -75,7 +75,9 @@ repository id (`RepositoryId`, 24 hex chars) of the opened root.
  "config_file":"/Users/me/.context-agent/config.toml","config_sources":["…"],
  "mock":false,
  "model":{"name":"gpt-4.1","base_url":"https://api.openai.com/v1","api_key_env":"OPENAI_API_KEY","api_key_set":true,
-          "context_window":128000,"max_output_tokens":16000,"reasoning_effort":null | "<the model's effort value>" | "ultra"},
+          "context_window":128000,"max_output_tokens":16000,"auto_context_window":true,
+          "catalog_context_window":1047576 | null,"effective_context_window":1047576,"effective_max_output_tokens":16000,
+          "reasoning_effort":null | "<the model's effort value>" | "ultra"},
  "permissions":{"profile":"approval_required","allowed_commands":[],"denied_commands":[],"allow_network_commands":false},
  "pricing":{"input_per_million":2.0 | null,"cached_input_per_million":0.5 | null,"output_per_million":8.0 | null,
             "models":{"gpt-4.1":{"input":2.0,"output":8.0,"cache_read":0.5}}} | null,
@@ -147,13 +149,25 @@ children of free-form maps such as `model.extra_headers.*` are not checked).
 The file is written atomically (temp file + rename) with mode 0600, patches
 are serialized, and the work runs in `spawn_blocking`. Open projects keep
 their current in-memory configuration until reopened, except `model.*`
-changes, which are applied to idle projects immediately (provider rebuilt,
-cached capability profile applied; no probe): a patch of `model.name` sets
-every idle project's model and updates the workspace's remembered model,
-while any other `model.*` key keeps each project's current model name (a
-model picked with `models/switch` survives). `model.context_window` and
-`model.max_output_tokens` are read by the agent runtime from the project's
-own configuration, so they take effect when the project is reopened.
+changes, which are applied to every open project immediately (provider
+rebuilt, cached capability profile applied; no probe): a patch of
+`model.name` sets every project's model and updates the workspace's
+remembered model, while any other `model.*` key keeps each project's current
+model name (a model picked with `models/switch` survives). A run takes its
+project's provider and configuration when it starts, so a running task
+finishes with the model and limits it started with and the next `task/run`
+uses the new ones, `model.context_window` and `model.max_output_tokens`
+included.
+
+`model.auto_context_window` (default true) sizes runs for the model in use:
+its models.dev window replaces `context_window`, and `max_output_tokens` is
+capped at the model's own output limit, so switching models (`models/switch`
+or `model.name`) switches the window too. `catalog_context_window` is the
+model's models.dev window (null when models.dev does not list it, or before
+the catalogue has loaded in the background after `initialize`; `config/get`
+reports it once loaded), and `effective_context_window` /
+`effective_max_output_tokens` are what runs are sized for. The
+`context_window` of `context_compiled` stats is the effective window.
 
 ### `project/open` `{ "path": "/abs/dir", "exact": false, "init_git": false }` → `ProjectInfo`
 `path` must be absolute (`-32602` otherwise). Reopening a root whose
@@ -545,14 +559,14 @@ that rewrite the working tree — `git/discard`, `git/checkout`, `git/pull`,
 - `git/stage` `{ "project_id", "paths": [] }` → `{}` — `git add -A [-- paths]`; empty `paths` stages everything.
 - `git/unstage` `{ "project_id", "paths": [] }` → `{}` — `git reset -q [-- paths]` (works on an unborn branch too).
 - `git/discard` `{ "project_id", "paths": [] }` → `{ "restored": 2, "deleted": 1 }` — tracked files go back to the index (`git restore --worktree`), untracked files are deleted (empty parent directories too); empty `paths` means every change.
-- `git/commit` `{ "project_id", "message", "amend": false, "all": false, "paths": [] }` → `{ "commit": "<sha>", "subject": "…" }` — `all` runs `git add -A` first; `paths` stages those files and commits only them (`git commit -- paths`). An empty message is `-32602`.
+- `git/commit` `{ "project_id", "message", "amend": false, "all": false, "paths": [] }` → `{ "commit": "<sha>", "subject": "…" }` — `all` runs `git add -A` first; `paths` stages those files and commits only them (`git commit -- paths`). An empty message is `-32602`, except with `amend`, which then keeps the last one.
 - `git/undo_commit` `{ "project_id" }` → the undone `{ "commit", "subject" }` — `git reset --soft HEAD~1` (its changes stay staged); refused for the root commit.
-- `git/push` `{ "project_id", "remote"?: "origin", "branch"?: "main", "set_upstream": false, "force": false }` → `{ "output": "…" }` — `git push --porcelain [--set-upstream] [--force-with-lease] [remote [branch]]` (a plain `git push` without remote); never `--force`. 120 s timeout.
-- `git/pull` `{ "project_id", "rebase": false }` → `{ "output" }` — `git pull --no-edit [--rebase]`, 120 s timeout.
+- `git/push` `{ "project_id", "remote"?: "origin", "branch"?: "main", "set_upstream": false, "force": false }` → `{ "output": "…" }` — `git push --porcelain [--set-upstream] [--force-with-lease] [remote [branch]]` (a plain `git push` without remote); never `--force`. 120 s timeout. A failure's message is "git push failed: " and git's output without its hints; `[rejected]` lines name the reason (`fetch first`, `non-fast-forward`, `stale info`).
+- `git/pull` `{ "project_id", "rebase": false }` → `{ "output" }` — `git pull --no-edit [--rebase]`, 120 s timeout. Without `rebase` and without a `pull.rebase` / `pull.ff` setting, diverged branches are merged.
 - `git/fetch` `{ "project_id", "prune": false }` → `{ "output" }` — `git fetch --all [--prune]`, 120 s timeout.
 - `git/branches` `{ "project_id" }` → `{ "current": "main"|null, "local": [{"name","upstream": "origin/main"|null}], "remote": [{"name": "origin/feature", "short": "feature"}] }` (`origin/HEAD` left out).
 - `git/checkout` `{ "project_id", "branch", "create": false }` → `{ "branch": "feature" }` — `git switch [-c] <branch>`; a bare remote branch name tracks it (git's DWIM). Names failing `git check-ref-format --branch` are `-32602`.
-- `git/log` `{ "project_id", "limit": 20 }` → `{ "commits": [{"hash","short","subject","author","date"}] }` (empty on an unborn branch; limit 1–200).
+- `git/log` `{ "project_id", "limit": 20, "unpushed": false }` → `{ "commits": [{"hash","short","subject","author","date"}] }` (empty on an unborn branch; limit 1–200). `unpushed` lists only the commits the upstream lacks (none without an upstream).
 - `git/commit_message` `{ "project_id" }` → `{ "message": "…", "source": "model"|"heuristic", "error": "…"|null }` — a commit message for what a commit would take now (the staged changes, else every change): the project's model reads the file list and the redacted diff (24k chars max, 60 s) with a fixed system policy and only the message is returned (fences / quotes / "Commit message:" stripped). In mock mode, when the probe or the call fails or the model returns nothing, a heuristic message from the file list ("Add a and b", "Update 3 files" + a path per line) is returned with `source: "heuristic"` and the reason in `error`. A clean tree is `-32000`.
 
 `git/status` also carries `head_subject`, `upstream` (`origin/main` or
@@ -618,6 +632,27 @@ written; the app then offers to reload or overwrite. The index is updated
 for the path right away (best effort: a failure only logs), so
 `symbols/find` and the agent's retrieval see the new content. `hash` is the
 hash of what was written.
+
+### `file/create` `{ "project_id", "path": "src/new.rs", "directory"?: false }` → `{ "path": "src/new.rs", "is_dir": false }`
+### `file/move` `{ "project_id", "from": "src/a.rs", "to": "src/b.rs" }` → `{ "path": "src/b.rs", "is_dir": false }`
+### `file/copy` `{ "project_id", "from": "src/a.rs", "to"?: "src/c.rs" }` → `{ "path": "src/a copy.rs", "is_dir": false }`
+### `file/delete` `{ "project_id", "path": "src/a.rs" }` → `{ "path": "src/a.rs", "is_dir": false }`
+The Files tab's New File · New Folder · Rename · Duplicate · Delete, for
+files and folders alike (`is_dir` says which the entry is). Paths follow
+`file/read`'s rules, except that a symlink in the last position is not
+followed: the link itself is renamed, copied or deleted. `file/create`
+makes an empty file (or a folder with `directory`), parent folders
+included. `file/move` renames or moves; `file/copy` without `to` copies to
+`name copy.ext` (`name copy 2.ext`, …) beside the original, and folders are
+copied with everything in them. None of them replaces anything: an existing
+destination is `-32000` kind `conflict` (a `file/move` that only changes
+the name's case goes through), a missing source kind `not_found`, and a
+folder moved or copied into itself kind `invalid_argument`. `file/delete`
+is permanent and removes a folder with its contents (the app moves local
+files to the Trash itself and confirms before calling this for a remote
+project). The project folder itself (`invalid_argument`) and `.git`
+(`permission_denied`) are refused by all four. The index is updated for
+the paths involved (best effort).
 
 ### `symbols/find` `{ "project_id", "query": "add", "mode": "prefix"|"exact"|"contains", "limit": 50 }` → `{ "symbols": [{"name","kind":"function"|"struct"|"method"|…,"path":"src/lib.rs","parent":"Foo"|null,"line":12,"end_line":14,"signature":"pub fn add(a: i32, b: i32) -> i32"|null}] }`
 Symbol definitions from the project's index (`IndexStore::find_symbols`),
@@ -791,7 +826,7 @@ is the gateway's own. Every call has a 20 s timeout.
 - `gateway/referral` `{ "base_url"? }` → `GatewayReferralSummary` plus `"referees"` (`GET /api/device/referral`): the Account page's Invite card. The summary is `{ "enabled", "code": "AbC1", "link": "https://…/sign-up?aff=AbC1", "pool_cents": 1000, "split_referee_cents": 500, "min_split_referee_cents": 500, "share_rate_percent": 10, "share_cap_cents": 5000, "share_days": 90, "earned_cents", "referee_count", "attach_allowed", "attach_window_ends_at", "invited_by"?: { "display_name", "gift_cents", "gift_unlocked_cents", "status" } }` (amounts are cents of Context credit): when a friend signs up with the link and adds funds to the wallet, `pool_cents` of credit is unlocked dollar for dollar against their top-ups and split (`split_referee_cents` to the friend, the rest to me; the friend always gets at least half), and I earn `share_rate_percent` of their wallet-billed spend and plan payments for `share_days` after their first payment, up to `share_cap_cents`. `invited_by` is set on a referred account. `attach_allowed` is true on a new account without a referrer that has not paid yet. Each referee is `{ "id", "display_name", "stage": "signed_up" | "active" | "completed" | "denied" | "frozen", "status", "deny_reason": "" | "shared_device" | "device_rewarded", "pool_cents", "pool_unlocked_cents", "pool_paid_referrer_cents", "pool_paid_referee_cents", "share_paid_cents", "share_cap_cents", "earned_cents", "days_left", "activated_at", "expires_at", "created_at" }`. Rewards are once per computer: a friend whose computer the referrer ever signed in from, or that already carried a reward, is `denied`.
 - `gateway/referral/update` `{ "base_url"?, "split_referee_cents" }` → `{ "split_referee_cents", "min_split_referee_cents", "pool_cents" }` (`PUT /api/device/referral`, device key only): how much of the pool future referees get. `code: "REFERRAL_SPLIT_RANGE"` outside `[min_split_referee_cents, pool_cents]`.
 - `gateway/referral/attach` `{ "base_url"?, "code" }` → `{ "invited_by": { … } }` (`POST /api/device/referral/attach`, device key only): adds a referrer to a new account that signed up without a code. `code: "REFERRAL_CODE_UNKNOWN"`, `"REFERRAL_OWN_CODE"`, `"REFERRAL_HAS_INVITER"`, `"REFERRAL_ATTACH_CLOSED"` (older than the attach window, or already paid), `"REFERRAL_DISABLED"`.
-- `gateway/report` `{ "project_id", "task_id", "step", "reason": "incorrect" | "garbled" | "truncated" | "wrong_model" | "other", "comment"?, "base_url"? }` → `{ "reported": true, "already_reported": false }` (`POST /api/device/report` with `{ "request_id", "reason", "comment" }`): the transcript's Report action on a finished assistant message. The backend reports the last model request of that task's `step` that carried an `X-Oneapi-Request-Id`; a step that did not go through the gateway is `-32602`. The gateway files it against the channel and model of that request's consume log (only the caller's own requests; `already_reported` when this request was reported before) and counts it as a routing failure of that channel, which never disables it. The comment is cut to 1000 characters.
+- `gateway/report` `{ "project_id", "task_id", "step", "reason": "incorrect" | "garbled" | "truncated" | "wrong_model" | "other", "comment"?, "base_url"? }` → `{ "reported": true, "already_reported": false }` (`POST /api/device/report` with `{ "request_id", "request_ids", "reason", "comment" }`): the Report action on the chat's last reply, which covers the whole exchange. The backend reports the last model request of that task's `step` that carried an `X-Oneapi-Request-Id`; a step that did not go through the gateway is `-32602`. `request_ids` lists the gateway requests of the exchange, oldest first and ending with `request_id`: the task's latest run up to that step, without its sub-agents' own requests. No message text is sent. The gateway files it against the channel and model of that request's consume log (only the caller's own requests; `already_reported` when this request was reported before) and counts it as a routing failure of that channel, which never disables it. The comment is cut to 1000 characters.
 - `gateway/signout` `{ "base_url"? }` → `{ "revoked": true }` after the gateway deleted this device's key (a 401 counts: it was already gone). The stored credential is removed even when the gateway cannot be reached, which is then a `"transport"` error; with no stored key the result is `{ "revoked": false }`.
 
 ### `shutdown` → `{}` then the process exits after cancelling running tasks, waiting up to 5 s for their `task/finished`, and flushing. Stdin EOF behaves the same.

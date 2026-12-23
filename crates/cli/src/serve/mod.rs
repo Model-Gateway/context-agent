@@ -7,7 +7,7 @@
 use crate::app;
 use crate::model_stats::{self, ModelStats};
 use crate::Cli;
-use ctx_agent::{AgentRuntime, Inbox, RepositoryContext, RunOptions, SessionManager};
+use ctx_agent::{AgentLink, AgentRuntime, Inbox, RepositoryContext, RunOptions, SessionManager};
 use ctx_core::{AgentEvent, AgentMessage, ApprovalDecision, FileInput, ImageInput, UserMessage, ApprovalRequest, CancellationToken, Config, CtxError, LoadOptions, PermissionProfile, ProviderError, RepositoryId, Result, SandboxKind, TaskOutcome, TaskStatus, TokenUsage, UsageSource};
 use ctx_indexing::indexer::IndexProgress;
 use ctx_indexing::RepositoryDiscovery;
@@ -32,6 +32,7 @@ use tokio::task::JoinHandle;
 mod auth;
 mod browser;
 mod dto;
+mod fileops;
 mod gateway;
 mod gitops;
 mod lsp;
@@ -468,6 +469,8 @@ struct RunningTask {
     cancel: CancellationToken,
     /// Where `task/steer` hands messages to the run.
     inbox: Inbox,
+    /// Where `agent/send` reaches the run's sub-agents.
+    agents: AgentLink,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -785,6 +788,7 @@ impl Server {
             "session/history" => self.session_history(parse(params)?).await,
             "task/run" => self.task_run(parse(params)?).await,
             "task/steer" => self.task_steer(parse(params)?).await,
+            "agent/send" => self.agent_send(parse(params)?),
             "task/cancel" => self.task_cancel(parse(params)?),
             "approval/respond" => self.approval_respond(parse(params)?),
             "browser/respond" => self.browser_respond(parse(params)?),
@@ -817,6 +821,10 @@ impl Server {
             "files/grep" => self.files_grep(parse(params)?).await,
             "fs/list" => self.fs_list(parse(params)?).await,
             "file/write" => self.file_write(parse(params)?).await,
+            "file/create" => self.file_create(parse(params)?).await,
+            "file/move" => self.file_move(parse(params)?).await,
+            "file/copy" => self.file_copy(parse(params)?).await,
+            "file/delete" => self.file_delete(parse(params)?).await,
             "symbols/find" => self.symbols_find(parse(params)?).await,
             "lsp/status" => self.lsp_status(parse(params)?).await,
             "lsp/open" => self.lsp_open(parse(params)?).await,
@@ -890,6 +898,10 @@ impl Server {
                 credential: c.model.credential.clone(),
                 context_window: c.model.context_window,
                 max_output_tokens: c.model.max_output_tokens,
+                auto_context_window: c.model.auto_context_window,
+                catalog_context_window: ctx_core::model_limits(&c.model.name, &c.model.base_url).and_then(|l| l.context_window),
+                effective_context_window: c.model.effective_limits().0,
+                effective_max_output_tokens: c.model.effective_limits().1,
                 reasoning_effort: c.model.reasoning_effort.clone(),
             },
             permissions: PermissionsInfo {
@@ -1136,10 +1148,10 @@ impl Server {
         if model_changed {
             let model = self.config.read().model.clone();
             let projects: Vec<Arc<Project>> = self.projects.read().values().cloned().collect();
+            // Running projects too: every run takes its provider and
+            // configuration when it starts (`execute_run`), so a run in
+            // flight keeps its model and limits and the next one uses these.
             for project in projects {
-                if project.is_running() {
-                    continue;
-                }
                 let mut config = project.config.read().clone();
                 let current_name = config.model.name.clone();
                 config.model = model.clone();
@@ -1741,6 +1753,15 @@ impl Server {
         let cancel = project.lifetime.child_token();
         let options = params.options.unwrap_or_default().into_options();
         let (paths, files) = (params.images, params.files);
+        // A turn addressed to one of the session's sub-agents.
+        let to_agent = params.agent_id.filter(|a| !a.trim().is_empty());
+        if let Some(agent) = &to_agent {
+            let (lookup, parent, agent) = (project.clone(), session.id.clone(), agent.clone());
+            let known = blocking(move || lookup.ctx.stores.sessions.child_sessions(&parent)).await?.iter().any(|c| c.metadata.get("agent_id").and_then(|v| v.as_str()) == Some(agent.as_str()));
+            if !known {
+                return Err(RpcError::invalid_params(format!("session {} has no agent {}", session.id, to_agent.as_deref().unwrap_or_default())));
+            }
+        }
         let user = blocking_rpc(move || Ok(UserMessage { text: params.prompt, images: read_images(&paths)?, files: read_files(&files)? })).await?;
         {
             // Reserve the session's run slot and spawn under the same lock
@@ -1759,8 +1780,9 @@ impl Server {
             // the index or the probe reaches the model at its first step.
             let inbox = Inbox::new();
             inbox.open();
-            let handle = tokio::spawn(execute_run(self.clone(), project.clone(), session.clone(), user, options, cancel.clone(), inbox.clone()));
-            running.insert(session.id.clone(), RunningTask { session_id: session.id.clone(), task_id: None, started_at: ctx_core::now(), cancel, inbox, handle: Some(handle) });
+            let agents = AgentLink::new();
+            let handle = tokio::spawn(execute_run(self.clone(), project.clone(), session.clone(), user, to_agent, options, cancel.clone(), inbox.clone(), agents.clone()));
+            running.insert(session.id.clone(), RunningTask { session_id: session.id.clone(), task_id: None, started_at: ctx_core::now(), cancel, inbox, agents, handle: Some(handle) });
         }
         Ok(json!({"accepted": true}))
     }
@@ -1777,6 +1799,26 @@ impl Server {
         let run = running.get(&params.session_id).filter(|r| slot_taken(r)).ok_or_else(RpcError::no_task_running)?;
         run.inbox.send(user).map_err(|_| RpcError::no_task_running())?;
         Ok(json!({}))
+    }
+
+    /// Hands the user's message to one sub-agent of the session's running
+    /// turn: a working agent reads it before its next step, one that has
+    /// reported (or was closed) takes it up as a follow-up turn. Refused
+    /// with `NO_TASK_RUNNING` when the session has no run with agents
+    /// accepting messages: the client then sends it with `task/run`
+    /// (`agent_id`), after `task/finished` when a run is still ending.
+    fn agent_send(&self, params: AgentSendParams) -> RpcResult<Value> {
+        let project = self.project(&params.project_id)?;
+        if params.prompt.trim().is_empty() {
+            return Err(RpcError::invalid_params("the message is empty"));
+        }
+        let running = project.running.lock();
+        let run = running.get(&params.session_id).filter(|r| slot_taken(r)).ok_or_else(RpcError::no_task_running)?;
+        match run.agents.send(&params.agent_id, &params.prompt) {
+            Ok(true) => Ok(json!({})),
+            Ok(false) => Err(RpcError::no_task_running()),
+            Err(e) => Err(RpcError::invalid_params(e.to_string())),
+        }
     }
 
     fn task_cancel(&self, params: TaskCancelParams) -> RpcResult<Value> {

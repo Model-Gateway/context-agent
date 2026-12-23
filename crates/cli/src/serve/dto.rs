@@ -115,6 +115,15 @@ pub(super) struct ModelInfo {
     pub(super) credential: Option<String>,
     pub(super) context_window: u32,
     pub(super) max_output_tokens: u32,
+    /// `model.auto_context_window`: the window follows the model's catalogue
+    /// entry instead of `context_window`.
+    pub(super) auto_context_window: bool,
+    /// The model's window as models.dev lists it; `None` when the catalogue
+    /// does not know the model (or has not loaded yet).
+    pub(super) catalog_context_window: Option<u32>,
+    /// What runs are sized for (`ModelConfig::effective_limits`).
+    pub(super) effective_context_window: u32,
+    pub(super) effective_max_output_tokens: u32,
     pub(super) reasoning_effort: Option<ctx_core::ReasoningEffort>,
 }
 
@@ -605,6 +614,18 @@ pub(super) struct TaskRunParams {
     /// Omitted or `null` both mean `RunOptions::default()`.
     #[serde(default)]
     pub(super) options: Option<RunOptionsParams>,
+    /// Addresses the turn to this sub-agent of the session: it alone works
+    /// on the prompt and its report ends the turn.
+    #[serde(default)]
+    pub(super) agent_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct AgentSendParams {
+    pub(super) project_id: String,
+    pub(super) session_id: String,
+    pub(super) agent_id: String,
+    pub(super) prompt: String,
 }
 
 /// One `task/run` image: `"/abs/path.png"`, or `{ "name", "data" }` with the
@@ -837,4 +858,44 @@ pub(super) struct DoctorParams {
 #[derive(Deserialize)]
 pub(super) struct ConfigPatchParams {
     pub(super) values: serde_json::Map<String, Value>,
+}
+
+/// `file/create`: a new empty file, or a folder with `directory`.
+#[derive(Deserialize)]
+pub(super) struct FileCreateParams {
+    pub(super) project_id: String,
+    pub(super) path: String,
+    #[serde(default)]
+    pub(super) directory: bool,
+}
+
+/// `file/move`: rename or move an entry.
+#[derive(Deserialize)]
+pub(super) struct FileMoveParams {
+    pub(super) project_id: String,
+    pub(super) from: String,
+    pub(super) to: String,
+}
+
+/// `file/copy`: without `to`, a copy beside the original (Duplicate).
+#[derive(Deserialize)]
+pub(super) struct FileCopyParams {
+    pub(super) project_id: String,
+    pub(super) from: String,
+    #[serde(default)]
+    pub(super) to: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct FileDeleteParams {
+    pub(super) project_id: String,
+    pub(super) path: String,
+}
+
+/// What `file/create`, `file/move`, `file/copy` and `file/delete` answer:
+/// the entry's (new) repository-relative path.
+#[derive(Serialize)]
+pub(super) struct FileEntryResult {
+    pub(super) path: String,
+    pub(super) is_dir: bool,
 }

@@ -948,7 +948,9 @@ pub async fn run(cli: &Cli) -> Result<i32> {
                 let name = state.switching.take().unwrap_or_default();
                 match res {
                     Ok((next, Ok(provider))) => {
-                        runtime = Arc::new(runtime.with_provider(provider));
+                        // The runtime reads the new model's window and
+                        // limits from this configuration.
+                        runtime = Arc::new(runtime.with_provider(provider).with_live_config(Arc::new(next.clone())));
                         config = next;
                         state.base_url = config.model.base_url.clone();
                         let remembered = match app::remember_model(&config, &ctx.root) {

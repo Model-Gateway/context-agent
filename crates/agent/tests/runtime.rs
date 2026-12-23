@@ -437,6 +437,7 @@ async fn ultra_effort_deploys_sub_agents() {
         }
         // Sub-agents: identified by their brief.
         if brief.starts_with("EXPLORE") {
+            assert_eq!(request.reasoning_effort, Some(ReasoningEffort::level("low")));
             assert!(!has_tool("apply_patch") && !has_tool("execute_command"), "explore agents cannot edit or run commands");
             if saw_result("read_file") {
                 return Ok(reply(Some("Discounts are applied in svc/pricing.py:3."), vec![]));
@@ -444,6 +445,7 @@ async fn ultra_effort_deploys_sub_agents() {
             return Ok(reply(None, vec![("read_file", json!({"path": "svc/pricing.py"}))]));
         }
         if brief.starts_with("IMPLEMENT") {
+            assert_eq!(request.reasoning_effort, Some(ReasoningEffort::Ultra));
             assert!(has_tool("apply_patch") && !has_tool("spawn_agents"), "implement agents edit but never spawn");
             if saw_result("apply_patch") {
                 return Ok(reply(Some("Changed the formula in svc/pricing.py."), vec![]));
@@ -645,6 +647,66 @@ async fn agents_persist_across_lead_turns() {
     let children = ctx.stores.sessions.child_sessions(&session.id).unwrap();
     assert_eq!(children.len(), 1, "one agent across all three turns");
     assert_eq!(children[0].metadata.get("closed").and_then(|c| c.as_bool()), Some(true));
+}
+/// The user messages an agent that has reported, in a turn of its own:
+/// the lead model takes no step, the agent continues its conversation
+/// (a closed agent is reopened) and its answer ends the turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_user_messages_a_finished_agent() {
+    use ctx_core::{FinishReason, ModelRequest, ModelResult, ProviderMetadata, ReasoningEffort, ToolCall, TokenUsage, UsageSource, UserMessage};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let dir = repo();
+    let data = tempfile::tempdir().unwrap();
+    let mut cfg = config(dir.path(), data.path());
+    cfg.model.reasoning_effort = Some(ReasoningEffort::Ultra);
+    cfg.agent.agent_max_steps = 6;
+    let ctx = RepositoryContext::open_ephemeral(dir.path(), cfg).unwrap();
+
+    let counter = Arc::new(AtomicU64::new(0));
+    let reply = move |text: Option<&str>, calls: Vec<(&str, serde_json::Value)>| -> ModelResult {
+        let tool_calls: Vec<ToolCall> = calls.into_iter().map(|(name, arguments)| ToolCall { id: format!("call_{}", counter.fetch_add(1, Ordering::SeqCst)), name: name.into(), arguments }).collect();
+        ModelResult {
+            finish_reason: if tool_calls.is_empty() { FinishReason::Stop } else { FinishReason::ToolCalls },
+            text: text.map(str::to_string),
+            tool_calls,
+            usage: Some(TokenUsage { prompt_tokens: 100, completion_tokens: 10, cached_prompt_tokens: None, reasoning_tokens: None, source: UsageSource::Reported }),
+            provider_metadata: ProviderMetadata { provider: "mock".into(), model: "mock-model".into(), request_id: None, extra: Default::default() },
+        }
+    };
+    let provider = Arc::new(MockProvider::dynamic(move |request: &ModelRequest| {
+        let users: Vec<String> = request.messages.iter().filter_map(|m| match m { AgentMessage::User(u) => Some(u.text.clone()), _ => None }).collect();
+        let saw_result = |tool: &str| request.messages.iter().any(|m| matches!(m, AgentMessage::ToolResult(r) if r.tool_name == tool));
+        if request.tools.iter().any(|t| t.name == "spawn_agents") {
+            if saw_result("close_agent") {
+                return Ok(reply(Some("The explorer reported."), vec![]));
+            }
+            if saw_result("spawn_agents") {
+                return Ok(reply(None, vec![("close_agent", json!({"id": "pricing-explorer"}))]));
+            }
+            return Ok(reply(None, vec![("spawn_agents", json!({"agents": [{"name": "pricing-explorer", "mode": "explore", "objective": "EXPLORE: find where discounts are applied."}]}))]));
+        }
+        assert!(users[0].starts_with("EXPLORE"), "{users:?}");
+        if users.iter().any(|u| u.contains("Message from the user") && u.contains("Also check taxes.")) {
+            return Ok(reply(Some("Taxes are not handled anywhere."), vec![]));
+        }
+        Ok(reply(Some("Discounts are applied in svc/pricing.py:3."), vec![]))
+    }));
+    let (rt, _events) = runtime(ctx.clone(), provider.clone());
+    let session = rt.sessions().start("test", "mock").unwrap();
+    let outcome = rt.run(&session, "Fix the discount").await.unwrap();
+    assert_eq!(outcome.status, TaskStatus::Completed, "{outcome:#?}");
+    let lead_requests = |provider: &MockProvider| provider.requests().iter().filter(|r| r.tools.iter().any(|t| t.name == "spawn_agents")).count();
+    let before = lead_requests(&provider);
+
+    let outcome = rt.run_agent_message(&session, "pricing-explorer", UserMessage { text: "Also check taxes.".into(), ..Default::default() }).await.unwrap();
+    assert_eq!(outcome.status, TaskStatus::Completed, "{outcome:#?}");
+    assert_eq!(outcome.summary, "Taxes are not handled anywhere.");
+    assert_eq!(lead_requests(&provider), before, "the lead model took no step");
+
+    // An agent the session does not have fails the turn instead of hanging.
+    let outcome = rt.run_agent_message(&session, "nobody", UserMessage { text: "Hello".into(), ..Default::default() }).await.unwrap();
+    assert_eq!(outcome.status, TaskStatus::Failed, "{outcome:#?}");
 }
 
 #[tokio::test]

@@ -9,7 +9,8 @@ import { Tooltip } from '../../components/Tooltip'
 import { agentModeLabel, tokenUsageTotal } from '../../backend/types'
 import { MarkdownView } from '../../markdown/MarkdownView'
 import { TranscriptFormat, agentRunToolGroup, agentStatusIsRunning, type AgentRun, type ToolCallItem, type ToolGroup, type ToolGroupTerminal } from '../../models/transcript'
-import { useSelectedChat } from '../../state/app'
+import { useApp, useSelectedChat } from '../../state/app'
+import type { ChatState } from '../../state/chat'
 import { Icon } from '../../theme/icons'
 import {
   AgentDetailLine,
@@ -46,7 +47,7 @@ export function AgentsTab() {
   return (
     <div className={styles.tab}>
       <AgentTabStrip agents={agents} selectedId={inspected?.id ?? null} onSelect={(id) => chat.setInspectedAgent(id)} />
-      {inspected ? <AgentPane key={inspected.id} agent={inspected} /> : null}
+      {inspected ? <AgentPane key={inspected.id} agent={inspected} chat={chat} /> : null}
     </div>
   )
 }
@@ -116,7 +117,7 @@ const SKELETON_WIDTHS = [0.55, 0.4, 0.7, 0.48, 0.62, 0.35]
  * stand as empty space at their measured height, with tool-call skeletons
  * next to the loaded rows.
  */
-function AgentPane({ agent }: { agent: AgentRun }) {
+function AgentPane({ agent, chat }: { agent: AgentRun; chat: ChatState }) {
   const [briefExpanded, setBriefExpanded] = useState(true)
   const [atNewest, setAtNewest] = useState(true)
   const group = useMemo(() => agentRunToolGroup(agent), [agent])
@@ -150,7 +151,50 @@ function AgentPane({ agent }: { agent: AgentRun }) {
         rowsClassName={cx(styles.timelineRows, endsWithTerminal && styles.timelineRowsToEnd)}
         aria-label={`${agent.name} timeline`}
       />
+      <AgentMessageBox agent={agent} chat={chat} />
     </div>
+  )
+}
+
+/**
+ * The user's own line to the agent, working or finished: a working agent
+ * reads it before its next step, one that has reported takes it up as a
+ * follow-up turn. Return sends.
+ */
+function AgentMessageBox({ agent, chat }: { agent: AgentRun; chat: ChatState }) {
+  const sendToAgent = useApp((state) => state.sendToAgent)
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const canSend = text.trim().length > 0 && !sending
+  const submit = async () => {
+    if (!canSend) return
+    setSending(true)
+    try {
+      if (await sendToAgent({ id: agent.id, name: agent.name }, text, chat)) setText('')
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <form
+      className={styles.messageBox}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <input
+        type="text"
+        className={styles.messageInput}
+        value={text}
+        placeholder={agentStatusIsRunning(agent.status) ? `Message ${agent.name}…` : `Ask ${agent.name} a follow-up…`}
+        aria-label={`Message ${agent.name}`}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" className={styles.messageSend} disabled={!canSend} aria-label={`Send to ${agent.name}`}>
+        <Icon name="send" size={13} strokeWidth={2.5} />
+      </button>
+    </form>
   )
 }
 

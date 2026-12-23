@@ -710,8 +710,8 @@ export async function attachGatewayReferralCode(code: string): Promise<boolean> 
   }
 }
 
-/// `reportResponse(projectId:turn:reason:comment:)`: reports a finished
-/// assistant message as a bad response; the gateway counts it against the
+/// `reportResponse(projectId:turn:reason:comment:)`: reports the
+/// exchange that ended in `turn` as a bad response; the gateway counts it against the
 /// provider that served it. True once filed.
 export async function reportResponse(projectId: string, turn: AssistantTurn, reason: ResponseReportReason, comment: string): Promise<boolean> {
   if (turn.taskId === null || !connectionReady()) return false

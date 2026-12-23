@@ -98,7 +98,14 @@ impl RepositoryDiscovery {
 
     pub fn git_info(root: &Path) -> Option<GitInfo> {
         let run = |args: &[&str]| -> Option<String> {
-            let out = ctx_core::platform::hide_console_window(&mut Command::new("git")).args(args).current_dir(root).output().ok()?;
+            // Only reading: without this `status` takes index.lock to refresh
+            // the index, and a commit the user makes meanwhile fails.
+            let out = ctx_core::platform::hide_console_window(&mut Command::new("git"))
+                .env("GIT_OPTIONAL_LOCKS", "0")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .ok()?;
             if !out.status.success() {
                 return None;
             }

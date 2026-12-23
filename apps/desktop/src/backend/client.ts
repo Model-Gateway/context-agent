@@ -41,6 +41,7 @@ import {
   type FileContent,
   type FileUpload,
   type FilesGrepResult,
+  type FileEntryResult,
   type FileWriteResult,
   type FsListing,
   type GatewayAccount,
@@ -523,6 +524,7 @@ export class BackendClient {
     options: TaskRunOptions = {},
     images: Array<string | InlineImage> = [],
     files: FileUpload[] = [],
+    agentId: string | null = null,
   ): Promise<void> {
     await this.call(
       'task/run',
@@ -533,8 +535,17 @@ export class BackendClient {
         images: imageParams(images),
         files: fileParams(files),
         options: encodeOptions(options),
+        // A turn addressed to one sub-agent of the session.
+        ...(agentId !== null ? { agent_id: agentId } : {}),
       }),
     )
+  }
+
+  /// Hands the user's message to a sub-agent of `sessionId`'s running turn
+  /// (working, reported or closed); `BackendError.isNoTaskRunning` when no
+  /// run with agents is accepting messages.
+  async agentSend(projectId: string, sessionId: string, agentId: string, prompt: string): Promise<void> {
+    await this.call('agent/send', object({ project_id: projectId, session_id: sessionId, agent_id: agentId, prompt }))
   }
 
   /// Hands a message to `sessionId`'s running turn (read at its next step);
@@ -742,6 +753,26 @@ export class BackendClient {
   /// file changed meanwhile a `conflict` error instead of an overwrite.
   async fileWrite(projectId: string, path: string, content: string, expectedHash?: string | null): Promise<FileWriteResult> {
     return this.request('file/write', object({ project_id: projectId, path, content, expected_hash: expectedHash }))
+  }
+
+  /** `file/create`: an empty file, or a folder with `directory`; an existing path is a `conflict` error. */
+  async fileCreate(projectId: string, path: string, directory = false): Promise<FileEntryResult> {
+    return this.request('file/create', object({ project_id: projectId, path, directory }))
+  }
+
+  /** `file/move`: renames or moves a file or folder, replacing nothing. */
+  async fileMove(projectId: string, from: string, to: string): Promise<FileEntryResult> {
+    return this.request('file/move', object({ project_id: projectId, from, to }))
+  }
+
+  /** `file/copy`: without `to`, "name copy.ext" beside the original. */
+  async fileCopy(projectId: string, from: string, to?: string | null): Promise<FileEntryResult> {
+    return this.request('file/copy', object({ project_id: projectId, from, to }))
+  }
+
+  /** `file/delete`: for good, a folder with everything in it. */
+  async fileDelete(projectId: string, path: string): Promise<FileEntryResult> {
+    return this.request('file/delete', object({ project_id: projectId, path }))
   }
 
   async symbolsFind(projectId: string, query: string, mode: SymbolsFindMode = 'prefix', limit = 50): Promise<SymbolInfo[]> {

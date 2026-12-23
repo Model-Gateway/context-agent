@@ -188,6 +188,26 @@ export class EditorDocument {
     }
   }
 
+  /// `moved(to:)`: the document of the same file under its new path (the file
+  /// or a folder above it was renamed): the buffer, unsaved edits included,
+  /// and the cursor carry over.
+  moved(newPath: string): EditorDocument {
+    const document = new EditorDocument(newPath)
+    document.text = this.text
+    document.savedText = this.savedText
+    document.hash = this.hash
+    document.truncated = this.truncated
+    document.loading = this.loading
+    document.loadError = this.loadError
+    document.conflict = this.conflict
+    document.isDirty = this.isDirty
+    document.cursorLine = this.cursorLine
+    document.cursorColumn = this.cursorColumn
+    document.pendingLine = this.cursorLine
+    document.lspDirty = true
+    return document
+  }
+
   /** Stops the pending `lsp/change` and auto save. */
   cancelTimers(): void {
     if (this.lspSync !== null) clearTimeout(this.lspSync)
@@ -271,6 +291,18 @@ export class EditorWorkspace {
     }
     this.changed()
     if (wasDirty) touch()
+  }
+
+  /** Puts `replacement` (the same file under a new path) in `document`'s place in the strip. */
+  replace(document: EditorDocument, replacement: EditorDocument): void {
+    const index = this.documents.findIndex((candidate) => candidate.path === document.path)
+    if (index < 0) return
+    this.documentSubscriptions.get(document.path)?.()
+    this.documentSubscriptions.delete(document.path)
+    this.documents = this.documents.map((candidate, i) => (i === index ? replacement : candidate))
+    this.watch(replacement)
+    if (this.selectedPath === document.path) this.selectedPath = replacement.path
+    this.changed()
   }
 
   /** `selectedPath = path`. */
@@ -509,6 +541,34 @@ function discard(document: EditorDocument, project: ProjectState): void {
   document.cancelTimers()
   if (document.lspServer !== null) {
     void project.backend.lspClose(project.id, document.path).catch(() => undefined)
+  }
+}
+
+/// `documentsMoved(from:to:in:)`: `old` (a file, or a folder with files open)
+/// is now `renamed`; the open documents follow it, keeping their place in the
+/// tab strip.
+export function documentsMoved(old: string, renamed: string, project: ProjectState): void {
+  const workspace = workspaces.get(project.id)
+  if (!workspace) return
+  for (const document of [...workspace.documents]) {
+    if (document.path !== old && !document.path.startsWith(`${old}/`)) continue
+    const moved = document.moved(renamed + document.path.slice(old.length))
+    document.cancelTimers()
+    if (document.lspServer !== null) void project.backend.lspClose(project.id, document.path).catch(() => undefined)
+    workspace.replace(document, moved)
+    if (moved.kind !== 'text') continue
+    if (moved.loading || moved.loadError !== null) void load(moved, project)
+    else connectLanguageServer(moved, project)
+  }
+}
+
+/// `documentsDeleted(at:in:)`: `path` (a file, or a folder with files open)
+/// was deleted; its tabs close without asking, whatever they held.
+export function documentsDeleted(path: string, project: ProjectState): void {
+  const workspace = workspaces.get(project.id)
+  if (!workspace) return
+  for (const document of [...workspace.documents]) {
+    if (document.path === path || document.path.startsWith(`${path}/`)) discard(document, project)
   }
 }
 

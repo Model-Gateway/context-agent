@@ -364,6 +364,14 @@
   gap: 6px;
 }
 
+/* The context window row: the "Match the model" toggle over the value. */
+.contextWindow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .effort {
   display: flex;
   align-items: center;

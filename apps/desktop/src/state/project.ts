@@ -624,6 +624,9 @@ export interface FileTreeRow {
   depth: number
 }
 
+/** `FileTreeModel.Edit`: the row at `path` shows a field holding its name, or a blank row sits at the top of `parent` ("" for the root). */
+export type FileTreeEdit = { kind: 'rename'; path: string } | { kind: 'create'; parent: string; isDirectory: boolean }
+
 /** `fs_list_dir`'s entries. */
 interface DirEntryInfo {
   name: string
@@ -646,7 +649,12 @@ export class FileTreeModel {
   children = new Map<string, FileNode[]>()
   expanded = new Set<string>()
   selectedPath: string | null = null
+  /** A name being typed in the tree (`FileTreeModel.Edit`). */
+  editing: FileTreeEdit | null = null
   version = 0
+
+  /** Name of the blank row's node while a new entry is being named (no real file can be called this). */
+  static readonly draftName = '\u0000'
 
   private readonly onChange: () => void
   private readonly loading = new Map<string, Promise<void>>()
@@ -683,13 +691,75 @@ export class FileTreeModel {
 
   collapseAll(): void {
     this.expanded = new Set()
+    if (this.editing?.kind === 'create' && this.editing.parent.length > 0) this.editing = null
     this.changed()
+  }
+
+  /** The listed node at `path`, if its folder has been read. */
+  node(path: string): FileNode | null {
+    return this.children.get(FileTreeModel.parent(path))?.find((node) => node.path === path) ?? null
+  }
+
+  /// Where a new entry goes when none was pointed at: the selected folder,
+  /// the folder of the selected file, else the root.
+  get creationTarget(): string {
+    const node = this.selectedPath === null ? null : this.node(this.selectedPath)
+    if (!node) return ''
+    return node.isDirectory ? node.path : FileTreeModel.parent(node.path)
+  }
+
+  /** Opens `parent` and shows a blank row in it to type the new name into. */
+  beginCreate(parent: string, isDirectory: boolean): void {
+    this.expandThrough(parent)
+    this.editing = { kind: 'create', parent, isDirectory }
+    this.changed()
+  }
+
+  beginRename(node: FileNode): void {
+    this.selectedPath = node.path
+    this.editing = { kind: 'rename', path: node.path }
+    this.changed()
+  }
+
+  cancelEdit(): void {
+    if (this.editing === null) return
+    this.editing = null
+    this.changed()
+  }
+
+  /** After a create or a copy: re-reads the tree, opens the folders above `path` and selects it. */
+  async reveal(path: string): Promise<void> {
+    this.expandThrough(FileTreeModel.parent(path))
+    this.selectedPath = path
+    await this.reload()
+  }
+
+  /// After a rename or a move: what was expanded, listed and selected under
+  /// `old` stays so under `new`.
+  async entryMoved(old: string, renamed: string): Promise<void> {
+    const remap = (path: string) => (path === old ? renamed : path.startsWith(`${old}/`) ? renamed + path.slice(old.length) : path)
+    this.expanded = new Set([...this.expanded].map(remap))
+    this.children = new Map([...this.children].map(([path, nodes]) => [remap(path), nodes]))
+    if (this.selectedPath !== null) this.selectedPath = remap(this.selectedPath)
+    this.expandThrough(FileTreeModel.parent(renamed))
+    await this.reload()
+  }
+
+  /// Expands `folder` and every folder above it (listed by the reload that
+  /// follows, or by `load` for one never read).
+  private expandThrough(folder: string): void {
+    const expanded = new Set(this.expanded)
+    for (let path = folder; path.length > 0; path = FileTreeModel.parent(path)) {
+      if (!this.children.has(path)) void this.load(path)
+      expanded.add(path)
+    }
+    this.expanded = expanded
   }
 
   /// Re-reads the root and every folder listed so far (after git status
   /// changes or the refresh button); folders that vanished are dropped.
   async reload(): Promise<void> {
-    const listed = [...new Set([...this.children.keys(), ''])].sort()
+    const listed = [...new Set([...this.children.keys(), ...this.expanded, ''])].sort()
     const fresh = new Map<string, FileNode[]>()
     // Parents sort before their children, so each level is checked against
     // the fresh listing of the level above it.
@@ -713,6 +783,17 @@ export class FileTreeModel {
   get visibleRows(): FileTreeRow[] {
     const rows: FileTreeRow[] = []
     const walk = (path: string, depth: number) => {
+      if (this.editing?.kind === 'create' && this.editing.parent === path) {
+        const name = FileTreeModel.draftName
+        rows.push({
+          node: {
+            path: path.length === 0 ? name : `${path}/${name}`,
+            name: '',
+            isDirectory: this.editing.isDirectory,
+          },
+          depth,
+        })
+      }
       for (const node of this.children.get(path) ?? []) {
         rows.push({ node, depth })
         if (node.isDirectory && this.expanded.has(node.path)) walk(node.path, depth + 1)
@@ -765,7 +846,7 @@ export class FileTreeModel {
     this.onChange()
   }
 
-  private static parent(path: string): string {
+  static parent(path: string): string {
     const slash = path.lastIndexOf('/')
     return slash < 0 ? '' : path.slice(0, slash)
   }

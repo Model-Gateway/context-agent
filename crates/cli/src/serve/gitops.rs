@@ -86,6 +86,9 @@ pub(super) struct GitLogParams {
     pub(super) project_id: String,
     #[serde(default = "default_limit_20")]
     pub(super) limit: usize,
+    /// Only the commits the upstream branch does not have (none without one).
+    #[serde(default)]
+    pub(super) unpushed: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -176,6 +179,22 @@ pub(super) fn git_failure(context: &str, out: &std::process::Output) -> RpcError
         git_error_line(&out.stderr)
     };
     RpcError::from(CtxError::other(if detail.is_empty() { format!("{context} failed") } else { format!("{context} failed: {detail}") }))
+}
+
+/// Whether the user chose how `git pull` combines two histories.
+async fn pull_is_configured(root: &Path) -> bool {
+    for key in ["pull.rebase", "pull.ff"] {
+        if run_git(root, &["config", "--get", key], "git config").await.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// A failed push's output without git's `hint:` paragraphs and the
+/// porcelain `To <url>` / `Done` lines.
+fn push_failure_detail(output: &str) -> String {
+    output.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "Done" && !l.starts_with("hint:") && !l.starts_with("To ")).collect::<Vec<_>>().join("\n")
 }
 
 async fn run_git(root: &Path, args: &[&str], context: &str) -> RpcResult<std::process::Output> {
@@ -411,7 +430,8 @@ impl Server {
     pub(super) async fn git_commit(&self, params: GitCommitParams) -> RpcResult<Value> {
         let (_, root) = self.git_project(&params.project_id)?;
         let message = params.message.trim();
-        if message.is_empty() {
+        // Amending without a message keeps the last commit's.
+        if message.is_empty() && !params.amend {
             return Err(RpcError::invalid_params("commit message is empty"));
         }
         check_paths(&params.paths)?;
@@ -422,7 +442,7 @@ impl Server {
             run_git(&root, &["add", "-A"], "git add").await?;
         }
         // Not `-q`: with a clean tree git's "nothing to commit" is on stdout.
-        let mut args = vec!["commit", "-m", message];
+        let mut args = if message.is_empty() { vec!["commit", "--no-edit"] } else { vec!["commit", "-m", message] };
         if params.amend {
             args.push("--amend");
         }
@@ -463,8 +483,17 @@ impl Server {
             (None, Some(_)) => return Err(RpcError::invalid_params("a branch needs a remote")),
             (None, None) => {}
         }
-        let output = run_git_network(&root, &args, "git push").await?;
-        to_value(&GitCommandOutput { output })
+        // The whole output on failure: which ref was rejected and why
+        // ("fetch first", "stale info", a hook's words) is not on the first line.
+        match tokio::time::timeout(NETWORK_TIMEOUT, git(&root, &args)).await {
+            Ok(Ok(out)) if out.status.success() => to_value(&GitCommandOutput { output: combined_output(&out) }),
+            Ok(Ok(out)) => {
+                let detail = push_failure_detail(&combined_output(&out));
+                Err(RpcError::from(CtxError::other(if detail.is_empty() { "git push failed".to_string() } else { format!("git push failed: {detail}") })))
+            }
+            Ok(Err(e)) => Err(RpcError::from(CtxError::from(e))),
+            Err(_) => Err(RpcError::from(CtxError::other(format!("git push timed out after {} s", NETWORK_TIMEOUT.as_secs())))),
+        }
     }
 
     pub(super) async fn git_pull(&self, params: GitPullParams) -> RpcResult<Value> {
@@ -473,6 +502,10 @@ impl Server {
         let mut args = vec!["pull", "--no-edit"];
         if params.rebase {
             args.push("--rebase");
+        } else if !pull_is_configured(&root).await {
+            // Without a setting git refuses to pull into a branch that has
+            // commits of its own: merge, its default before 2.33.
+            args.splice(0..0, ["-c", "pull.rebase=false"]);
         }
         let output = run_git_network(&root, &args, "git pull").await?;
         to_value(&GitCommandOutput { output })
@@ -534,8 +567,13 @@ impl Server {
     pub(super) async fn git_log(&self, params: GitLogParams) -> RpcResult<Value> {
         let (_, root) = self.git_project(&params.project_id)?;
         let limit = params.limit.clamp(1, 200).to_string();
-        let out = git(&root, &["log", "-n", &limit, "--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1e"]).await?;
-        // An unborn branch has no log: an empty list, not an error.
+        let mut args = vec!["log", "-n", &limit, "--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1e"];
+        if params.unpushed {
+            args.push("@{u}..HEAD");
+        }
+        let out = git(&root, &args).await?;
+        // An unborn branch has no log, a branch without an upstream nothing
+        // to compare with: an empty list, not an error.
         let commits = if out.status.success() { parse_log(&String::from_utf8_lossy(&out.stdout)) } else { Vec::new() };
         Ok(json!({"commits": commits}))
     }
@@ -623,6 +661,12 @@ mod tests {
         assert_eq!(clean_commit_message("```\nFix the thing\n\nBecause.\n```"), "Fix the thing\n\nBecause.");
         assert_eq!(clean_commit_message("Commit message: \"Add tests\""), "Add tests");
         assert_eq!(clean_commit_message("  Plain  "), "Plain");
+    }
+
+    #[test]
+    fn push_failures_keep_the_reason_and_drop_the_hints() {
+        let output = "To /tmp/remote.git\n!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)\nDone\nerror: failed to push some refs to '/tmp/remote.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally.";
+        assert_eq!(push_failure_detail(output), "!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)\nerror: failed to push some refs to '/tmp/remote.git'");
     }
 
     #[test]

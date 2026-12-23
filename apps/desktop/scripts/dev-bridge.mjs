@@ -29,7 +29,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir, platform as osPlatform } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -471,6 +471,8 @@ const commands = {
     return path
   },
   fs_pick_project: () => projectDir,
+  // The preview has no trash: the entry is removed.
+  fs_move_to_trash: (a) => (rmSync(a.path, { recursive: true }), null),
   reveal_in_file_manager: (a) => (console.log('[bridge] reveal', a.path), null),
   open_with_default_app: (a) => (console.log('[bridge] open', a.path), null),
   open_url: (a) => (console.log('[bridge] open url', a.url), null),

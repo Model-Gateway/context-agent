@@ -381,6 +381,7 @@ export interface AppActions {
   requestSuggestion: (chat: ChatState, projectId: string) => void
   loadStarters: (project: ProjectState) => void
   send: (prompt: string | OutgoingPrompt, options?: { queue?: boolean }) => Promise<void>
+  sendToAgent: (agent: { id: string; name: string }, text: string, chat: ChatState) => Promise<boolean>
   retry: (chat: ChatState) => Promise<void>
   cancelRunningTask: () => Promise<void>
   removeQueued: (index: number, chat: ChatState) => void
@@ -421,6 +422,7 @@ export interface AppActions {
 
   // Config, MCP, API key, binary
   patchConfig: (values: JSONObject) => Promise<void>
+  refreshConfig: () => Promise<void>
   refreshMcpStatus: () => Promise<void>
   reconnectMcp: (server?: string | null) => Promise<void>
   loadMcpCatalog: () => Promise<void>
@@ -1413,6 +1415,44 @@ async function send(input: string | OutgoingPrompt, options: { queue?: boolean }
   focusComposer()
 }
 
+/// The user's message to a sub-agent of `chat`, working or finished. While
+/// the chat's turn runs it goes straight to the agent (`agent/send`);
+/// otherwise it is a turn of its own in which only that agent works
+/// (`task/run` with `agent_id`). False when it was not sent.
+async function sendToAgent(agent: { id: string; name: string }, text: string, chat: ChatState): Promise<boolean> {
+  const message = text.trim()
+  if (message.length === 0) return false
+  const project = selectedProject(get())
+  if (!project) return false
+  if (!isProjectReady(get(), project)) {
+    toast(project.isRemote ? `${project.hostLabel ?? 'The host'} is not connected.` : 'The backend is not running.', 'error')
+    return false
+  }
+  const asTurn = (): Promise<void> => run({ text: `To ${agent.name}: ${message}`, images: [], files: [] }, chat, project, { id: agent.id, text: message })
+  if (!project.isRunningSession(chat.sessionId)) {
+    await asTurn()
+    return true
+  }
+  try {
+    await project.backend.agentSend(project.id, chat.sessionId, agent.id, message)
+    chat.addLog(`to ${agent.name}: ${ChatState.clip(message, 60)}`, new Date())
+    return true
+  } catch (error) {
+    if (error instanceof BackendError && error.isNoTaskRunning) {
+      // The turn ended meanwhile, or it runs without sub-agents.
+      if (!project.isRunningSession(chat.sessionId)) {
+        await asTurn()
+        return true
+      }
+      toast(`${agent.name} takes messages once the current turn ends.`, 'error')
+      return false
+    }
+    const reason = errorText(error)
+    toast(`Could not send the message to ${agent.name}: ${reason}`, 'error', reason)
+    return false
+  }
+}
+
 /// `task/steer`: the prompt waits above the composer until the `steered`
 /// event shows the model read it. A run that is already ending refuses it;
 /// it then runs as the next turn.
@@ -1525,7 +1565,7 @@ async function createSession(project: ProjectState): Promise<ChatState | null> {
 }
 
 /** Appends the optimistic user item and calls `task/run`. */
-async function run(prompt: OutgoingPrompt, chat: ChatState, project: ProjectState): Promise<void> {
+async function run(prompt: OutgoingPrompt, chat: ChatState, project: ProjectState, agent: { id: string; text: string } | null = null): Promise<void> {
   const item = makeUserTurn({ text: prompt.text, images: prompt.images, files: prompt.files })
   chat.update((c) => {
     c.transcript.append(item)
@@ -1546,7 +1586,7 @@ async function run(prompt: OutgoingPrompt, chat: ChatState, project: ProjectStat
   }
   try {
     const { images, files } = await attachmentsFor(project, prompt)
-    await project.backend.taskRun(project.id, chat.sessionId, prompt.text, options, images, files)
+    await project.backend.taskRun(project.id, chat.sessionId, agent?.text ?? prompt.text, options, images, files, agent?.id ?? null)
   } catch (error) {
     const backendError = error instanceof BackendError ? error : null
     if (backendError?.isTaskAlreadyRunning) {
@@ -2089,6 +2129,18 @@ async function patchConfig(values: JSONObject): Promise<void> {
   }
 }
 
+/// `config/get`: re-reads the configuration, e.g. for the Model settings,
+/// whose models.dev limits load in the background after `initialize`.
+async function refreshConfig(): Promise<void> {
+  if (!isReady(get())) return
+  try {
+    const result = await backend.configGet()
+    patch({ config: result, connection: { kind: 'ready', result } })
+  } catch {
+    // Keep what `initialize` reported.
+  }
+}
+
 // MARK: - MCP servers (Settings)
 
 /** Fetches every MCP server's state; the notification keeps it current afterwards. */
@@ -2231,6 +2283,9 @@ function reveal(path: string, project: ProjectState, action: PathAction, line: n
     }
     case 'copyPath':
       copyToPasteboard(absolute)
+      return
+    case 'copyRelativePath':
+      copyToPasteboard(relativePath(absolute, project.root))
       return
   }
 }
@@ -2981,6 +3036,7 @@ const actions: AppActions = {
   requestSuggestion,
   loadStarters,
   send,
+  sendToAgent,
   retry,
   cancelRunningTask,
   removeQueued,
@@ -3011,6 +3067,7 @@ const actions: AppActions = {
   rebuildIndex,
   runDoctor,
   patchConfig,
+  refreshConfig,
   refreshMcpStatus,
   reconnectMcp,
   loadMcpCatalog,

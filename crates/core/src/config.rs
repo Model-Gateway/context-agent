@@ -114,8 +114,15 @@ pub struct ModelConfig {
     pub base_url: String,
     pub api_key_env: String,
     pub transport: Transport,
+    /// The window used when `auto_context_window` is off, or when the
+    /// catalogue does not know the model.
     pub context_window: u32,
     pub max_output_tokens: u32,
+    /// The context window follows the model in use: its catalogue entry
+    /// (models.dev) wins over `context_window`, and `max_output_tokens` is
+    /// capped at the model's own output limit. Switching models switches
+    /// the window with it. See [`ModelConfig::effective_limits`].
+    pub auto_context_window: bool,
     pub request_timeout_secs: u64,
     /// Attempts after the first for one request to one model, on transient
     /// errors (rate limits, timeouts, connection failures, 5xx, broken
@@ -202,6 +209,8 @@ impl FallbackModel {
             transport: primary.transport,
             context_window: self.context_window.unwrap_or(primary.context_window),
             max_output_tokens: self.max_output_tokens.unwrap_or(primary.max_output_tokens),
+            // A fallback with a window of its own keeps it.
+            auto_context_window: primary.auto_context_window && self.context_window.is_none(),
             request_timeout_secs: self.request_timeout_secs.unwrap_or(primary.request_timeout_secs),
             max_retries: self.max_retries.unwrap_or(primary.max_retries),
             retry_base_delay_ms: primary.retry_base_delay_ms,
@@ -231,6 +240,7 @@ impl Default for ModelConfig {
             transport: Transport::ChatCompletions,
             context_window: 128_000,
             max_output_tokens: 16_000,
+            auto_context_window: true,
             request_timeout_secs: 180,
             max_retries: 3,
             retry_base_delay_ms: 500,
@@ -281,6 +291,27 @@ pub fn sanitize_header_value(value: &str) -> String {
 }
 
 impl ModelConfig {
+    /// The context window and output limit requests are sized for: with
+    /// `auto_context_window`, the model's catalogue window and the smaller
+    /// of `max_output_tokens` and the model's output limit; otherwise (or
+    /// for a model the catalogue does not know) the configured values. The
+    /// output limit always stays below the window.
+    pub fn effective_limits(&self) -> (u32, u32) {
+        let catalogue = if self.auto_context_window { crate::model::model_limits(&self.name, &self.base_url) } else { None };
+        Self::resolve_limits(self.context_window, self.max_output_tokens, catalogue)
+    }
+
+    fn resolve_limits(window: u32, max_output: u32, catalogue: Option<crate::model::ModelLimits>) -> (u32, u32) {
+        let catalogue = catalogue.unwrap_or_default();
+        let window = catalogue.context_window.filter(|w| *w > 0).unwrap_or(window).max(1);
+        let mut output = catalogue.max_output.filter(|o| *o > 0).map_or(max_output, |o| max_output.min(o));
+        if output >= window {
+            // A small model window: leave most of it to the prompt.
+            output = (window / 4).max(1);
+        }
+        (window, output)
+    }
+
     /// Read the API key from the configured environment variable.
     pub fn api_key(&self) -> Option<String> {
         if self.api_key_env.is_empty() {
@@ -1333,6 +1364,18 @@ fn apply_env_overrides(table: &mut toml::Table) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn effective_limits_follow_the_catalogue() {
+        use crate::model::ModelLimits;
+        let known = Some(ModelLimits { context_window: Some(1_000_000), max_output: Some(8_000) });
+        assert_eq!(super::ModelConfig::resolve_limits(128_000, 16_000, known), (1_000_000, 8_000));
+        assert_eq!(super::ModelConfig::resolve_limits(128_000, 16_000, None), (128_000, 16_000));
+        let small = Some(ModelLimits { context_window: Some(8_192), max_output: None });
+        assert_eq!(super::ModelConfig::resolve_limits(128_000, 16_000, small), (8_192, 2_048));
+        let window_only = Some(ModelLimits { context_window: Some(200_000), max_output: None });
+        assert_eq!(super::ModelConfig::resolve_limits(128_000, 16_000, window_only), (200_000, 16_000));
+    }
+
     use super::*;
 
     #[test]

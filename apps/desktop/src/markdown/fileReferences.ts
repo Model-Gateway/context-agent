@@ -16,7 +16,7 @@ import { parseInline, plainText } from './inline'
 import { RenderCache } from './renderCache'
 
 /** `PathAction` in AppState.swift (`revealInFinder` reads "Show in Explorer" on Windows). */
-export type PathAction = 'openInEditor' | 'showInChanges' | 'openWithEditor' | 'revealInFileManager' | 'copyPath'
+export type PathAction = 'openInEditor' | 'showInChanges' | 'openWithEditor' | 'revealInFileManager' | 'copyPath' | 'copyRelativePath'
 
 /** What a chip carries to the host: the resolved path and the `:line[:column]` / `#L42` it was written with. */
 export interface FileReference {

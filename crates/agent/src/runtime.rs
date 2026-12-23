@@ -1,6 +1,6 @@
 //! The execution loop (spec §10.1, §10.2, §10.6, §10.7).
 
-use crate::agents::{add_usage, AgentHost, AGENT_TOOLS};
+use crate::agents::{add_usage, AgentHost, AgentLink, AGENT_TOOLS};
 use crate::inbox::Inbox;
 use crate::repository::RepositoryContext;
 use crate::session::{SessionManager, TaskResolution};
@@ -232,6 +232,8 @@ pub struct AgentRuntime {
     /// Messages sent to the running turn ([`Inbox`]); a sub-agent's come
     /// from the lead agent's `send_input`.
     inbox: Option<Inbox>,
+    /// Where the owner reaches the running turn's sub-agents.
+    agent_link: Option<AgentLink>,
     /// The process's MCP servers; their tools join every run's tool set
     /// (read-only ones only for a run whose tool set cannot write).
     mcp: Option<Arc<McpManager>>,
@@ -243,6 +245,15 @@ struct CloseInbox(Inbox);
 impl Drop for CloseInbox {
     fn drop(&mut self) {
         self.0.close();
+    }
+}
+
+/// Cuts the owner's link to the run's agents when the run ends.
+struct DetachAgents(AgentLink);
+
+impl Drop for DetachAgents {
+    fn drop(&mut self) {
+        self.0.detach();
     }
 }
 
@@ -307,7 +318,7 @@ impl AgentRuntime {
         let sessions = SessionManager::new(ctx.clone());
         let tools = Arc::new(ToolRegistry::standard());
         let policy = ctx.policy.clone();
-        Self { ctx, provider, tools, policy, approvals: Arc::new(RememberingApprovals::new(approvals)), sessions, sink: None, cancel: CancellationToken::new(), options: RunOptions::default(), effort: None, agent_id: None, inbox: None, mcp: None }
+        Self { ctx, provider, tools, policy, approvals: Arc::new(RememberingApprovals::new(approvals)), sessions, sink: None, cancel: CancellationToken::new(), options: RunOptions::default(), effort: None, agent_id: None, inbox: None, agent_link: None, mcp: None }
     }
 
     /// The same runtime with the reasoning effort for its runs set to
@@ -353,6 +364,7 @@ impl AgentRuntime {
             effort: self.effort.clone(),
             agent_id: Some(String::new()),
             inbox: None,
+            agent_link: None,
             mcp: self.mcp.clone(),
         }
     }
@@ -360,7 +372,7 @@ impl AgentRuntime {
     /// The tool set for one run: the base registry, minus the web tools
     /// configuration turns off, plus the sub-agent tools (and the host
     /// their agents run on) when this run may deploy agents.
-    fn run_tools(&self) -> (Arc<ToolRegistry>, Option<Arc<AgentHost>>) {
+    fn run_tools(&self, with_agents: bool) -> (Arc<ToolRegistry>, Option<Arc<AgentHost>>) {
         let mut tools = self.tools.for_config(&self.ctx.config);
         if let Some(mcp) = &self.mcp {
             // A tool set that cannot write (an `explore` sub-agent's) gets
@@ -369,7 +381,7 @@ impl AgentRuntime {
             let extra = if read_only { mcp.read_only_tools() } else { mcp.tools() };
             tools = extra.into_iter().fold(tools, |tools, tool| tools.with_tool(tool));
         }
-        if !self.deploys_agents() {
+        if !(self.deploys_agents() || with_agents && self.agent_id.is_none()) {
             return (Arc::new(tools), None);
         }
         let agent = &self.ctx.config.agent;
@@ -405,8 +417,23 @@ impl AgentRuntime {
         self
     }
 
+    /// The user's messages to the running turn's sub-agents go through
+    /// `link` ([`AgentLink::send`]).
+    pub fn with_agent_link(mut self, link: AgentLink) -> Self {
+        self.agent_link = Some(link);
+        self
+    }
+
     pub fn with_options(mut self, options: RunOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Runs read the model, its limits and prices from `config` instead of
+    /// the configuration the repository context opened with (after a model
+    /// switch, say).
+    pub fn with_live_config(mut self, config: Arc<ctx_core::Config>) -> Self {
+        self.options.live_config = Some(config);
         self
     }
 
@@ -431,6 +458,7 @@ impl AgentRuntime {
             effort: self.effort.clone(),
             agent_id: self.agent_id.clone(),
             inbox: self.inbox.clone(),
+            agent_link: self.agent_link.clone(),
             mcp: self.mcp.clone(),
         }
     }
@@ -451,6 +479,7 @@ impl AgentRuntime {
             effort: self.effort.clone(),
             agent_id: self.agent_id.clone(),
             inbox: self.inbox.clone(),
+            agent_link: self.agent_link.clone(),
             mcp: self.mcp.clone(),
         }
     }
@@ -719,7 +748,20 @@ impl AgentRuntime {
 
     /// Run one user message, with the images and files sent along, to completion.
     pub async fn run_message(&self, session: &SessionRecord, user: UserMessage) -> Result<TaskOutcome> {
-        let message = user.text.as_str();
+        self.run_turn(session, user, None).await
+    }
+
+    /// A turn that is the user's message to sub-agent `agent` (id or name)
+    /// of this session: the lead model takes no step; the agent takes the
+    /// message up as a follow-up turn of its own conversation (a closed
+    /// agent is reopened) and its report ends the turn.
+    pub async fn run_agent_message(&self, session: &SessionRecord, agent: &str, user: UserMessage) -> Result<TaskOutcome> {
+        self.run_turn(session, user, Some(agent)).await
+    }
+
+    async fn run_turn(&self, session: &SessionRecord, mut user: UserMessage, to_agent: Option<&str>) -> Result<TaskOutcome> {
+        let message = user.text.clone();
+        let message = message.as_str();
         let started = Instant::now();
         // Other sessions of the project see this one as running until the
         // run ends, however it ends.
@@ -742,11 +784,22 @@ impl AgentRuntime {
                 _ = self.cancel.cancelled() => return Err(CtxError::Cancelled),
             }
         }
-        let (tools, agents) = self.run_tools();
+        let (tools, agents) = self.run_tools(to_agent.is_some());
         let TaskResolution { task, state, boundary, continued } = self.sessions.resolve_task(session, message)?;
         let task_id = TaskId::from_string(task.id.clone());
         if let Some(agents) = &agents {
             agents.restore(&SessionId::from_string(session.id.clone()), &task_id);
+        }
+        let _link = self.agent_link.clone().zip(agents.as_ref()).map(|(link, agents)| {
+            link.attach(agents);
+            DetachAgents(link)
+        });
+        // What the agent reads: the message with its attached files' text.
+        let for_agent = user.text_with_files();
+        if let Some(agent) = to_agent {
+            // What the conversation (and the lead, in later turns) keeps.
+            let name = agents.as_ref().and_then(|a| a.name_of(agent)).unwrap_or_else(|| agent.to_string());
+            user.text = format!("To {name}: {message}");
         }
         let metrics = MetricsCollector::new(self.ctx.stores.sessions.clone(), task_id.clone());
         let compacted_before = state.compacted_before;
@@ -783,6 +836,11 @@ impl AgentRuntime {
         self.emit(session, AgentEvent::Warning { task_id: task_id.clone(), message: format!("task boundary: {:?} ({:.0}%: {})", boundary.boundary, boundary.confidence * 100.0, boundary.rationale) }).await;
         self.transition(&mut run, ExecutionState::Preparing).await;
         self.append(&mut run, AgentMessage::User(user.clone())).await;
+        if let Some(agent) = to_agent {
+            self.persist_state(&run);
+            self.transition(&mut run, ExecutionState::Investigating).await;
+            return Ok(self.relay(&mut run, agent, &for_agent).await);
+        }
         self.resolve_mentions(&mut run, message).await;
 
         if self.options.proactive_retrieval {
@@ -840,6 +898,32 @@ impl AgentRuntime {
         Ok(outcome)
     }
 
+    /// The whole of a turn addressed to one sub-agent: hands it the user's
+    /// message, waits for its report and ends the turn with it.
+    async fn relay(&self, run: &mut RunState, agent: &str, message: &str) -> TaskOutcome {
+        let Some(agents) = run.agents.clone() else {
+            return self.finish(run, TaskStatus::Failed, "this session has no sub-agents".into()).await;
+        };
+        let report = match agents.ask(agent, message, &self.cancel).await {
+            Ok(report) => report,
+            Err(CtxError::Cancelled) => return self.finish(run, TaskStatus::Cancelled, "cancelled by the user".into()).await,
+            Err(e) => return self.finish(run, TaskStatus::Failed, e.to_string()).await,
+        };
+        for path in &report.modified_files {
+            run.state.note_file_modified(path.clone());
+            run.state.unvalidated_changes = true;
+            self.emit(&run.session, AgentEvent::FileChanged { task_id: run.task_id.clone(), path: path.clone(), kind: FileChangeKind::Modified }).await;
+        }
+        run.state.note_action(format!("agent {} ({}) {}: {}", report.name, report.mode.as_str(), report.status.as_str(), report.summary.chars().take(100).collect::<String>()));
+        for u in &report.unresolved {
+            run.state.note_unresolved(format!("{}: {u}", report.name));
+        }
+        let summary = if report.summary.trim().is_empty() { format!("{} did not report.", report.name) } else { report.summary.trim().to_string() };
+        // The lead reads the agent's answer in its conversation from here on.
+        self.append(run, AgentMessage::Assistant(AssistantMessage { text: Some(format!("{} replied:\n\n{summary}", report.name)), tool_calls: vec![], provider_metadata: None })).await;
+        self.finish(run, report.status, summary).await
+    }
+
     /// Validation is never required: a turn completes when the model stops,
     /// validated or not. It is blocked only when the model ran validation
     /// on the current state of the files in this turn and it failed.
@@ -851,9 +935,11 @@ impl AgentRuntime {
     }
 
     async fn step(&self, run: &mut RunState, tool_ctx: &ToolContext, repository_summary: &str, explanation: &Arc<RwLock<Option<ctx_context::ContextExplanation>>>, working_set: &Arc<RwLock<Vec<String>>>) -> Result<StepOutcome> {
-        let config = &self.ctx.config;
-        let model_window = config.model.context_window as usize;
-        let max_output = config.model.max_output_tokens as usize;
+        // The live configuration: a model or limit changed in the settings
+        // since the project opened applies from the next run on.
+        let config = self.live_config();
+        let (model_window, max_output) = config.model.effective_limits();
+        let (model_window, max_output) = (model_window as usize, max_output as usize);
         let mut dynamic = match self.options.max_steps.unwrap_or(config.agent.max_steps) {
             0 => format!("Task {} ({}), step {}. ", run.task_id.short(), run.state.category.as_str(), run.steps),
             max_steps => format!("Task {} ({}), step {}/{}. ", run.task_id.short(), run.state.category.as_str(), run.steps, max_steps),
@@ -1386,6 +1472,12 @@ impl AgentRuntime {
         }
         self.emit(&run.session, AgentEvent::Warning { task_id: run.task_id.clone(), message: format!("ModelGateway is still unavailable after {} minutes", GATEWAY_UPDATE_WAIT.as_secs() / 60) }).await;
         None
+    }
+
+    /// The configuration as of this run's start (`RunOptions::live_config`),
+    /// else the one the repository context opened with.
+    fn live_config(&self) -> &ctx_core::Config {
+        self.options.live_config.as_deref().unwrap_or(&self.ctx.config)
     }
 
     /// Where prices, spending limits and the billing endpoint are read from.

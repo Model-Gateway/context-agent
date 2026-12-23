@@ -275,8 +275,8 @@ pub async fn attach_referral(layout: &DataLayout, base_url: Option<&str>, body: 
     authed(layout, base_url, reqwest::Method::POST, "/api/device/referral/attach", Some(body), "gateway/referral/attach").await
 }
 
-/// `{request_id, reason, comment?}`: reports a finished response by the
-/// request id the gateway gave it; it counts against the route that served
+/// `{request_id, request_ids, reason, comment?}`: reports a finished response
+/// by the request id the gateway gave it, with those of its whole exchange; it counts against the route that served
 /// it (`POST /api/device/report`).
 pub async fn report(layout: &DataLayout, base_url: Option<&str>, body: Value) -> GatewayResult<Value> {
     authed(layout, base_url, reqwest::Method::POST, "/api/device/report", Some(body), "gateway/report").await

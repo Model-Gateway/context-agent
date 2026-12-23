@@ -291,7 +291,7 @@ function UserImageThumbnail({ path }: { path: string }) {
 
 export interface AssistantMessageViewProps {
   turn: AssistantTurn
-  /** The project of the run; null (previews, sub-agent views) hides Report. */
+  /** The project of the run; null hides Report (every message but the chat's last reply, previews, sub-agent views). */
   projectId?: string | null
 }
 
@@ -301,8 +301,9 @@ export interface AssistantMessageViewProps {
  * `CopyButton` for the raw markdown; the context menu offers Copy as
  * Markdown / Copy as plain text. While streaming a Braille spinner trails
  * the text, and a `ThinkingView` sits above the text whenever the turn
- * exposed reasoning. A finished message that went through ModelGateway shows
- * Report under it on hover (`ReportResponsePopover`).
+ * exposed reasoning. The chat's last reply, when it went through
+ * ModelGateway, shows Report under it on hover (`ReportResponsePopover`); the
+ * report covers the whole exchange.
  */
 export const AssistantMessageView = memo(function AssistantMessageView({ turn, projectId = null }: AssistantMessageViewProps) {
   const files = useFileReferences()
@@ -415,7 +416,7 @@ function ReportResponsePopover({ turn, projectId, onClose }: { turn: AssistantTu
     <div className={styles.reportPanel}>
       <div className={styles.reportHeader}>
         <span className={styles.reportTitle}>Report response</span>
-        <span className={styles.reportSubtitle}>ModelGateway counts it against the provider that served this message.</span>
+        <span className={styles.reportSubtitle}>Covers the whole exchange since your last message. ModelGateway counts it against the provider that served this reply.</span>
       </div>
       <RadioGroup value={reason} options={RESPONSE_REPORT_REASONS} onChange={setReason} aria-label="Reason" />
       <textarea

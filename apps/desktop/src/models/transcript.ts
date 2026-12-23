@@ -118,7 +118,7 @@ export interface AssistantTurn {
   /** True while reasoning deltas arrive and no text delta has arrived yet. */
   isThinking: boolean
   step: number
-  /** The run that produced this message; with `step` it names the model request a Report is filed against (`gateway/report`). */
+  /** The run that produced this message; with `step` it names the model request a Report is filed against (`gateway/report` adds the rest of the exchange). */
   taskId: string | null
   thinkingStarted: Date | null
   /** Seconds (Swift `TimeInterval`). */
@@ -146,6 +146,16 @@ export function makeAssistantTurn(fields: Partial<Omit<AssistantTurn, 'kind'>> =
 /** `AssistantTurn.reportKey`: names the model request behind the message across re-renders. */
 export function assistantTurnReportKey(turn: AssistantTurn): string {
   return `${turn.taskId ?? ''}#${turn.step}`
+}
+
+/** `Transcript.lastReplyId`: the last assistant message with text since the most recent message the user typed; null when that message has no reply. */
+export function lastReplyId(items: readonly TranscriptItem[]): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]
+    if (item?.kind === 'assistant' && item.text.length > 0) return item.id
+    if (item?.kind === 'user' && !item.isRuntime) return null
+  }
+  return null
 }
 
 /** `AssistantTurn.isEmpty`. */

@@ -1286,6 +1286,33 @@ fn git_actions_stage_commit_push_and_branches() {
     assert_eq!(status["behind"], 1, "{status}");
     let log = c.result("git/log", json!({"project_id": pid}));
     assert_eq!(log["commits"].as_array().unwrap().len(), 3);
+    let unpushed = c.result("git/log", json!({"project_id": pid, "unpushed": true}));
+    assert_eq!(unpushed["commits"].as_array().unwrap().len(), 1, "{unpushed}");
+    assert_eq!(unpushed["commits"][0]["subject"], "Update lib (amended)", "{unpushed}");
+    // The remote still has the commit that was amended: git's reason comes through.
+    let rejected = c.request("git/push", json!({"project_id": pid, "remote": "origin", "branch": branch}));
+    let message = rejected["error"]["message"].as_str().unwrap();
+    assert!(message.contains("non-fast-forward") && !message.contains("hint:"), "{rejected}");
+    // Pulling into a branch with commits of its own merges, though git has
+    // no setting for it (the temporary HOME has none either).
+    let before = c.result("git/log", json!({"project_id": pid}))["commits"][0]["hash"].as_str().unwrap().to_string();
+    std::fs::write(repo.path().join("own.txt"), "mine\n").unwrap();
+    c.result("git/commit", json!({"project_id": pid, "message": "Own work", "paths": ["own.txt"]}));
+    let other = tempfile::tempdir().unwrap();
+    git(other.path(), &["clone", "-q", "-b", &branch, bare.path().to_str().unwrap(), "."]);
+    git(other.path(), &["config", "user.name", "other"]);
+    git(other.path(), &["config", "user.email", "other@example.invalid"]);
+    std::fs::write(other.path().join("theirs.txt"), "theirs\n").unwrap();
+    git(other.path(), &["add", "theirs.txt"]);
+    git(other.path(), &["commit", "-qm", "Their work"]);
+    git(other.path(), &["push", "-q"]);
+    c.result("git/pull", p.clone());
+    assert!(repo.path().join("theirs.txt").exists());
+    assert_eq!(c.result("git/status", p.clone())["behind"], 0);
+    git(repo.path(), &["reset", "-q", "--hard", &before]);
+    // Amending without a message keeps the last one.
+    let kept = c.result("git/commit", json!({"project_id": pid, "message": "", "amend": true}));
+    assert_eq!(kept["subject"], "Update lib (amended)", "{kept}");
     let undone = c.result("git/undo_commit", p.clone());
     assert_eq!(undone["subject"], "Update lib (amended)", "{undone}");
     let status = c.result("git/status", p.clone());
@@ -1598,4 +1625,71 @@ fn forwarded_sign_in_reaches_a_host_without_touching_its_disk() {
     let kept = configured.result("auth/forward", bundle);
     assert_eq!(kept["model"]["base_url"], "https://api.openai.com/v1", "{kept}");
     assert_eq!(kept["model"]["key_forwarded"], false);
+}
+
+/// The file tree's operations: `file/create`, `file/move`, `file/copy` and
+/// `file/delete` stay inside the workspace, never replace what exists and
+/// leave the project folder and `.git` alone.
+#[test]
+fn file_tree_operations() {
+    let data = tempfile::tempdir().unwrap();
+    let repo = fixture();
+    let mut c = Client::spawn(data.path());
+    c.result("initialize", json!({}));
+    let info = c.result("project/open", json!({"path": repo.path()}));
+    let pid = info["project_id"].as_str().unwrap().to_string();
+    c.wait_notification(|n| is_notification(n, "index/ready", &pid));
+    let root = repo.path();
+
+    let created = c.result("file/create", json!({"project_id": pid, "path": "notes/todo.md"}));
+    assert_eq!(created, json!({"path": "notes/todo.md", "is_dir": false}));
+    assert_eq!(std::fs::read_to_string(root.join("notes/todo.md")).unwrap(), "");
+    let folder = c.result("file/create", json!({"project_id": pid, "path": "notes/drafts", "directory": true}));
+    assert_eq!(folder["is_dir"], true, "{folder}");
+    assert!(root.join("notes/drafts").is_dir());
+    let again = c.request("file/create", json!({"project_id": pid, "path": "notes/todo.md"}));
+    assert_eq!(again["error"]["data"]["kind"], "conflict", "{again}");
+
+    let moved = c.result("file/move", json!({"project_id": pid, "from": "notes/todo.md", "to": "notes/drafts/plan.md"}));
+    assert_eq!(moved["path"], "notes/drafts/plan.md", "{moved}");
+    assert!(!root.join("notes/todo.md").exists() && root.join("notes/drafts/plan.md").is_file());
+    let onto = c.request("file/move", json!({"project_id": pid, "from": "README.md", "to": "notes/drafts/plan.md"}));
+    assert_eq!(onto["error"]["data"]["kind"], "conflict", "a move replaces nothing: {onto}");
+    let inside = c.request("file/move", json!({"project_id": pid, "from": "notes", "to": "notes/drafts/notes"}));
+    assert_eq!(inside["error"]["data"]["kind"], "invalid_argument", "{inside}");
+    let missing = c.request("file/move", json!({"project_id": pid, "from": "nope.txt", "to": "still-nope.txt"}));
+    assert_eq!(missing["error"]["data"]["kind"], "not_found", "{missing}");
+
+    // A renamed source file leaves the index under its old path and enters it under the new one.
+    c.result("file/move", json!({"project_id": pid, "from": "src/lib.rs", "to": "src/math.rs"}));
+    let add = c.result("symbols/find", json!({"project_id": pid, "query": "add", "mode": "exact"}));
+    assert_eq!(add["symbols"][0]["path"], "src/math.rs", "{add}");
+    assert_eq!(add["symbols"].as_array().unwrap().len(), 1, "{add}");
+
+    let copy = c.result("file/copy", json!({"project_id": pid, "from": "README.md"}));
+    assert_eq!(copy["path"], "README copy.md", "{copy}");
+    let second = c.result("file/copy", json!({"project_id": pid, "from": "README.md"}));
+    assert_eq!(second["path"], "README copy 2.md", "{second}");
+    assert_eq!(std::fs::read(root.join("README copy.md")).unwrap(), std::fs::read(root.join("README.md")).unwrap());
+    let tree = c.result("file/copy", json!({"project_id": pid, "from": "notes"}));
+    assert_eq!(tree, json!({"path": "notes copy", "is_dir": true}));
+    assert!(root.join("notes copy/drafts/plan.md").is_file());
+
+    let deleted = c.result("file/delete", json!({"project_id": pid, "path": "notes copy"}));
+    assert_eq!(deleted["is_dir"], true, "{deleted}");
+    assert!(!root.join("notes copy").exists());
+    c.result("file/delete", json!({"project_id": pid, "path": "README copy 2.md"}));
+    assert!(!root.join("README copy 2.md").exists());
+
+    for (method, params) in [
+        ("file/delete", json!({"project_id": pid, "path": "."})),
+        ("file/delete", json!({"project_id": pid, "path": root})),
+        ("file/delete", json!({"project_id": pid, "path": ".git"})),
+        ("file/create", json!({"project_id": pid, "path": "../outside.txt"})),
+        ("file/move", json!({"project_id": pid, "from": "README.md", "to": "../../outside.md"})),
+    ] {
+        let refused = c.request(method, params.clone());
+        assert_eq!(refused["error"]["code"], -32000, "{method} {params}: {refused}");
+    }
+    assert!(root.join("README.md").is_file() && root.is_dir());
 }

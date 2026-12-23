@@ -304,6 +304,15 @@ impl ctx_core::EffortLookup for ModelsDevIndex {
     }
 }
 
+impl ctx_core::LimitsLookup for ModelsDevIndex {
+    fn limits(&self, model: &str, base_url: &str) -> Option<ctx_core::ModelLimits> {
+        let info = self.info(model, base_url)?;
+        let clamp = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+        let limits = ctx_core::ModelLimits { context_window: info.context_window.map(clamp), max_output: info.max_output.map(clamp) };
+        (limits.context_window.is_some() || limits.max_output.is_some()).then_some(limits)
+    }
+}
+
 /// Lowercased, scheme and trailing slashes dropped.
 fn normalized_url(url: &str) -> String {
     let s = url.trim().to_lowercase();

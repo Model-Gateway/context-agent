@@ -27,6 +27,12 @@
 //! turns ago. Only their turns are bound to a run: the ones still working
 //! when it ends are stopped (and can be messaged again later), and
 //! `close_agent` retires an agent for good (`metadata.closed`).
+//!
+//! The user can message an agent too, whether it works or has reported
+//! (or was closed: their message reopens it). While the lead's turn runs
+//! the message goes through the run's [`AgentLink`]; afterwards it is a
+//! turn of its own ([`AgentRuntime::run_agent_message`]) in which only the
+//! agent works.
 
 use crate::inbox::Inbox;
 use crate::runtime::{AgentRuntime, RunOptions};
@@ -62,6 +68,39 @@ const ACTIVITY_LINES: usize = 12;
 /// How long closing an agent waits for its turn to wind down.
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 
+/// What an agent reads in front of a message the user sent it directly.
+const FROM_USER: &str = "Message from the user (sent to you directly):";
+
+/// Where the owner of a run reaches the run's sub-agents: the runtime
+/// attaches the run's agents when it starts and the link goes dead when
+/// the run ends.
+#[derive(Clone, Default)]
+pub struct AgentLink(Arc<Mutex<Option<Arc<AgentHost>>>>);
+
+impl AgentLink {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Hands the user's `message` to agent `id` (or name) of the running
+    /// turn: a working agent reads it before its next step, one that has
+    /// reported or was closed takes it up as a follow-up turn. `Ok(false)`
+    /// when no run with agents is accepting messages (none started, it
+    /// deploys none, or it is ending); an unknown agent is an error.
+    pub fn send(&self, id: &str, message: &str) -> Result<bool> {
+        let Some(host) = self.0.lock().clone() else { return Ok(false) };
+        Ok(host.user_send(id, message)?.is_some())
+    }
+
+    pub(crate) fn attach(&self, host: &Arc<AgentHost>) {
+        *self.0.lock() = Some(host.clone());
+    }
+
+    pub(crate) fn detach(&self) {
+        *self.0.lock() = None;
+    }
+}
+
 /// The agents of one lead run and everything needed to run them.
 pub(crate) struct AgentHost {
     /// A clone of the lead runtime (shared repository, provider, policy and
@@ -78,6 +117,8 @@ pub(crate) struct AgentHost {
     /// Agent turns that may work at the same time.
     slots: Arc<Semaphore>,
     agents: Mutex<Vec<Arc<Agent>>>,
+    /// Set when the run ends: no agent turn starts afterwards.
+    ended: Mutex<bool>,
     /// Bumped whenever an agent's phase changes, for `wait_agents`.
     changed: watch::Sender<u64>,
 }
@@ -169,7 +210,7 @@ impl Agent {
                 format!("→ {name} {}", clip(&arguments.to_string(), 100))
             }
             AgentEvent::ToolCallFinished { success, summary, .. } => format!("  {} {}", if *success { "✓" } else { "✗" }, clip(summary, 100)),
-            AgentEvent::Steered { text, .. } => format!("← message from the lead: {}", clip(text, 100)),
+            AgentEvent::Steered { text, .. } => format!("← message: {}", clip(text, 100)),
             AgentEvent::ModelResponse { text: Some(text), .. } if !text.trim().is_empty() => {
                 s.text = text.trim().to_string();
                 return;
@@ -187,7 +228,7 @@ impl AgentHost {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(parent: AgentRuntime, sink: Option<mpsc::Sender<AgentEvent>>, events: EventLog, store: Arc<SessionStore>, model: String, max_parallel: usize, max_per_call: usize, max_steps: u32) -> Self {
         let cancel = parent.cancel_token();
-        Self { parent, sink, events, store, model, max_per_call, max_steps, cancel, slots: Arc::new(Semaphore::new(max_parallel.max(1))), agents: Mutex::new(Vec::new()), changed: watch::channel(0).0 }
+        Self { parent, sink, events, store, model, max_per_call, max_steps, cancel, slots: Arc::new(Semaphore::new(max_parallel.max(1))), agents: Mutex::new(Vec::new()), ended: Mutex::new(false), changed: watch::channel(0).0 }
     }
 
     /// The lead agent's tools for deploying and talking to agents.
@@ -253,6 +294,7 @@ impl AgentHost {
     /// Stops every agent when the lead's run ends and hands back the
     /// reports the lead never collected (their usage still counts).
     pub(crate) async fn shutdown(&self) -> Vec<AgentReport> {
+        *self.ended.lock() = true;
         let agents = self.agents.lock().clone();
         let mut tasks = Vec::new();
         for agent in &agents {
@@ -360,6 +402,50 @@ impl AgentHost {
                 Ok("its turn is ending; it takes up your message in its next turn")
             }
         }
+    }
+
+    /// Hands the user's own `message` to agent `key`, reopening it when it
+    /// was closed. `None` when the run has ended.
+    fn user_send(self: &Arc<Self>, key: &str, message: &str) -> Result<Option<Arc<Agent>>> {
+        // Held to the end: a turn started here is one `shutdown` stops.
+        let ended = self.ended.lock();
+        if *ended {
+            return Ok(None);
+        }
+        let agent = self.find(key)?;
+        self.reopen(&agent);
+        self.send(&agent, format!("{FROM_USER}\n\n{}", message.trim()), false)?;
+        Ok(Some(agent))
+    }
+
+    /// Makes a closed agent idle again (and its session no longer closed).
+    fn reopen(&self, agent: &Agent) {
+        let mut s = agent.state.lock();
+        if s.phase != Phase::Closed {
+            return;
+        }
+        if let Ok(Some(mut session)) = self.store.get_session(&agent.session_id) {
+            if session.metadata.as_object_mut().is_some_and(|meta| meta.remove("closed").is_some()) {
+                if let Err(e) = self.store.set_session_metadata(&session.id, &session.metadata) {
+                    tracing::warn!(error = %e, "could not record that the agent was reopened");
+                }
+            }
+        }
+        s.phase = Phase::Idle;
+    }
+
+    /// `name` of agent `key`, when the session has it.
+    pub(crate) fn name_of(&self, key: &str) -> Option<String> {
+        self.find(key).ok().map(|a| a.name.clone())
+    }
+
+    /// The user's `message` to agent `key` as a turn of its own: the agent
+    /// takes it up and this waits for its report.
+    pub(crate) async fn ask(self: &Arc<Self>, key: &str, message: &str, cancel: &CancellationToken) -> Result<AgentReport> {
+        let agent = self.user_send(key, message)?.ok_or(CtxError::Cancelled)?;
+        self.wait(std::slice::from_ref(&agent), true, None, cancel).await?;
+        let report = agent.state.lock().latest.clone();
+        report.ok_or_else(|| CtxError::tool(format!("{} [{}] never reported", agent.name, agent.id)))
     }
 
     /// Waits until every one of `agents` has settled, or with `all` false
@@ -504,7 +590,7 @@ async fn run_turn(host: &Arc<AgentHost>, agent: &Arc<Agent>, message: &str, canc
         // The prompt view shows the lead agent's prompt only.
         debug_prompt: false,
         instructions: Some(format!(
-            "You are the sub-agent `{}` ({}) deployed by a lead agent, working inside its task. Follow only your brief and the lead agent's messages, which may arrive while you work. {} \
+            "You are the sub-agent `{}` ({}) deployed by a lead agent, working inside its task. Follow only your brief and the messages of the lead agent or the user, which may arrive while you work. {} \
              Do not ask the user questions: decide, or report what you could not decide. Finish with a concise report the lead agent can act on: \
              what you found or did, the files you changed, what you verified, and open questions.",
             agent.name,
@@ -516,7 +602,13 @@ async fn run_turn(host: &Arc<AgentHost>, agent: &Arc<Agent>, message: &str, canc
         )),
         ..host.parent.options().clone()
     };
-    let child = host.parent.child(tools, tx, cancel, options).with_inbox(agent.inbox.clone());
+    let child = {
+        let runtime = host.parent.child(tools, tx, cancel, options).with_inbox(agent.inbox.clone());
+        match agent.mode {
+            AgentMode::Explore => runtime.with_reasoning_effort(Some(ctx_core::ReasoningEffort::level("low"))),
+            AgentMode::Implement => runtime,
+        }
+    };
     let forwarder = tokio::spawn(forward(host.clone(), agent.clone(), rx, message.to_string()));
     let outcome = child.run(&session, message).await;
     drop(child);

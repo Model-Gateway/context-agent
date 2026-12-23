@@ -202,6 +202,34 @@ pub fn effort_levels(model: &str, base_url: &str) -> Option<Vec<String>> {
     lookup?.effort_levels(model, base_url)
 }
 
+/// A model's own token limits, as a catalogue lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ModelLimits {
+    pub context_window: Option<u32>,
+    pub max_output: Option<u32>,
+}
+
+/// A catalogue of each model's context window and output limit.
+pub trait LimitsLookup: Send + Sync {
+    /// The limits of `model` as served from `base_url`; `None` when the
+    /// catalogue does not know the model.
+    fn limits(&self, model: &str, base_url: &str) -> Option<ModelLimits>;
+}
+
+static LIMITS_LOOKUP: RwLock<Option<Arc<dyn LimitsLookup>>> = RwLock::new(None);
+
+/// Installs (or replaces) the process-wide limits catalogue (the frontends
+/// install models.dev's).
+pub fn install_limits_lookup(lookup: Arc<dyn LimitsLookup>) {
+    *LIMITS_LOOKUP.write().unwrap_or_else(|e| e.into_inner()) = Some(lookup);
+}
+
+/// [`LimitsLookup::limits`] of the installed catalogue.
+pub fn model_limits(model: &str, base_url: &str) -> Option<ModelLimits> {
+    let lookup = LIMITS_LOOKUP.read().unwrap_or_else(|e| e.into_inner()).clone();
+    lookup?.limits(model, base_url)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolChoice {

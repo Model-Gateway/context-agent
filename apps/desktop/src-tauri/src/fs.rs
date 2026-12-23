@@ -388,6 +388,13 @@ pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
     .await
 }
 
+/// `fs_move_to_trash({ path })`: the Recycle Bin / Trash, so a file deleted
+/// from the Files tab can be put back.
+#[tauri::command]
+pub async fn fs_move_to_trash(path: String) -> Result<(), String> {
+    blocking(move || trash::delete(&path).map_err(|error| format!("Could not move {path} to the trash: {error}"))).await
+}
+
 /// `open_with_default_app({ path })`.
 #[tauri::command]
 pub async fn open_with_default_app(path: String) -> Result<(), String> {

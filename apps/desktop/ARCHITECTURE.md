@@ -66,7 +66,7 @@ apps/desktop/
     src/secrets.rs                         # F1  keyring: service "dev.contextagent.desktop", account = env var name
     src/terminal.rs                        # F6  portable-pty sessions (ConPTY on Windows) ↔ xterm.js; `ssh -t` shells for projects on a host
     src/browser.rs                         # F6  child webview per project for the Browser tab + the agent's browser tool
-    src/fs.rs                              # F1  list_dir (file tree), read_text_file (attachments), reveal, open_with
+    src/fs.rs                              # F1  list_dir (file tree), read_text_file (attachments), reveal, open_with, move_to_trash (Files tab delete)
     src/selftest.rs                        # F1  --mock / --project / --autotest parsing (LaunchOptions)
     src/updater.rs                         # self-updates (Updater.swift): schedule, feed, download, install on quit; see "Updates"
   src/

@@ -9,6 +9,8 @@
 
 use super::*;
 use crate::gateway::{self, GatewayError};
+use ctx_core::Timestamp;
+use ctx_storage::ModelRequestRecord;
 
 #[derive(Deserialize)]
 pub(super) struct GatewayDeviceStartParams {
@@ -52,7 +54,8 @@ pub(super) struct GatewayBillingParams {
     pub(super) body: serde_json::Map<String, Value>,
 }
 
-/// `gateway/report`: one assistant message of a run, by its task and step.
+/// `gateway/report`: the exchange that ended in one assistant message, named
+/// by its task and step.
 #[derive(Deserialize)]
 pub(super) struct GatewayReportParams {
     pub(super) project_id: String,
@@ -215,21 +218,24 @@ impl Server {
         Ok(gateway::attach_referral(&self.layout(), params.base_url.as_deref(), Value::Object(params.body)).await?)
     }
 
-    /// `gateway/report`: reports the response of a run's step to the gateway
-    /// that served it. The step's last model request that carried a gateway
-    /// request id is the one reported; a step that did not go through the
-    /// gateway is `-32602`.
+    /// `gateway/report`: reports a run's reply to the gateway that served it.
+    /// `request_id` is the step's last model request that carried a gateway
+    /// request id; a step that did not go through the gateway is `-32602`.
+    /// `request_ids` lists every request of the exchange (the task's latest
+    /// run up to that reply), oldest first.
     pub(super) async fn gateway_report(&self, params: GatewayReportParams) -> RpcResult<Value> {
         Self::check_base_url(params.base_url.as_deref())?;
         let project = self.project(&params.project_id)?;
         let (task_id, step) = (params.task_id.clone(), params.step);
-        let request_id = blocking(move || {
-            let requests = project.ctx.stores.sessions.model_requests_for_task(&task_id)?;
-            Ok(requests.into_iter().rev().filter(|r| r.step == step).find_map(|r| r.gateway_request_id.filter(|id| !id.is_empty())))
+        let request_ids = blocking(move || {
+            let sessions = &project.ctx.stores.sessions;
+            let requests = sessions.model_requests_for_task(&task_id)?;
+            let run_started = sessions.last_event_of_kind(&task_id, "task_started")?.map(|e| e.created_at);
+            Ok(exchange_request_ids(requests, step, run_started))
         })
-        .await?
-        .ok_or_else(|| RpcError::invalid_params("this response did not come through ModelGateway"))?;
-        let body = json!({"request_id": request_id, "reason": params.reason, "comment": params.comment.unwrap_or_default()});
+        .await?;
+        let request_id = request_ids.last().ok_or_else(|| RpcError::invalid_params("this response did not come through ModelGateway"))?;
+        let body = json!({"request_id": request_id, "request_ids": request_ids, "reason": params.reason, "comment": params.comment.unwrap_or_default()});
         Ok(gateway::report(&self.layout(), params.base_url.as_deref(), body).await?)
     }
 
@@ -243,9 +249,40 @@ impl Server {
     }
 }
 
+/// The gateway request ids of the exchange whose reply is `step`, oldest
+/// first and ending with the reply's own: the requests made since
+/// `run_started` (a continued task keeps those of its earlier runs). Empty
+/// when the reply itself did not come through the gateway.
+fn exchange_request_ids(mut requests: Vec<ModelRequestRecord>, step: u32, run_started: Option<Timestamp>) -> Vec<String> {
+    let through_gateway = |r: &ModelRequestRecord| r.gateway_request_id.as_deref().is_some_and(|id| !id.is_empty());
+    let Some(reply) = requests.iter().rposition(|r| r.step == step && through_gateway(r)) else { return Vec::new() };
+    requests.truncate(reply + 1);
+    requests
+        .into_iter()
+        .enumerate()
+        .filter(|(index, r)| through_gateway(r) && (*index == reply || run_started.is_none_or(|start| r.created_at >= start)))
+        .filter_map(|(_, r)| r.gateway_request_id)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_covers_the_latest_run_up_to_the_reply() {
+        let start = ctx_core::now();
+        let request = |step: u32, seconds: i64, id: Option<&str>| ModelRequestRecord {
+            id: None, task_id: Some("t1".into()), session_id: Some("s1".into()), step, provider: "p".into(), model: "m".into(),
+            prompt_tokens: None, completion_tokens: None, cached_tokens: None, usage_source: None, latency_ms: 1, finish_reason: None, error: None,
+            created_at: start + chrono::Duration::seconds(seconds), cost_usd: None, gateway_request_id: id.map(str::to_string),
+        };
+        let requests = vec![request(1, -9, Some("old")), request(1, 1, Some("a")), request(2, 2, None), request(2, 3, Some("b")), request(3, 4, Some("c"))];
+        assert_eq!(exchange_request_ids(requests.clone(), 3, Some(start)), ["a", "b", "c"]);
+        assert_eq!(exchange_request_ids(requests.clone(), 2, Some(start)), ["a", "b"]);
+        assert!(exchange_request_ids(requests, 4, Some(start)).is_empty());
+        assert!(exchange_request_ids(vec![request(1, 1, None)], 1, Some(start)).is_empty());
+    }
 
     #[test]
     fn origin_errors_are_invalid_params() {

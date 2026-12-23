@@ -721,6 +721,13 @@ export interface ModelSettings {
   credential?: string | null
   /** The key is the app's sign-in forwarded to a remote host (`auth/forward`), not one of the host's own. */
   key_forwarded?: boolean
+  /** `model.auto_context_window`: the window follows the model's models.dev entry. Absent from a ctx that predates it. */
+  auto_context_window?: boolean
+  /** The model's window as models.dev lists it; null when unknown. */
+  catalog_context_window?: number | null
+  /** What runs are sized for (the catalogue's or the configured values). */
+  effective_context_window?: number
+  effective_max_output_tokens?: number
 }
 
 /** `PermissionSettings`: the user-level `[permissions]` table. */
@@ -1763,6 +1770,13 @@ export interface FileContent {
 }
 
 /** `FileWriteResult` (`file/write`). */
+/// What `file/create`, `file/move`, `file/copy` and `file/delete` answer:
+/// the entry's (new) repository-relative path.
+export interface FileEntryResult {
+  path: string
+  is_dir: boolean
+}
+
 export interface FileWriteResult {
   path: string
   hash: string

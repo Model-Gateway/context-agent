@@ -16,7 +16,7 @@ use std::time::Duration;
 const COSTS_BATCH: usize = 200;
 
 /// Installs the gateway biller now and the models.dev prices (and each
-/// model's reasoning-effort values) once loaded (the disk cache when fresh,
+/// model's reasoning-effort values and token limits) once loaded (the disk cache when fresh,
 /// else a fetch in the background).
 pub fn install(config: &Config) {
     ctx_core::pricing::install_biller(Arc::new(GatewayBiller));
@@ -25,7 +25,8 @@ pub fn install(config: &Config) {
         if let Some(index) = models_dev::load(&config).await {
             let index = Arc::new(index);
             ctx_core::pricing::install_price_lookup(Arc::new(ModelsDevPrices(index.clone())));
-            ctx_core::install_effort_lookup(index);
+            ctx_core::install_effort_lookup(index.clone());
+            ctx_core::install_limits_lookup(index);
         }
     });
 }

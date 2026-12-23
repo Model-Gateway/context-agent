@@ -586,6 +586,11 @@ export function ModelSettingsSection() {
     // `modelKey` is the Equatable value of `model`.
   }, [modelKey])
 
+  // The models.dev limits load after `initialize`: fetch them on opening.
+  useEffect(() => {
+    if (ready) void useApp.getState().refreshConfig()
+  }, [ready])
+
   const { draft, synced } = form
   const isDirty = synced !== null && modelDraftIsDirty(draft, synced)
 
@@ -610,7 +615,7 @@ export function ModelSettingsSection() {
       return
     }
     if (Object.keys(prepared.values).length === 0) return
-    void apply(prepared.values, 'Saved. Idle projects use the new model now; the context window and max output tokens apply when a project is reopened.')
+    void apply(prepared.values, 'Saved. The next task in every project uses it.')
   }
 
   const revert = () => {
@@ -643,30 +648,48 @@ export function ModelSettingsSection() {
     void apply({ 'model.reasoning_effort': value.length === 0 ? null : value }, 'Reasoning effort saved.')
   }
 
+  const auto = config.model.auto_context_window
+  const catalogWindow = config.model.catalog_context_window ?? null
+  const setAuto = (value: boolean) => {
+    if (value === auto) return
+    void apply({ 'model.auto_context_window': value }, value ? 'The context window now follows the model.' : 'The context window is now the number set here.')
+  }
+  const effectiveOutput = config.model.effective_max_output_tokens
+  const outputCaption = effectiveOutput !== undefined && effectiveOutput < config.model.max_output_tokens ? `tokens (${effectiveOutput.toLocaleString()} for this model)` : 'tokens'
+
   return (
     <SettingsPage>
       <SettingsGroup
         title="Model"
         footer={
           routingActive
-            ? 'Requests go through ModelGateway, which serves the models of its catalogue under their own names. Saving rewrites ~/.context-agent/config.toml; idle projects use the new model at once, running ones after their task finishes.'
-            : 'Saving rewrites ~/.context-agent/config.toml; idle projects use the new model at once, running ones after their task finishes. The endpoint and its key are on the BYOK tab.'
+            ? "Requests go through ModelGateway, which serves the models of its catalogue under their own names. Saving rewrites ~/.context-agent/config.toml; every project's next task uses it, while a running task finishes as it started."
+            : "Saving rewrites ~/.context-agent/config.toml; every project's next task uses it, while a running task finishes as it started. The endpoint and its key are on the BYOK tab."
         }
       >
         <SettingsRow label="Model name">
           <TextField placeholder="gpt-4.1" aria-label="Model name" value={draft.name} onChange={(name) => setDraft({ name })} onSubmit={save} />
         </SettingsRow>
         <SettingsRow label="Context window">
-          <span className={styles.fieldWithUnit}>
-            <TextField
-              placeholder="128000"
-              aria-label="Context window"
-              width={120}
-              value={draft.contextWindow}
-              onChange={(contextWindow) => setDraft({ contextWindow })}
-              onSubmit={save}
-            />
-            <span className={styles.caption}>tokens</span>
+          <span className={styles.contextWindow}>
+            {auto !== undefined ? <Toggle label="Match the model" checked={auto} onChange={setAuto} disabled={saving || !ready} /> : null}
+            {auto === true && catalogWindow !== null ? (
+              <span className={styles.caption}>
+                {catalogWindow.toLocaleString()} tokens, from models.dev for {config.model.name}
+              </span>
+            ) : (
+              <span className={styles.fieldWithUnit}>
+                <TextField
+                  placeholder="128000"
+                  aria-label="Context window"
+                  width={120}
+                  value={draft.contextWindow}
+                  onChange={(contextWindow) => setDraft({ contextWindow })}
+                  onSubmit={save}
+                />
+                <span className={styles.caption}>{auto === true ? 'tokens (models.dev does not list this model)' : 'tokens'}</span>
+              </span>
+            )}
           </span>
         </SettingsRow>
         <SettingsRow label="Max output">
@@ -679,7 +702,7 @@ export function ModelSettingsSection() {
               onChange={(maxOutputTokens) => setDraft({ maxOutputTokens })}
               onSubmit={save}
             />
-            <span className={styles.caption}>tokens</span>
+            <span className={styles.caption}>{outputCaption}</span>
           </span>
         </SettingsRow>
         <SettingsRow label="Reasoning effort">
