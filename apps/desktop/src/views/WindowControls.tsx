@@ -55,21 +55,17 @@ export function WindowControls() {
   )
 }
 
-/// The Windows caption glyphs are 10 px with 1 px lines; each glyph gets the
-/// Icon size and stroke that land there (the Icon draws lucide's 20-unit
-/// live area into its box, so the stroke is in lucide's 24-unit grid).
-const GLYPHS: Partial<Record<IconName, { size: number; strokeWidth: number }>> = {
-  windowMinimize: { size: 11.7, strokeWidth: 1.7 },
-  windowMaximize: { size: 10.8, strokeWidth: 1.85 },
-  windowRestore: { size: 10.8, strokeWidth: 1.85 },
-  close: { size: 16.7, strokeWidth: 1.2 },
-}
+/// The Windows caption glyphs are 10 px with 1 px lines: the size that draws
+/// each lucide outline 10 px across.
+const GLYPH_SIZES = { windowMinimize: 14.3, windowMaximize: 11, windowRestore: 10, close: 16.7 } satisfies Partial<Record<IconName, number>>
 
-function CaptionButton({ icon, label, danger = false, onClick }: { icon: IconName; label: string; danger?: boolean; onClick: () => void }) {
+function CaptionButton({ icon, label, danger = false, onClick }: { icon: keyof typeof GLYPH_SIZES; label: string; danger?: boolean; onClick: () => void }) {
+  const size = GLYPH_SIZES[icon]
   return (
-    <Tooltip content={label} placement="bottom" delay={700}>
+    <Tooltip content={label} delay={700}>
       <button type="button" className={[styles.button, danger ? styles.close : ''].filter(Boolean).join(' ')} aria-label={label} onClick={onClick}>
-        <Icon name={icon} size={GLYPHS[icon]?.size ?? 10.8} strokeWidth={GLYPHS[icon]?.strokeWidth ?? 1.85} />
+        {/* Line widths are in lucide's units, 20 of them across the glyph's box. */}
+        <Icon name={icon} size={size} style={{ strokeWidth: 20 / size }} />
       </button>
     </Tooltip>
   )

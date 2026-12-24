@@ -1,0 +1,289 @@
+/* EditorModeView (Views/Editor/EditorModeView.swift). */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+}
+
+/* MARK: Panes */
+
+.panes {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.centre {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stage {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.slot {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.animating {
+  transition:
+    width 200ms ease-in-out,
+    height 200ms ease-in-out;
+}
+
+/* The content keeps its size, held at the edge it does not slide from. */
+.pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.leading .pane {
+  top: 0;
+  bottom: 0;
+  right: 0;
+}
+
+.trailing .pane {
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.bottom .pane {
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+/* The hairline towards the centre, over the pane's own backgrounds. */
+.pane::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.leading .pane::after {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+}
+
+.trailing .pane::after {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+}
+
+.bottom .pane::after {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+/* MARK: Icon rail */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 44px;
+  padding: 8px 0;
+  background: var(--surface-sunken);
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+.railSpacer {
+  flex: 1 1 0;
+}
+
+.railButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-tertiary);
+}
+
+.railButton:hover {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+
+.railHighlighted,
+.railHighlighted:hover {
+  color: var(--text-primary);
+  background: var(--border);
+}
+
+.badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* MARK: Chat */
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.chatHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 38px;
+  padding: 0 7px 0 16px;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.chatTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.chatTitleText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.chatSpacer {
+  flex: 1 0 4px;
+}
+
+.chatContent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* MARK: Status bar */
+
+.statusBar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 0 0 26px;
+  padding: 0 14px;
+  overflow: hidden;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 1px 0 var(--border);
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.statusBar > * {
+  flex: 0 0 auto;
+}
+
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.problems {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.problem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+/* Gives way first. */
+.statusBar > .symbol {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.statusBar > .statusSpacer {
+  flex: 1 1 0;
+}
+
+.position {
+  font-variant-numeric: tabular-nums;
+}
+
+.tertiary {
+  color: var(--text-tertiary);
+}

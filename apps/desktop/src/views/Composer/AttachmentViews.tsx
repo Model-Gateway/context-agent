@@ -6,10 +6,11 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { IconButton } from '../../components/IconButton'
+import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { Tooltip } from '../../components/Tooltip'
 import { attachmentName, loadAttachmentPreview, type AttachmentPreview, type ComposerAttachment } from '../../models/attachments'
 import { fileType, Icon, type IconName } from '../../theme/icons'
-import { FloatingCard, MiddleText } from './ModelHoverCard'
+import { HoverCard } from './HoverCard'
 import styles from './AttachmentViews.module.css'
 
 /** The rest before a chip floats its card, so sweeping across the row stays quiet. */
@@ -27,7 +28,7 @@ function AttachmentGlyph({ attachment, size }: { attachment: ComposerAttachment;
       style={{ width: size, height: size, color: attachment.isDirectory ? 'var(--accent)' : 'var(--text-tertiary)' }}
       aria-hidden="true"
     >
-      <Icon name={attachmentIcon(attachment)} size={size} strokeWidth={1.75} />
+      <Icon name={attachmentIcon(attachment)} size={size} />
     </span>
   )
 }
@@ -117,7 +118,8 @@ const AttachmentChip = memo(function AttachmentChip({ attachment, onRemove }: At
 
   return (
     <>
-      <Tooltip content={attachment.path}>
+      {/* Above: the preview card floats below. */}
+      <Tooltip content={attachment.path} placement="top">
         <div
           ref={chipRef}
           className={[styles.chip, hovering ? styles.chipHover : ''].filter(Boolean).join(' ')}
@@ -132,7 +134,7 @@ const AttachmentChip = memo(function AttachmentChip({ attachment, onRemove }: At
           ) : (
             <AttachmentGlyph attachment={attachment} size={16} />
           )}
-          <MiddleText className={styles.chipName} text={name} />
+          <MiddleTruncate natural className={styles.chipName} text={name} />
           <IconButton
             icon="close"
             label={`Remove ${name}`}
@@ -145,9 +147,9 @@ const AttachmentChip = memo(function AttachmentChip({ attachment, onRemove }: At
         </div>
       </Tooltip>
       {cardShown && chipRef.current ? (
-        <FloatingCard anchor={chipRef.current} placement="below">
+        <HoverCard anchor={chipRef.current}>
           <AttachmentHoverCard attachment={attachment} preview={preview} />
-        </FloatingCard>
+        </HoverCard>
       ) : null}
     </>
   )
@@ -195,9 +197,9 @@ export function AttachmentHoverCard({ attachment, preview }: AttachmentHoverCard
             {body.entries.map((entry, index) => (
               <div key={`${index}-${entry.name}`} className={styles.entry}>
                 <span className={styles.entryIcon} aria-hidden="true">
-                  <Icon name={entry.isDirectory ? 'folder' : 'file'} size={10} strokeWidth={2} />
+                  <Icon name={entry.isDirectory ? 'folder' : 'file'} size={10} />
                 </span>
-                <MiddleText className={styles.entryName} text={entry.name} />
+                <MiddleTruncate natural className={styles.entryName} text={entry.name} />
               </div>
             ))}
             {body.more > 0 ? <div className={styles.more}>+{body.more} more</div> : null}
@@ -222,7 +224,7 @@ export function AttachmentDropHighlight({ visible = true }: AttachmentDropHighli
   return (
     <div className={[styles.dropHighlight, visible ? styles.dropVisible : ''].filter(Boolean).join(' ')} aria-hidden="true">
       <span className={styles.dropLabel}>
-        <Icon name="paperclip" size={12.5} strokeWidth={2} />
+        <Icon name="paperclip" size={12.5} />
         Drop to attach
       </span>
     </div>

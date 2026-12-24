@@ -3,23 +3,24 @@ import { createPortal } from 'react-dom'
 import { prefersReducedMotion, stopOverlayKeys, useFocusTrap, useOverlay } from './overlays'
 import styles from './Sheet.module.css'
 
-/** The promise-returning alert helpers live in dialogs.tsx; re-exported here for callers that look for them by the Sheet. */
-export { confirm, showAlert, type AlertOptions, type ConfirmOptions } from './dialogs'
-
 export interface SheetProps {
   open: boolean
-  /** Esc or a press on the backdrop: the cancel path. */
+  /** Esc (and a press on the backdrop with `dismissOnBackdrop`): the cancel path. */
   onClose: () => void
+  /** Return anywhere but on a button, a link or in a text area: `.keyboardShortcut(.defaultAction)`. */
+  onReturn?: () => void
   title?: ReactNode
+  /** A quiet line under the title. */
+  subtitle?: ReactNode
   /** The body. */
   children?: ReactNode
   /** The button row, laid out right-aligned (Cancel before the primary action). */
   footer?: ReactNode
   /** Card width in px; 440 by default. */
   width?: number
-  /** Element to focus on open; the first focusable by default. */
-  initialFocus?: RefObject<HTMLElement | null> | 'none'
-  /** A press on the dimmed backdrop cancels (default true). */
+  /** Element to focus on open: the first focusable by default, `'sheet'` for the sheet itself. */
+  initialFocus?: RefObject<HTMLElement | null> | 'none' | 'sheet'
+  /** A press on the dimmed backdrop cancels; off by default, as on macOS. */
   dismissOnBackdrop?: boolean
   /** Accessible name when there is no title. */
   'aria-label'?: string
@@ -27,18 +28,20 @@ export interface SheetProps {
   style?: CSSProperties
 }
 
-/** How long a closing sheet takes to slide back up (SwiftUI's sheet dismissal, about 0.15 s). */
+/** How long a closing sheet takes to go. */
 const LEAVE_MS = 150
 
+function keepsReturn(target: EventTarget): boolean {
+  return target instanceof Element && target.closest('button, a[href], textarea, [contenteditable="true"]') !== null
+}
+
 /**
- * `.sheet(isPresented:)` / `.alert` of the macOS app: a modal `surface`
- * card that drops from the bottom of the top bar (macOS sheets hang from the
- * window's title bar) over a dimmed backdrop, with a title, body and a
- * right-aligned button row; Esc cancels. Closing slides it back up, drawn
- * from its last content. Used by the rewind, push and commit sheets and by
- * the `confirm()` / `showAlert()` helpers in dialogs.tsx.
+ * `.sheet(isPresented:)` of the macOS app: a modal card in the middle of the
+ * dimmed window, with a title, a body and a right-aligned button row; Esc
+ * cancels. It goes with what it showed last. For questions there are
+ * `confirm()`, `choose()` and `showAlert()` in dialogs.tsx.
  */
-export function Sheet({ open, onClose, title, children, footer, width = 440, initialFocus, dismissOnBackdrop = true, className, style, ...aria }: SheetProps) {
+export function Sheet({ open, onClose, onReturn, title, subtitle, children, footer, width = 440, initialFocus, dismissOnBackdrop = false, className, style, ...aria }: SheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -46,13 +49,13 @@ export function Sheet({ open, onClose, title, children, footer, width = 440, ini
   // The backdrop covers the window, so the overlay stack only routes Esc
   // here; presses on the backdrop are this component's own decision.
   useOverlay({ open, ref: backdropRef, onDismiss: onClose, modal: true })
-  useFocusTrap({ open, ref: cardRef, initialFocus })
+  useFocusTrap({ open, ref: cardRef, initialFocus: initialFocus === 'sheet' ? cardRef : initialFocus })
 
   // Still on screen while it leaves, drawn from what it showed last.
   const [present, setPresent] = useState(open)
   if (open && !present) setPresent(true)
-  const shown = useRef({ title, children, footer, width, className, style })
-  if (open) shown.current = { title, children, footer, width, className, style }
+  const shown = useRef({ title, subtitle, children, footer, width, className, style })
+  if (open) shown.current = { title, subtitle, children, footer, width, className, style }
   const leaving = !open && present
   useEffect(() => {
     if (!leaving) return
@@ -91,13 +94,20 @@ export function Sheet({ open, onClose, title, children, footer, width = 440, ini
         className={[styles.card, animate ? (leaving ? styles.leave : styles.enter) : '', view.className ?? ''].filter(Boolean).join(' ')}
         style={{ width: view.width, ...view.style }}
         onPointerDown={(event) => event.stopPropagation()}
-        onKeyDown={stopOverlayKeys}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && onReturn && !event.defaultPrevented && !event.nativeEvent.isComposing && !keepsReturn(event.target)) {
+            event.preventDefault()
+            onReturn()
+          }
+          stopOverlayKeys(event)
+        }}
       >
         {view.title ? (
           <div id={titleId} className={styles.title}>
             {view.title}
           </div>
         ) : null}
+        {view.subtitle ? <div className={styles.subtitle}>{view.subtitle}</div> : null}
         {view.children !== undefined && view.children !== null ? <div className={styles.body}>{view.children}</div> : null}
         {view.footer ? <div className={styles.footer}>{view.footer}</div> : null}
       </div>

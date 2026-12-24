@@ -1,5 +1,5 @@
 /* Views/Palette/CommandPalette.swift. Sizes are the Swift points; text
-   lines are 1.23 of the font size, the height SF Pro gives a SwiftUI Text. */
+   lines are 1.23 of the font size, about the height of a SwiftUI Text. */
 
 /* The window-wide layer: black 18 % behind a panel 72 from the top. */
 .overlay {
@@ -288,6 +288,9 @@
 
 /* "Searching…" / "12 matches in files" at the footer's right. */
 .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: 0 0 auto;
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);

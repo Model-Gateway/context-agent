@@ -3,6 +3,23 @@
   overflow-wrap: anywhere;
 }
 
+.row {
+  display: flex;
+  gap: 8px;
+  padding-top: 19px;
+}
+
+.row > :first-child {
+  margin-left: auto;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 19px;
+}
+
 .details {
   margin-top: 10px;
   max-height: 260px;

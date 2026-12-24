@@ -26,7 +26,7 @@ export function Toast({ toast, onDismiss, onDetails }: ToastProps) {
   const hasDetails = !!toast.details && toast.details.trim().length > 0
   return (
     <div className={styles.toast} role={toast.level === 'error' || toast.level === 'warning' ? 'alert' : 'status'} aria-label={toast.message}>
-      <Icon name={LEVEL_ICONS[toast.level]} size={14} strokeWidth={2} className={`${styles.icon} ${styles[toast.level]}`} />
+      <Icon name={LEVEL_ICONS[toast.level]} size={14} className={`${styles.icon} ${styles[toast.level]}`} />
       <div className={`${styles.message} selectable`}>{toast.message}</div>
       {hasDetails && onDetails ? (
         <button type="button" className={styles.details} onClick={() => onDetails(toast)}>

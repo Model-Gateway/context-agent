@@ -14,6 +14,33 @@
   min-width: 0;
 }
 
+/* MenuButton label: caption, padding h 6, 20 tall, hoverHighlight(radius 6). */
+.aliases {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: var(--font-size-caption);
+  color: var(--text-primary);
+}
+
+.aliasesChevron {
+  color: var(--text-tertiary);
+}
+
+.aliasButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
 /* HostSettingsRow: HStack(spacing 10) · padding v 8, a divider between rows. */
 .row {
   display: flex;
@@ -120,23 +147,7 @@
   overflow-wrap: anywhere;
 }
 
-/* HostEditorSheet: Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing 12, verticalSpacing 10). */
-.form {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 10px;
-  width: 100%;
-}
-
-.label {
-  font-size: var(--font-size-secondary);
-  color: var(--text-secondary);
-  text-align: right;
-  white-space: nowrap;
-}
-
+/* HostEditorSheet: stacked fields with help lines, then the progress list. */
 .fieldRow {
   display: flex;
   align-items: center;
@@ -161,12 +172,6 @@
   flex: 1 1 auto;
 }
 
-/* The editor: Claude Code's stacked fields with help lines, then the progress list. */
-.intro {
-  margin: 0 0 14px;
-  font-size: var(--font-size-secondary);
-  color: var(--text-secondary);
-}
 .stack {
   display: flex;
   flex-direction: column;
@@ -186,7 +191,7 @@
 }
 .help {
   margin: 0;
-  font-size: var(--font-size-caption, 11px);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }
 .advancedToggle {
@@ -258,7 +263,7 @@
   display: block;
   height: 4px;
   border-radius: 2px;
-  background: var(--fill-secondary, rgba(127, 127, 127, 0.2));
+  background: rgba(var(--text-primary-rgb), 0.08);
   overflow: hidden;
 }
 .progressFill {

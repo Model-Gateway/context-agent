@@ -6,7 +6,7 @@
   min-width: 160px;
   max-width: calc(100vw - 16px);
   overflow: hidden;
-  background: var(--surface);
+  background: var(--sheet);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-menu);

@@ -1,4 +1,4 @@
-// The xterm.js half of the Inspector's Terminal tab (TerminalTab.tsx), in
+// The xterm.js half of the terminal panes (TerminalTab.tsx), in
 // its own module so xterm loads only when a shell is first shown, not at
 // startup (TerminalTab imports it with React.lazy).
 
@@ -6,7 +6,6 @@ import '@xterm/xterm/css/xterm.css'
 import { useLayoutEffect, useRef } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
-import { isMac } from '../../components/platform'
 import type { TerminalSession, TerminalWorkspace } from '../../state/terminal'
 import styles from './TerminalTab.module.css'
 
@@ -31,14 +30,6 @@ let themeWatchInstalled = false
 function isXtermView(value: unknown): value is XtermView {
   return typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'xterm'
 }
-
-/// Cascadia Mono / Consolas on Windows (and Linux), SF Mono / Menlo on macOS
-/// (`monospacedSystemFont`). SF Mono is reachable only as `ui-monospace` in
-/// WebKit and Chromium; the tail keeps Linux (and a Windows without Cascadia)
-/// off the generic `monospace`, which is Courier in some engines.
-const TERMINAL_FONT = isMac
-  ? 'ui-monospace, "SF Mono", Menlo, monospace'
-  : '"Cascadia Mono", Consolas, ui-monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, monospace'
 
 /// SwiftTerm's default ANSI palette (`Color.terminalAppColors`, the
 /// Terminal.app colours), which TerminalSession.swift keeps.
@@ -115,7 +106,7 @@ function xtermView(session: TerminalSession, workspace: TerminalWorkspace): Xter
   installThemeWatch()
 
   const term = new Terminal({
-    fontFamily: TERMINAL_FONT,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-terminal').trim() || 'monospace',
     fontSize: 11.5,
     theme: terminalTheme(),
     scrollback: TERMINAL_SCROLLBACK,
@@ -188,11 +179,20 @@ function xtermView(session: TerminalSession, workspace: TerminalWorkspace): Xter
   return view
 }
 
+export interface TerminalHostProps {
+  session: TerminalSession
+  workspace: TerminalWorkspace
+  /** Off where the pane is on screen along with a file or a chat; true by default. */
+  takesFocusOnAppear?: boolean
+}
+
 /// `TerminalHost`: lays the selected session's long-lived view into the
 /// pane, swapping it when the selection changes, keeps it fitted to the
-/// pane and hands it the keyboard.
-export function TerminalHost({ session, workspace }: { session: TerminalSession; workspace: TerminalWorkspace }) {
+/// pane and hands it the keyboard. The Inspector's tab and the editor's pane
+/// show the same view: the one that came on screen last has it.
+export function TerminalHost({ session, workspace, takesFocusOnAppear = true }: TerminalHostProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const shown = useRef<TerminalSession | null>(null)
 
   useLayoutEffect(() => {
     const container = containerRef.current
@@ -206,13 +206,15 @@ export function TerminalHost({ session, workspace }: { session: TerminalSession;
     view.fitSoon()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => view.fitSoon())
     observer?.observe(container)
-    const focus = requestAnimationFrame(() => view.term.focus())
+    const switched = shown.current !== null && shown.current !== session
+    shown.current = session
+    const focus = takesFocusOnAppear || switched ? requestAnimationFrame(() => view.term.focus()) : 0
     return () => {
       observer?.disconnect()
       cancelAnimationFrame(focus)
       if (view.host.parentElement === container) container.removeChild(view.host)
     }
-  }, [session, workspace])
+  }, [session, workspace, takesFocusOnAppear])
 
   return <div ref={containerRef} className={styles.host} />
 }

@@ -228,7 +228,7 @@ function ProjectCard({ title, icon, trailing, children }: { title: string; icon:
   return (
     <section className={styles.card} role="group" aria-label={title}>
       <div className={styles.cardHeader}>
-        <Icon name={icon} size={14} strokeWidth={2} className={styles.cardIcon} />
+        <Icon name={icon} size={14} className={styles.cardIcon} />
         <h2 className={styles.cardTitle}>{title}</h2>
         <span className={styles.cardSpacer} />
         {trailing}
@@ -295,14 +295,14 @@ function IndexCard({ project }: { project: ProjectState }) {
   } else if (error !== null) {
     status = (
       <div className={`${styles.warningRow} ${styles.danger}`}>
-        <Icon name="warning" size={12} strokeWidth={2} className={styles.inlineIcon} />
+        <Icon name="warning" size={12} className={styles.inlineIcon} />
         <span className={styles.wrapText}>{`Indexing failed: ${error} · retrieval falls back to text tools`}</span>
       </div>
     )
   } else {
     status = (
       <div className={styles.readyRow}>
-        <Icon name="check" size={12} strokeWidth={2} className={styles.successIcon} />
+        <Icon name="check" size={12} className={styles.successIcon} />
         <span className={styles.secondaryText}>{project.indexSummary}</span>
       </div>
     )
@@ -521,7 +521,7 @@ function DoctorCard({ project }: { project: ProjectState }) {
     >
       {project.doctorError !== null ? (
         <div className={`${styles.warningRow} ${styles.danger}`}>
-          <Icon name="warning" size={12} strokeWidth={2} className={styles.inlineIcon} />
+          <Icon name="warning" size={12} className={styles.inlineIcon} />
           <span className={`${styles.wrapText} selectable`}>{project.doctorError}</span>
         </div>
       ) : null}
@@ -689,7 +689,7 @@ const MemoryRow = memo(function MemoryRow({ memory }: { memory: MemoryEntry }) {
           ) : null}
           <span className={styles.memorySpacer} />
           {created !== null ? <span className={styles.captionTertiary}>{TranscriptFormat.relative(created)}</span> : null}
-          {expandable ? <Icon name="chevronDown" size={10} strokeWidth={2.5} className={`${styles.memoryChevron} ${expanded ? '' : styles.memoryChevronCollapsed}`} /> : null}
+          {expandable ? <Icon name="chevronDown" size={10} className={`${styles.memoryChevron} ${expanded ? '' : styles.memoryChevronCollapsed}`} /> : null}
         </button>
       </Help>
       <div ref={bodyRef} className={styles.memoryBody}>
@@ -737,7 +737,7 @@ function RecentTasksCard({ project }: { project: ProjectState }) {
         error !== null ? (
           <Tooltip content={error}>
             <span className={styles.extrasError} role="img" aria-label={`Could not load: ${error}`}>
-              <Icon name="warning" size={12} strokeWidth={2} />
+              <Icon name="warning" size={12} />
             </span>
           </Tooltip>
         ) : null

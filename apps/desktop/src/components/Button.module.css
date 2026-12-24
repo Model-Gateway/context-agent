@@ -100,18 +100,17 @@
   background: color-mix(in srgb, var(--accent) 78%, black);
 }
 
-/* Destructive: danger fill */
+/* .bordered with the destructive role: the same grey fill, a red title */
 .destructive {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--on-accent);
+  background: rgba(var(--text-primary-rgb), 0.08);
+  color: var(--danger);
+  font-weight: 400;
 }
 
 .destructive:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 88%, black);
-  border-color: color-mix(in srgb, var(--danger) 88%, black);
+  background: rgba(var(--text-primary-rgb), 0.11);
 }
 
 .destructive:active:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 78%, black);
+  background: rgba(var(--text-primary-rgb), 0.16);
 }

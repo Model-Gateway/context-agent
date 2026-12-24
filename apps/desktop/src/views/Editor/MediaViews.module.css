@@ -47,20 +47,19 @@
   width: 100%;
   border: 0;
   /* PDFView.backgroundColor */
-  background: var(--surface-raised);
+  background: light-dark(#f2f2f4, #2b2b2e);
 }
 
-/* MediaStatusBar: 28 px, 11.5 pt monospaced, surface, hairline on top. */
+/* MediaStatusBar */
 .statusBar {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex: 0 0 28px;
-  height: 28px;
-  padding: 0 12px;
-  background: var(--surface);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-mono-small);
+  flex: 0 0 34px;
+  padding: 0 14px;
+  background: var(--canvas);
+  box-shadow: inset 0 1px 0 var(--border);
+  font-size: var(--font-size-caption);
   white-space: nowrap;
 }
 
@@ -76,47 +75,11 @@
   flex: 1 0 8px;
 }
 
-/* A bordered button in the bar keeps the system font (the bar's text is monospaced). */
 .barButton {
-  font-family: var(--font-ui);
-}
-
-/*
- * ZoomPicker: NSSegmentedControl at the small control size, 110 px wide —
- * a 20 px grey track, the selected segment raised in white (a lighter grey
- * in dark mode), 11 px system labels.
- */
-.zoom {
-  display: inline-flex;
-  flex: 0 0 110px;
-  width: 110px;
-  height: 20px;
-  padding: 1px;
-  border-radius: 6px;
-  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
-  font-family: var(--font-ui);
-  font-size: 11px;
-}
-
-.zoomSegment {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 0;
-  min-width: 0;
-  border-radius: 5px;
   color: var(--text-primary);
-  line-height: 1;
 }
 
-.zoomSegment:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 0;
-}
-
-.zoomSelected {
-  background: light-dark(#ffffff, rgba(255, 255, 255, 0.24));
-  box-shadow:
-    0 0.5px 1.5px rgba(0, 0, 0, 0.2),
-    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+.zoom {
+  display: flex;
+  flex: 0 0 110px;
 }

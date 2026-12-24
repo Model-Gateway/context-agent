@@ -12,9 +12,8 @@ import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Button } from '../../components/Button'
 import { Chip } from '../../components/Chip'
 import { confirm } from '../../components/dialogs'
-import { IconButton } from '../../components/IconButton'
 import { InlineMessage } from '../../components/InlineMessage'
-import { Menu, type MenuItem } from '../../components/Menu'
+import { MenuButton, type MenuItem } from '../../components/Menu'
 import { Sheet } from '../../components/Sheet'
 import { toasts } from '../../components/toasts'
 import { isMac, modLabel } from '../../components/platform'
@@ -58,11 +57,9 @@ export function RemoteHostsSettingsSection() {
   const hosts = useSSHHosts()
   const [editing, setEditing] = useState<{ host: SSHHost; isNew: boolean } | null>(null)
   const aliases = useConfigAliases().filter((alias) => !hosts.some((host) => host.address === alias))
-  const aliasButtonRef = useRef<HTMLButtonElement>(null)
-  const [aliasMenuOpen, setAliasMenuOpen] = useState(false)
   const aliasItems: MenuItem[] = aliases.map((alias) => ({
-    id: `alias-${alias}`,
     label: alias,
+    icon: 'remoteHost',
     onSelect: () => setEditing({ host: newSSHHost({ name: alias, address: alias }), isNew: true }),
   }))
 
@@ -83,13 +80,10 @@ export function RemoteHostsSettingsSection() {
             Add SSH connection…
           </Button>
           {aliases.length > 0 ? (
-            <>
-              <Button ref={aliasButtonRef} size="small" aria-haspopup="menu" aria-expanded={aliasMenuOpen} onClick={() => setAliasMenuOpen((shown) => !shown)}>
-                From ~/.ssh/config
-                <Icon name="chevronDown" size={9} strokeWidth={2.5} />
-              </Button>
-              <Menu open={aliasMenuOpen} onClose={() => setAliasMenuOpen(false)} items={aliasItems} anchorRef={aliasButtonRef} aria-label="Hosts from ~/.ssh/config" />
-            </>
+            <MenuButton items={aliasItems} className={`hover-highlight ${styles.aliases}`}>
+              From ~/.ssh/config
+              <Icon name="chevronDown" size={9} className={styles.aliasesChevron} />
+            </MenuButton>
           ) : null}
         </div>
       </SettingsGroup>
@@ -143,7 +137,7 @@ function HostSettingsRow({ host, divider, onEdit }: { host: SSHHost; divider: bo
   return (
     <div role="listitem" className={[styles.row, divider ? styles.rowDivider : ''].filter(Boolean).join(' ')}>
       <span className={styles.rowIcon} aria-hidden="true">
-        <Icon name="remoteHost" size={14} strokeWidth={2} />
+        <Icon name="remoteHost" size={14} />
       </span>
       <div className={styles.rowText}>
         <div className={styles.rowTitleLine}>
@@ -248,8 +242,6 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
   const [failedOnce, setFailedOnce] = useState(false)
   const appVersion = useUpdater((state) => state.status?.version ?? null)
   const aliases = useConfigAliases()
-  const aliasButtonRef = useRef<HTMLButtonElement>(null)
-  const [aliasMenuOpen, setAliasMenuOpen] = useState(false)
   const live = useRef(true)
   useEffect(() => {
     live.current = true
@@ -388,8 +380,8 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
   }
 
   const aliasItems: MenuItem[] = aliases.map((alias) => ({
-    id: `alias-${alias}`,
     label: alias,
+    icon: 'remoteHost',
     onSelect: () => {
       setLogin(alias)
       setHost((current) => ({ ...current, name: current.name.length === 0 ? alias : current.name }))
@@ -401,8 +393,8 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
       open
       onClose={busy ? () => undefined : onClose}
       title={isNew ? 'Add SSH connection' : `Edit ${hostDisplayName(initial)}`}
+      subtitle="Connect to a remote machine to run Context there. It uses this computer’s sign-in."
       width={520}
-      dismissOnBackdrop={!busy}
       footer={
         <>
           {!isNew ? (
@@ -425,7 +417,6 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
         </>
       }
     >
-      <p className={styles.intro}>Connect to a remote machine to run Context there. It uses this computer’s sign-in.</p>
       <form
         className={styles.stack}
         onSubmit={(event) => {
@@ -444,10 +435,9 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
           <div className={styles.fieldRow}>
             <TextField value={login} onChange={setLogin} placeholder="root@192.168.1.10" aria-label="SSH host" className={styles.grow} disabled={busy} />
             {aliases.length > 0 ? (
-              <>
-                <IconButton ref={aliasButtonRef} icon="chevronDown" label="Hosts from ~/.ssh/config" size={11} aria-haspopup="menu" aria-expanded={aliasMenuOpen} onClick={() => setAliasMenuOpen((shown) => !shown)} />
-                <Menu open={aliasMenuOpen} onClose={() => setAliasMenuOpen(false)} items={aliasItems} anchorRef={aliasButtonRef} align="end" aria-label="Hosts from ~/.ssh/config" />
-              </>
+              <MenuButton items={aliasItems} align="end" help="Hosts from ~/.ssh/config" aria-label="Hosts from ~/.ssh/config" disabled={busy} className={`hover-highlight ${styles.aliasButton}`}>
+                <Icon name="chevronDown" size={10} />
+              </MenuButton>
             ) : null}
           </div>
           <p className={styles.help}>user@myserver.com, or a host from ~/.ssh/config.</p>
@@ -468,7 +458,7 @@ function HostEditorSheet({ host: initial, isNew, onClose }: { host: SSHHost; isN
           <p className={styles.help}>Path to a private key. Leave empty to use your SSH configuration or agent. Passwords cannot be typed here.</p>
         </div>
         <button type="button" className={styles.advancedToggle} aria-expanded={advanced} onClick={() => setAdvanced((shown) => !shown)}>
-          <Icon name={advanced ? 'chevronDown' : 'chevronRight'} size={9} strokeWidth={2.5} />
+          <Icon name={advanced ? 'chevronDown' : 'chevronRight'} size={9} />
           Advanced
         </button>
         {advanced ? (

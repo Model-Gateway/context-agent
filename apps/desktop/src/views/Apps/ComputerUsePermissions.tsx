@@ -5,7 +5,7 @@ import type { McpPermissions } from '../../backend/types'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Button } from '../../components/Button'
 import { Chip } from '../../components/Chip'
-import { Menu } from '../../components/Menu'
+import { MenuButton } from '../../components/Menu'
 import { Tooltip } from '../../components/Tooltip'
 import { useApp } from '../../state/app'
 import { onAppBecameActive } from '../../state/notifications'
@@ -180,8 +180,6 @@ interface PermissionRowProps {
 /// attributes the backend's permissions to this app, which launched it, so
 /// the backend's answer stands for both.
 function PermissionRow({ permission, answer, working, restartDisabled, restartHelp, onGrant, onOpenSettings, onReset, onRestart }: PermissionRowProps) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLButtonElement>(null)
   const backendAnswer = backendHas(answer, permission)
   const app = backendAnswer ?? false
   const granted = app && (backendAnswer ?? true)
@@ -213,28 +211,17 @@ function PermissionRow({ permission, answer, working, restartDisabled, restartHe
           <Button size="small" onClick={onGrant}>
             Grant…
           </Button>
-          <button
-            ref={menuRef}
-            type="button"
-            className={styles.more}
-            aria-label={`More options for ${permissionTitle(permission)}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <Icon name="more" size={13} />
-          </button>
-          <Menu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            anchorRef={menuRef}
+          <MenuButton
             align="end"
+            className={`hover-highlight ${styles.more}`}
             aria-label={`More options for ${permissionTitle(permission)}`}
             items={[
-              { label: 'Open System Settings', onSelect: onOpenSettings },
-              { label: 'Reset and ask again', onSelect: onReset },
+              { label: 'Open System Settings', icon: 'settings', onSelect: onOpenSettings },
+              { label: 'Reset and ask again', icon: 'refresh', onSelect: onReset },
             ]}
-          />
+          >
+            <Icon name="more" size={12} />
+          </MenuButton>
         </>
       )}
     </div>

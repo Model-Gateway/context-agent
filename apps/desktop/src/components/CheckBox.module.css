@@ -1,0 +1,35 @@
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+.checkbox:disabled {
+  opacity: 0.5;
+}
+
+.box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.on {
+  border-color: transparent;
+  background: var(--accent);
+  background-origin: border-box;
+  color: var(--on-accent);
+}
+
+.label {
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}

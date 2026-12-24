@@ -1,16 +1,6 @@
-/* ChatView.swift: find bar · transcript pane · composer dock, on the canvas. */
-
-.placeholder {
-  display: flex;
-  flex: 1 1 auto;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: var(--canvas);
-}
-
-/* VStack(spacing: 0). */
 .chat {
+  --margin: var(--chat-margin);
+
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -21,7 +11,11 @@
   background: var(--canvas);
 }
 
-/* The transcript pane: the scroller plus the "Jump to latest" overlay. */
+.compact {
+  --margin: 16px;
+}
+
+/* The transcript with what floats over its end. */
 .pane {
   position: relative;
   display: flex;
@@ -30,22 +24,22 @@
   min-height: 0;
 }
 
-/* VStack(alignment: .leading, spacing: 20) padded 24 / 20 top / 12 bottom,
-   at most contentMaxWidth + 48 wide, centred. The 20 px spacing is the
-   TailWindow's rowGap. */
 .content {
   width: 100%;
-  max-width: calc(var(--content-max-width) + 48px);
+  max-width: calc(var(--content-max-width) + 2 * var(--margin));
   margin: 0 auto;
-  padding: 20px 24px 12px;
+  padding: 28px var(--margin) 0;
 }
 
-/* An entry: its day separator above the row, 20 apart. */
+.compact .content {
+  padding-top: 16px;
+}
+
 .entry {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 20px;
+  gap: var(--chat-row-gap);
   min-width: 0;
 }
 
@@ -54,24 +48,18 @@
   min-width: 0;
 }
 
-/* The current find match: a 1.5 px accent ring 8 px outside the row. */
+/* The current find match. */
 .matchRing {
   position: absolute;
-  inset: -8px;
+  inset: -6px;
   border: 1.5px solid var(--accent);
   border-radius: var(--radius);
   pointer-events: none;
 }
 
-/* A skeleton exchange standing in for unloaded rows: 132 + 2 × 14 = 160. */
+/* Stands in for unloaded rows. */
 .skeletonExchange {
-  padding: 14px 0;
-}
-
-/* `Color.clear.frame(height: 1)`: the bottom anchor. */
-.bottomAnchor {
-  flex: 0 0 1px;
-  height: 1px;
+  padding: 10px 0;
 }
 
 .flexSpacer {
@@ -79,7 +67,12 @@
   min-width: 8px;
 }
 
-/* History error: warning glyph + 12.5 px danger text + Retry (first-line aligned). */
+/* MARK: Header */
+
+.historySkeleton {
+  padding-bottom: 14px;
+}
+
 .historyError {
   display: flex;
   align-items: flex-start;
@@ -89,27 +82,23 @@
 
 .historyErrorIcon {
   flex: 0 0 auto;
-  margin-top: 1.5px;
+  margin-top: 8px;
   color: var(--danger);
 }
 
 .historyErrorText {
   min-width: 0;
-  font-size: 12.5px;
-  line-height: 15px;
-  color: var(--danger);
+  padding: 6px 0;
+  font-size: var(--font-size-secondary);
+  line-height: 16px;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 
-/* ModelMismatchNotice: 12 × 6 padding, surface-raised, 8 radius, 12.5 px text-tertiary. */
 .mismatch {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  border-radius: var(--radius-small);
-  background: var(--surface-raised);
-  opacity: 1;
   transition: opacity 150ms var(--ease-out);
 }
 
@@ -124,68 +113,60 @@
 
 .mismatchText {
   min-width: 0;
-  font-size: 12.5px;
-  line-height: 15px;
+  font-size: var(--font-size-secondary);
+  line-height: 16px;
   color: var(--text-tertiary);
 }
 
-/* LiveTurnView: VStack(alignment: .leading, spacing: 20), full width. */
+/* MARK: Live turn */
+
 .live {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 20px;
+  gap: var(--chat-row-gap);
   width: 100%;
   min-width: 0;
 }
 
-/* The "Investigating…" row: HStack(spacing: 8), 2 px vertical padding. */
-.working {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-}
-
-.workingLabel {
-  font-size: var(--font-size-secondary);
-  line-height: 16px;
-  color: var(--text-secondary);
-}
-
-/* ActionRow: HStack(spacing: 8) of small bordered buttons, 2 px above. */
 .actionRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding-top: 2px;
 }
 
-/* JumpToLatestPill: capsule, surface, hairline, floating shadow, 12 above the bottom;
-   it fades and slides in from below over 0.15 s (fades only with Reduce Motion). */
+/* MARK: Jump to latest */
+
+/* Fades and slides in from below (fades only with Reduce Motion). */
 .pill {
   position: absolute;
+  z-index: 1;
   left: 50%;
-  bottom: 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
   background: var(--surface);
   box-shadow: var(--shadow-floating);
   color: var(--text-primary);
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-secondary);
   font-weight: var(--font-weight-medium);
-  line-height: 15px;
+  line-height: 16px;
   white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, calc(100% + 12px));
+  transform: translate(-50%, 100%);
   pointer-events: none;
   transition:
     opacity 150ms var(--ease-out),
     transform 150ms var(--ease-out);
+}
+
+.pill > svg {
+  color: var(--text-secondary);
 }
 
 .pillShown {
@@ -198,25 +179,43 @@
   .pill,
   .pillShown {
     transform: translate(-50%, 0);
-    transition: opacity 150ms var(--ease-out);
   }
 }
 
-/* ComposerDock: max contentMaxWidth, 24 horizontal, 8 top, 16 bottom; VStack(spacing: 10). */
+/* MARK: Composer dock */
+
+/* Beside the column the transcript stays in reach. */
 .dock {
-  flex: 0 0 auto;
-  width: 100%;
-  padding: 8px 24px 16px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  padding: 0 var(--margin) 16px;
+  pointer-events: none;
+}
+
+.compact .dock {
+  padding-bottom: 14px;
 }
 
 .dockColumn {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  /* The 10 px between the question card and the composer is the card's own
-     bottom padding, so it opens and closes with the card. */
+  position: relative;
   width: 100%;
   max-width: var(--content-max-width);
   margin: 0 auto;
+  pointer-events: auto;
 }
 
+/* Hides the text that scrolls away under the card, from its corners down, and
+   what reaches a little past the column (icons, the find match's ring). */
+.dockColumn::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: -8px;
+  bottom: -16px;
+  left: -8px;
+  z-index: -1;
+  background: var(--canvas);
+}

@@ -104,7 +104,7 @@ export function completionItemIcon(item: CompletionItem): IconName {
 }
 
 /** `CompletionItem.systemImage(forSymbolKind:)`: also the status bar's symbol glyph. */
-export function symbolKindIcon(kind: string): IconName {
+function symbolKindIcon(kind: string): IconName {
   switch (kind) {
     case 'function':
     case 'method':
@@ -342,13 +342,15 @@ export class CompletionSession {
 // MARK: - CompletionPanel (`CompletionListView`)
 
 /** `rowHeight`. */
-const ROW_HEIGHT = 24
+const ROW_HEIGHT = 26
 /** `maxRows`. */
 const MAX_ROWS = 8
 /** `width`. */
 const PANEL_WIDTH = 440
 /** The list's vertical padding (5) on each side plus the 1 px border. */
 const PANEL_CHROME = 12
+/** From the panel's edge to a label (border, row margin and padding, glyph, gap), so that the labels line up with the word. */
+const LABEL_INSET = 1 + 5 + 8 + 14 + 9
 
 export interface CompletionPanelProps {
   view: EditorView
@@ -363,12 +365,10 @@ export interface CompletionPanelProps {
 }
 
 /**
- * `CompletionListView` (CompletionPanel.swift): the popup under the word —
- * 440 px wide, up to eight 24 px rows, `surface` with a `borderStrong`
- * hairline and 8 px corners, the selected row in `accentSoft`. Placed 30 px
- * left of the word's start (so the labels line up with it), 4 px below the
- * line, or above it when there is no room. Mouse presses keep the editor
- * focused; ↑ ↓ ⏎ ⇥ Esc stay with the editor's keymap.
+ * `CompletionListView` (CompletionPanel.swift): the popup under the word, up
+ * to eight rows, 4 px below the line or above it when there is no room.
+ * Mouse presses keep the editor focused; ↑ ↓ ⏎ ⇥ Esc stay with the editor's
+ * keymap.
  */
 export const CompletionPanel = memo(function CompletionPanel({ view, items, selectedIndex, prefix, from, onPick }: CompletionPanelProps) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -383,7 +383,7 @@ export const CompletionPanel = memo(function CompletionPanel({ view, items, sele
         setPosition(null)
         return
       }
-      const left = Math.max(0, Math.min(anchor.left - 30, window.innerWidth - PANEL_WIDTH))
+      const left = Math.max(0, Math.min(anchor.left - LABEL_INSET, window.innerWidth - PANEL_WIDTH))
       let top = anchor.bottom + 4
       if (top + height > window.innerHeight) top = anchor.top - height - 4
       setPosition((current) => (current && current.left === left && current.top === top ? current : { left, top }))
@@ -448,7 +448,7 @@ const CompletionRow = memo(function CompletionRow({ item, index, prefix, selecte
       onClick={() => onPick(index)}
     >
       <span className={styles.icon}>
-        <Icon name={completionItemIcon(item)} size={11} strokeWidth={2} />
+        <Icon name={completionItemIcon(item)} size={11.5} />
       </span>
       <span className={styles.label}>
         {matches ? (

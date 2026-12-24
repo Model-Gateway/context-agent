@@ -152,7 +152,7 @@ function Header({ app, busy, standing, onInstall, onUninstall }: AppPageProps & 
           <Button onClick={() => openURL(homepage)}>
             <span className={styles.homepage}>
               Homepage
-              <Icon name="externalLink" size={10} strokeWidth={2.25} />
+              <Icon name="externalLink" size={10} />
             </span>
           </Button>
         ) : null}

@@ -1,5 +1,7 @@
-import type { CSSProperties } from 'react'
+import { useId, type ComponentType, type CSSProperties, type SVGProps } from 'react'
 import {
+  ALargeSmall,
+  Activity,
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
@@ -7,392 +9,423 @@ import {
   Asterisk,
   BadgeCheck,
   BadgeX,
-  Bird,
+  Bot,
   Box,
-  Braces,
   Brain,
   BrainCircuit,
+  Bug,
+  ChartNoAxesColumn,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ChevronsDownUp,
   Circle,
-  CircleArrowDown,
-  CircleArrowUp,
   CircleCheck,
   CircleDollarSign,
-  CircleDot,
-  CircleEllipsis,
   CirclePlus,
+  CircleSlash,
   CircleStop,
   CircleUser,
-  CircleSlash,
   CircleX,
+  Clipboard,
   Clock,
   CodeXml,
+  Compass,
   Contrast,
   Copy,
   CopyPlus,
   CreditCard,
   Database,
-  Eye,
-  FileArchive,
-  Flame,
   Download,
+  Drama,
+  Ellipsis,
+  ExternalLink,
+  Eye,
+  File,
+  FileArchive,
   FileBraces,
+  FileCode,
+  FileCog,
+  FileDown,
+  FileImage,
   FilePlus,
+  FileSpreadsheet,
+  FileTerminal,
   FileText,
+  Files,
+  Flag,
+  Flame,
   Folder,
+  FolderOpen,
   FolderPlus,
   Gift,
+  GitBranch,
+  GitBranchPlus,
+  GitCommitHorizontal,
+  GitCompare,
   GitFork,
+  GitMerge,
   Globe,
   Grid3x3,
   Hammer,
   Hand,
-  History,
+  HardDrive,
+  Hexagon,
+  House,
   Image as ImageIcon,
   Info,
   Key,
+  Laptop,
   LayoutGrid,
+  LibraryBig,
+  List,
+  ListChecks,
   ListFilter,
+  ListOrdered,
+  ListTree,
   Lock,
   LockOpen,
   LogOut,
-  MessageCircleQuestionMark,
-  Minimize2,
-  Paperclip,
   MessageCircle,
+  MessageCircleQuestionMark,
   MessageSquareText,
+  Minimize2,
   Minus,
   OctagonX,
+  Package,
   Paintbrush,
+  PanelLeft,
   PanelRight,
+  Paperclip,
   Pencil,
   Pin,
   Play,
+  Plug,
   Plus,
   Puzzle,
   RefreshCw,
+  RotateCcwClock,
+  RotateCw,
+  ScanSearch,
   Scissors,
   Search,
+  Server,
   Settings,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
+  Sparkle,
   Square,
-  SquareCheck,
-  RotateCw,
-  SquareArrowUpRight,
+  SquareFunction,
+  SquareMousePointer,
+  SquarePen,
   Stethoscope,
-  Table,
+  Terminal,
+  TextCursorInput,
   Trash,
   TriangleAlert,
+  Type,
   Undo2,
+  Unplug,
   UserKey,
   Users,
+  Variable,
   WandSparkles,
+  WholeWord,
   Wrench,
   X,
   Zap,
-  SquareFunction,
-  List,
-  Type,
-  Variable,
-  ALargeSmall,
-  TextCursorInput,
-  WholeWord,
-  Hexagon,
-  Split,
   createLucideIcon,
   type LucideIcon,
 } from 'lucide-react'
-// Apps (catalog app symbols and the connect page's "where it runs" row).
-import { Drama, FileDown, House, Laptop, LibraryBig, ListOrdered, Package, Server, SquareMousePointer } from 'lucide-react'
-// The command palette's Toggle sidebar (View → Toggle Sidebar has no symbol in Swift).
-import { PanelLeft } from 'lucide-react'
-// The transcript's Report row (flag).
-import { Flag } from 'lucide-react'
 
-// SF Symbols lucide has no close match for, drawn on lucide's 24-unit grid
-// (2-unit padding, round caps and joins) so they take the same size and
-// stroke as the rest of the catalogue.
+interface GlyphProps extends Omit<SVGProps<SVGSVGElement>, 'ref'> {
+  size?: number
+}
 
-/** `point.3.connected.trianglepath.dotted`: three rings on a dotted triangle. */
-const PointsTriangleDotted = createLucideIcon('points-triangle-dotted', [
-  ['circle', { cx: '5', cy: '6.5', r: '2.5', key: 'left' }],
-  ['circle', { cx: '19', cy: '6.5', r: '2.5', key: 'right' }],
-  ['circle', { cx: '12', cy: '18', r: '2.5', key: 'bottom' }],
-  ['path', { d: 'M9.5 6.5h.01M12 6.5h.01M14.5 6.5h.01M7.7 10.9h.01M9.2 13.4h.01M16.3 10.9h.01M14.8 13.4h.01', key: 'dots' }],
+type Glyph = ComponentType<GlyphProps>
+
+// Icons Lucide does not have, drawn on its 24-unit grid by
+// apps/macos/scripts/icons/icons.mjs.
+
+const Stop = createLucideIcon('stop', [['rect', { x: '5.9', y: '5.9', width: '12.2', height: '12.2', rx: '2.1', fill: 'currentColor', key: 'stop' }]])
+
+const RadioOn = createLucideIcon('radio-on', [
+  ['circle', { cx: '12', cy: '12', r: '10', key: 'ring' }],
+  ['circle', { cx: '12', cy: '12', r: '3.4', fill: 'currentColor', key: 'dot' }],
 ])
 
-/** `chart.bar`: three outlined bars of rising height on one baseline. */
-const ChartBarOutline = createLucideIcon('chart-bar-outline', [
-  ['rect', { x: '2.5', y: '11', width: '5', height: '9', rx: '1.5', key: 'short' }],
-  ['rect', { x: '9.5', y: '7.5', width: '5', height: '12.5', rx: '1.5', key: 'middle' }],
-  ['rect', { x: '16.5', y: '4', width: '5', height: '16', rx: '1.5', key: 'tall' }],
-])
-
-/** `terminal`: a wide rounded window with a prompt and a cursor line. */
-const TerminalWindow = createLucideIcon('terminal-window', [
-  ['rect', { x: '2', y: '4', width: '20', height: '16', rx: '3', key: 'frame' }],
-  ['path', { d: 'm6.5 9 3 2.5-3 2.5', key: 'prompt' }],
-  ['path', { d: 'M12 15h5', key: 'cursor' }],
-])
-
-/** `text.magnifyingglass`: a magnifier with two text lines in its lens. */
-const TextMagnifier = createLucideIcon('text-magnifier', [
-  ['circle', { cx: '10.5', cy: '10.5', r: '7.5', key: 'lens' }],
-  ['path', { d: 'm21 21-5.2-5.2', key: 'handle' }],
-  ['path', { d: 'M7.5 9h6M7.5 12.5h4.5', key: 'lines' }],
-])
-
-/** `gauge.with.dots.needle.<n>percent`: lucide's gauge arc with the needle at the level. */
+/** Lucide's gauge arc with the needle at a level. */
 function gauge(name: string, needle: string): LucideIcon {
   return createLucideIcon(name, [
     ['path', { d: 'M3.34 19a10 10 0 1 1 17.32 0', key: 'arc' }],
     ['path', { d: needle, key: 'needle' }],
-    ['circle', { cx: '12', cy: '14', r: '0.6', key: 'hub' }],
+    ['circle', { cx: '12', cy: '14', r: '0.8', fill: 'currentColor', key: 'hub' }],
   ])
 }
 const Gauge0 = gauge('gauge-0', 'M12 14 7.24 16.75')
 const Gauge33 = gauge('gauge-33', 'M12 14 8.46 9.79')
-const Gauge50 = gauge('gauge-50', 'M12 14 12.00 8.50')
+const Gauge50 = gauge('gauge-50', 'M12 14 12 8.5')
 const Gauge67 = gauge('gauge-67', 'M12 14 15.54 9.79')
 const Gauge100 = gauge('gauge-100', 'M12 14 16.76 16.75')
 
-/** `bolt.circle.fill`: a disc with a bolt (FILL `knockout` cuts the bolt out of it). */
-const BoltCircle = createLucideIcon('bolt-circle', [
-  ['circle', { cx: '12', cy: '12', r: '10', key: 'disc' }],
-  ['path', { d: 'M13.2 6.2 8.4 13h3.4l-1 4.8 4.8-6.8h-3.4z', key: 'bolt' }],
-])
+/** A filled shape with strokes cut out of it, so that what lies behind shows through. */
+function cutOut(shape: string, cut: string): Glyph {
+  return function CutOut({ size = 24, children, ...props }) {
+    const mask = useId()
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width={size}
+        height={size}
+        fill="currentColor"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        {...props}
+      >
+        {children}
+        <mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+          <rect width="24" height="24" fill="#fff" stroke="none" />
+          <path d={cut} fill="none" stroke="#000" />
+        </mask>
+        <path d={shape} mask={`url(#${mask})`} />
+      </svg>
+    )
+  }
+}
+const DISC = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0'
+const CircleCheckFill = cutOut(DISC, 'm9 12 2 2 4-4')
+const CircleXFill = cutOut(DISC, 'm15 9-6 6m0-6 6 6')
+const CircleZapFill = cutOut(DISC, 'M13.2 6.2 8.4 13h3.4l-1 4.8 4.8-6.8h-3.4z')
+const SquareCheckFill = cutOut('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'm9 12 2 2 4-4')
+const TriangleAlertFill = cutOut('m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4M12 17h.01')
 
 /**
- * Every SF Symbol name in the macOS app's `Icons.swift`, mapped one-to-one
- * to a lucide component. The keys are the Swift static names; the two names
- * the macOS ARCHITECTURE.md lists but the Swift file no longer has (`logo`,
- * `tools`) and the toast "error" glyph (`xmark.octagon` in Toasts.swift)
- * are included so callers following the document still find them.
+ * Every icon used in the app, in one place: Lucide's, as in the macOS app's
+ * `Icons.swift` and `scripts/icons/icons.mjs`. The first groups carry the
+ * Swift names; the rest are glyphs the Swift views write inline by their
+ * Lucide name, under a name for what they stand for.
  */
 export const Icons = {
-  // Icons.swift static lets
-  welcome: Hand, // hand.wave
+  welcome: Hand,
   newChat: Plus,
-  projects: FolderPlus, // folder.badge.plus
-  changes: Split, // arrow.triangle.branch
-  project: Box, // cube
-  inspector: PanelRight, // sidebar.right
-  settings: Settings, // gearshape
-  search: Search, // magnifyingglass
-  filter: ListFilter, // line.3.horizontal.decrease
+  projects: FolderPlus,
+  changes: GitBranch,
+  project: Box,
+  inspector: PanelRight,
+  settings: Settings,
+  search: Search,
+  filter: ListFilter,
   send: ArrowUp,
-  stop: Square, // stop.fill (filled, see FILL)
+  stop: Stop,
   queued: Clock,
   attach: Plus,
   model: Asterisk,
-  copy: Copy, // doc.on.doc
-  check: CircleCheck, // checkmark.circle
-  failed: CircleX, // xmark.circle
-  stopped: CircleStop, // stop.circle
-  approval: Hand, // hand.raised
-  permissionAuto: Zap, // bolt
-  permissionBypass: ShieldAlert, // exclamationmark.shield
-  effort: Gauge50, // gauge.with.dots.needle.50percent
-  agents: PointsTriangleDotted, // point.3.connected.trianglepath.dotted
+  copy: Copy,
+  check: CircleCheck,
+  failed: CircleX,
+  stopped: CircleStop,
+  approval: Hand,
+  permissionAuto: Zap,
+  permissionBypass: ShieldAlert,
+  effort: Gauge50,
+  agents: Bot,
   agentExplore: Search,
   agentImplement: Hammer,
-  validationPass: BadgeCheck, // checkmark.seal
-  validationFail: BadgeX, // xmark.seal
+  validationPass: BadgeCheck,
+  validationFail: BadgeX,
   chevronDown: ChevronDown,
   chevronRight: ChevronRight,
+  chevronLeft: ChevronLeft,
+  chevronUp: ChevronUp,
   folder: Folder,
-  remoteHost: Server, // server.rack
-  home: House, // house
-  showHidden: Eye, // eye
-  branch: Split, // arrow.triangle.branch
+  branch: GitBranch,
   pin: Pin,
-  close: X, // xmark
-  refresh: RotateCw, // arrow.clockwise
-  warning: TriangleAlert, // exclamationmark.triangle
-  info: Info, // info.circle
+  pinned: Pin, // filled, see SOLID
+  close: X,
+  refresh: RotateCw,
+  warning: TriangleAlert,
+  info: Info,
   thinking: Brain,
-  file: FileText, // doc.text
-  editor: CodeXml, // chevron.left.forwardslash.chevron.right
-  save: Download, // square.and.arrow.down (a tray with an arrow into it)
-  terminal: TerminalWindow, // terminal
+  file: FileText,
+  editor: CodeXml,
+  save: Download,
+  terminal: Terminal,
   browser: Globe,
-  mcp: Puzzle, // puzzlepiece.extension
-  apps: LayoutGrid, // square.grid.2x2
+  mcp: Puzzle,
+  apps: LayoutGrid,
   run: Play,
-  memory: BrainCircuit, // brain.head.profile
-  context: TextMagnifier, // text.magnifyingglass
-  prompt: FileText, // doc.plaintext
-
-  // Used by the shared components.
-  copied: Check, // checkmark
-  clear: CircleX, // xmark.circle.fill (filled, see FILL)
-  openFull: SquareArrowUpRight, // arrow.up.forward.square
-
-  // Names the views used to write inline.
-  chat: MessageCircle, // bubble.left
-  pinned: Pin, // pin.fill (filled, see FILL)
+  memory: BrainCircuit,
+  context: ScanSearch,
+  prompt: FileText,
+  copied: Check,
+  clear: CircleXFill,
+  openFull: ExternalLink,
+  chat: MessageCircle,
   key: Key,
   doctor: Stethoscope,
-  chart: ChartBarOutline, // chart.bar
-  trash: Trash, // trash
-  follow: ArrowDownToLine, // arrow.down.to.line
-  chevronUp: ChevronUp,
+  chart: ChartNoAxesColumn,
+  trash: Trash,
+  follow: ArrowDownToLine,
   arrowDown: ArrowDown,
-  addCustom: CirclePlus, // plus.circle
-  fix: Wrench, // wrench.and.screwdriver
-  refactor: RefreshCw, // arrow.triangle.2.circlepath
-  pricing: CircleDollarSign, // dollarsign.circle
+  addCustom: CirclePlus,
+  fix: Wrench,
+  refactor: RefreshCw,
+  pricing: CircleDollarSign,
   byok: Key,
-  spending: Gauge33, // gauge.with.dots.needle.33percent
+  spending: Gauge33,
   billing: CreditCard,
-  appearance: Contrast, // circle.lefthalf.filled
-  radioOn: CircleDot, // largecircle.fill.circle
+  appearance: Contrast,
+  radioOn: RadioOn,
   radioOff: Circle,
-  externalLink: ArrowUpRight, // arrow.up.forward
+  externalLink: ArrowUpRight,
   edit: Pencil,
-  undo: Undo2, // arrow.uturn.backward
-  // Changes tab git actions
+  undo: Undo2,
+  reveal: FolderOpen,
+  merge: GitMerge,
+  newFile: FilePlus,
+  more: Ellipsis,
+  // Changes
   stage: Plus,
   unstage: Minus,
-  discard: Undo2, // arrow.uturn.backward
-  commit: CircleCheck, // checkmark.circle
-  push: CircleArrowUp, // arrow.up.circle
-  pull: CircleArrowDown, // arrow.down.circle
-  fetch: RefreshCw, // arrow.triangle.2.circlepath
-  generate: Sparkles,
-  commits: History, // clock.arrow.circlepath
-  newBranch: CopyPlus, // plus.square.on.square
+  discard: Undo2,
+  commit: CircleCheck,
+  commitDot: GitCommitHorizontal,
+  push: ArrowUp,
+  pull: ArrowDown,
+  fetch: RefreshCw,
+  generate: Sparkle,
+  commits: RotateCcwClock,
+  newBranch: GitBranchPlus,
   // Account (ModelGateway)
-  account: CircleUser, // person.crop.circle
-  signIn: UserKey, // person.badge.key
-  signOut: LogOut, // rectangle.portrait.and.arrow.right
-  gateway: Globe, // network (a globe, not lucide Network)
-  usage: Grid3x3, // square.grid.3x3.fill (filled, see FILL)
+  account: CircleUser,
+  signIn: UserKey,
+  signOut: LogOut,
+  gateway: Globe,
+  usage: Grid3x3,
   plan: CreditCard,
   contextCredit: Gift,
-  invite: Users, // person.2
-  worktree: GitFork, // arrow.branch
+  invite: Users,
+  worktree: GitFork,
+  remoteHost: Server,
+  remoteProject: HardDrive,
 
-  // ARCHITECTURE.md names and the toast error glyph.
+  // starter(kind) and fileType(path)
+  bug: Bug,
+  eye: Eye,
+  scissors: Scissors,
+  textBubble: MessageSquareText,
+  json: FileBraces,
+  fileConfig: FileCog,
+  fileScript: FileTerminal,
+  fileImage: FileImage,
+  fileTable: FileSpreadsheet,
+  fileCode: FileCode,
+  database: Database,
+
+  // Tools and the transcript
+  activity: Activity,
+  compare: GitCompare,
+  code: SquareFunction,
+  writeFile: SquarePen,
+  fetchPage: Compass,
+  question: MessageCircleQuestionMark,
+  checkmark: Check,
+  checkFill: CircleCheckFill,
+  failedFill: CircleXFill,
+  warningFill: TriangleAlertFill,
+  checkboxOn: SquareCheckFill,
+  checkboxOff: Square,
+  report: Flag,
+  reported: Flag, // filled, see SOLID
+  compact: Minimize2,
+  error: OctagonX,
+
+  // Files, media and folders
+  files: Files,
+  plainFile: File,
+  folderOpen: FolderOpen,
+  folderFill: Folder, // filled, see SOLID
+  newFolder: FolderPlus,
+  collapseAll: ChevronsDownUp,
+  duplicate: CopyPlus,
+  clipboard: Clipboard,
+  home: House,
+  showHidden: Eye,
+  image: ImageIcon,
+  archive: FileArchive,
+  paperclip: Paperclip,
+
+  // Remote hosts
+  connect: Plug,
+  disconnect: Unplug,
+
+  // Models
+  toolUse: Wrench,
+  vision: Eye,
+  openWeights: LockOpen,
+  effortAuto: WandSparkles,
+  effortNone: CircleSlash,
+  effortMinimal: Gauge0,
+  effortLow: Gauge33,
+  effortMedium: Gauge50,
+  effortHigh: Gauge67,
+  effortExtraHigh: Gauge100,
+  effortMax: Flame,
+
+  // Apps
+  lock: Lock,
+  boltShield: ShieldCheck,
+  boltFill: CircleZapFill,
+  computerUse: SquareMousePointer,
+  books: LibraryBig,
+  docDown: FileDown,
+  theaterMasks: Drama,
+  listNumber: ListOrdered,
+  checklist: ListChecks,
+  tree: ListTree,
+  paintbrush: Paintbrush,
+  laptop: Laptop,
+  shippingBox: Package,
   logo: Asterisk,
-  tools: Sparkles,
-  error: OctagonX, // xmark.octagon
+  tools: Wrench,
 
-  // starter(kind) glyphs not covered above.
-  eye: Eye, // review
-  scissors: Scissors, // cleanup
-  textBubble: MessageSquareText, // text.bubble (default starter)
+  // The completion popup's kinds; structs and classes use `shippingBox`, modules `folder`.
+  symbolFunction: SquareFunction,
+  symbolEnum: List,
+  symbolTypeAlias: Type,
+  symbolVariable: Variable,
+  symbolKeyword: ALargeSmall,
+  symbolSnippet: TextCursorInput,
+  symbolWord: WholeWord,
+  symbolOther: Hexagon,
 
-  // fileType(path) glyphs not covered above.
-  swift: Bird, // "swift" (the bird of the Swift logo)
-  paintbrush: Paintbrush, // css
-  richText: FileText, // doc.richtext (markdown)
-  json: FileBraces, // curlybraces.square
-  config: SlidersHorizontal, // slider.horizontal.3
-  image: ImageIcon, // photo
-  table: Table, // tablecells
-  database: Database, // cylinder
-  code: Braces, // curlybraces
-
-  // SF Symbols the Swift views write inline (not in Icons.swift), so the
-  // ported views still go through this catalogue.
-  checkmark: Check, // checkmark (menus, selected rows)
-  checkFill: CircleCheck, // checkmark.circle.fill (filled, see FILL)
-  failedFill: CircleX, // xmark.circle.fill (editor error count; filled, see FILL)
-  warningFill: TriangleAlert, // exclamationmark.triangle.fill (filled, see FILL)
-  question: MessageCircleQuestionMark, // questionmark.bubble (question card)
-  checkboxOn: SquareCheck, // checkmark.square.fill (question card multi-select; filled, see FILL)
-  checkboxOff: Square, // square (question card multi-select)
-  newFile: FilePlus, // doc.badge.plus (Files tab)
-  newFolder: FolderPlus, // folder.badge.plus (Files tab)
-  collapseAll: Minimize2, // arrow.down.right.and.arrow.up.left (Files tab, "compacted" chip)
-  toolUse: Wrench, // wrench.adjustable (model hover card "Tools" chip)
-  vision: Eye, // eye (model hover card "Vision" chip)
-  openWeights: LockOpen, // lock.open (model hover card "Open" chip)
-  paperclip: Paperclip, // paperclip ("Drop to attach")
-  archive: FileArchive, // doc.zipper (media viewer for archives)
-  boltShield: ShieldCheck, // bolt.shield (app permissions)
-  boltFill: BoltCircle, // bolt.circle.fill (bypassed tool permission; filled, see FILL)
-  more: CircleEllipsis, // ellipsis.circle
-  effortAuto: WandSparkles, // wand.and.stars
-  effortNone: CircleSlash, // circle.slash
-  effortMinimal: Gauge0, // gauge.with.dots.needle.0percent
-  effortLow: Gauge33, // gauge.with.dots.needle.33percent
-  effortMedium: Gauge50, // gauge.with.dots.needle.50percent
-  effortHigh: Gauge67, // gauge.with.dots.needle.67percent
-  effortExtraHigh: Gauge100, // gauge.with.dots.needle.100percent
-  effortMax: Flame, // flame
-  // Inspector (Files tab, Browser tab).
-  folderFill: Folder, // folder.fill (an expanded folder; filled, see FILL)
-  chevronLeft: ChevronLeft, // chevron.left (Browser back)
-  lock: Lock, // lock (https address)
-
-  // Apps: the SF Symbols `mcp/catalog` names for its apps (AppIcon's
-  // fallback when an app has no logo) and the connect page's row.
-  computerUse: SquareMousePointer, // macwindow.and.cursorarrow
-  books: LibraryBig, // books.vertical
-  docDown: FileDown, // arrow.down.doc
-  theaterMasks: Drama, // theatermasks
-  listNumber: ListOrdered, // list.number
-  laptop: Laptop, // laptopcomputer
-  shippingBox: Package, // shippingbox
-  // Editor: the completion popup's kinds (CompletionItem.systemImage in
-  // CompletionPanel.swift); struct / class use `shippingBox`, modules `folder`.
-  symbolFunction: SquareFunction, // function
-  symbolEnum: List, // list.bullet
-  symbolTypeAlias: Type, // t.square
-  symbolVariable: Variable, // v.square
-  symbolKeyword: ALargeSmall, // textformat
-  symbolSnippet: TextCursorInput, // text.insert
-  symbolWord: WholeWord, // text.word.spacing
-  symbolOther: Hexagon, // circle.hexagongrid
-  // The Windows / Linux caption buttons (WindowControls; macOS has traffic lights).
+  // The Windows / Linux caption buttons (macOS has traffic lights).
   windowMinimize: Minus,
-  windowMaximize: Square, // outlined (no FILL entry)
-  windowRestore: Copy, // two overlapping squares
-  sidebarLeft: PanelLeft, // sidebar.left (palette: Toggle sidebar)
-  report: Flag, // flag
-} as const satisfies Record<string, LucideIcon>
+  windowMaximize: Square,
+  windowRestore: Copy,
+  sidebarLeft: PanelLeft,
+} as const satisfies Record<string, Glyph>
 
 /** A key of the `Icons` catalogue. */
 export type IconName = keyof typeof Icons
 
-/**
- * Names whose SF Symbol is a `.fill` variant. `solid` fills the glyph with
- * the current colour; `knockout` additionally draws the inner strokes in
- * the surface colour (xmark.circle.fill: a filled disc with a cut-out X).
- */
-const FILL: Partial<Record<IconName, 'solid' | 'knockout'>> = {
-  stop: 'solid',
-  pinned: 'solid',
-  clear: 'knockout',
-  usage: 'knockout',
-  checkFill: 'knockout',
-  failedFill: 'knockout',
-  warningFill: 'knockout',
-  checkboxOn: 'knockout',
-  boltFill: 'knockout',
-  folderFill: 'solid',
-}
+/** Outlines drawn filled. */
+const SOLID: ReadonlySet<IconName> = new Set<IconName>(['pinned', 'reported', 'folderFill'])
 
 /** `Icons.starter(kind)`: the glyph of a `suggest/starters` kind. */
 export function starter(kind: string): IconName {
   switch (kind) {
     case 'fix':
-      return 'fix'
+      return 'bug'
     case 'explain':
       return 'context'
     case 'refactor':
       return 'refactor'
     case 'test':
-      return 'validationPass'
+      return 'check'
     case 'docs':
       return 'file'
     case 'review':
@@ -406,125 +439,80 @@ export function starter(kind: string): IconName {
   }
 }
 
+const FILE_TYPES: ReadonlyMap<string, IconName> = new Map(
+  (
+    [
+      ['json', 'json jsonc'],
+      ['fileConfig', 'toml yaml yml ini cfg conf plist env lock'],
+      ['fileScript', 'sh bash zsh fish ps1'],
+      ['fileImage', 'png jpg jpeg gif webp heic avif ico bmp tiff'],
+      ['fileTable', 'csv tsv xlsx'],
+      ['database', 'sql db sqlite'],
+      [
+        'fileCode',
+        'html htm xhtml xml svg vue svelte jsx tsx astro css scss sass less swift rs py js mjs cjs ts go c h cc cpp hpp m mm java kt kts rb php cs scala lua dart zig ex exs hs',
+      ],
+    ] satisfies [IconName, string][]
+  ).flatMap(([icon, extensions]) => extensions.split(' ').map((extension): [string, IconName] => [extension, icon])),
+)
+
 /** `Icons.fileType(path)`: the file-type glyph for a path, by extension. */
 export function fileType(path: string): IconName {
   const name = path.split(/[\\/]/).pop() ?? ''
   const dot = name.lastIndexOf('.')
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-  switch (ext) {
-    case 'html':
-    case 'htm':
-    case 'xhtml':
-    case 'xml':
-    case 'svg':
-    case 'vue':
-    case 'svelte':
-    case 'jsx':
-    case 'tsx':
-    case 'astro':
+  return (dot > 0 ? FILE_TYPES.get(name.slice(dot + 1).toLowerCase()) : undefined) ?? 'file'
+}
+
+/** `Icons.app(symbol)`: the glyph of an app in the catalog, which names SF Symbols. */
+export function appSymbol(symbol: string): IconName {
+  switch (symbol) {
+    case 'macwindow.and.cursorarrow':
+      return 'computerUse'
+    case 'books.vertical':
+      return 'books'
+    case 'arrow.down.doc':
+      return 'docDown'
+    case 'theatermasks':
+      return 'theaterMasks'
+    case 'list.number':
+      return 'listNumber'
+    case 'brain':
+      return 'thinking'
+    case 'checklist':
+      return 'checklist'
+    case 'chevron.left.forwardslash.chevron.right':
       return 'editor'
-    case 'swift':
-      return 'swift'
-    case 'css':
-    case 'scss':
-    case 'sass':
-    case 'less':
-      return 'paintbrush'
-    case 'md':
-    case 'markdown':
-    case 'mdx':
-    case 'rst':
-      return 'richText'
-    case 'txt':
-    case 'log':
-      return 'prompt'
-    case 'json':
-    case 'jsonc':
-      return 'json'
-    case 'toml':
-    case 'yaml':
-    case 'yml':
-    case 'ini':
-    case 'cfg':
-    case 'conf':
-    case 'plist':
-    case 'env':
-    case 'lock':
-      return 'config'
-    case 'sh':
-    case 'bash':
-    case 'zsh':
-    case 'fish':
-    case 'ps1':
-      return 'terminal'
-    case 'png':
-    case 'jpg':
-    case 'jpeg':
-    case 'gif':
-    case 'webp':
-    case 'heic':
-    case 'avif':
-    case 'ico':
-    case 'bmp':
-    case 'tiff':
-      return 'image'
-    case 'csv':
-    case 'tsv':
-    case 'xlsx':
-      return 'table'
-    case 'sql':
-    case 'db':
-    case 'sqlite':
+    case 'cylinder.split.1x2':
       return 'database'
-    case 'rs':
-    case 'py':
-    case 'js':
-    case 'mjs':
-    case 'cjs':
-    case 'ts':
-    case 'go':
-    case 'c':
-    case 'h':
-    case 'cc':
-    case 'cpp':
-    case 'hpp':
-    case 'm':
-    case 'mm':
-    case 'java':
-    case 'kt':
-    case 'kts':
-    case 'rb':
-    case 'php':
-    case 'cs':
-    case 'scala':
-    case 'lua':
-    case 'dart':
-    case 'zig':
-    case 'ex':
-    case 'exs':
-    case 'hs':
-      return 'code'
+    case 'exclamationmark.triangle':
+      return 'warning'
+    case 'magnifyingglass':
+      return 'search'
+    case 'paintbrush.pointed':
+      return 'paintbrush'
+    case 'wrench.and.screwdriver':
+      return 'fix'
     default:
-      return 'file'
+      return 'mcp'
   }
 }
 
 /**
- * The optical size. lucide draws in a 24-unit box with 2 units of padding
- * on every side, so a glyph at `size` px has about 0.85 × size of ink,
- * while an SF Symbol at `.font(.system(size:))` inks about its point size
- * (a 16 pt gearshape is 18 pt across). Drawing only the 20-unit live area
- * into the box makes `size` mean the Swift point size: every glyph reads
- * 1.2× larger than plain lucide, in the same layout box. The ink may touch
- * the box's edge, so the SVG does not clip.
+ * Lucide draws in a 24-unit box with 2 units of padding on every side.
+ * Drawing only the 20 units inside makes `size` mean the Swift point size
+ * (icons.mjs scales the same way): the glyph is 1.2 times plain Lucide in
+ * the same layout box. The strokes may reach past the box, so the SVG does
+ * not clip.
  */
-const OPTICAL_VIEWBOX = '2 2 20 20'
+const VIEW_BOX = '2 2 20 20'
+/** `lineWidth` in apps/macos/scripts/icons/outline.swift. */
+const STROKE_WIDTH = 1.75
 
 export interface IconProps {
   name: IconName
-  /** The SF Symbol point size (`.font(.system(size:))`); 16 by default (12 in chips, 14 in buttons). */
+  /** The Swift point size (`.font(.system(size:))`); 16 by default. */
   size?: number
-  /** Stroke width in lucide's 24-unit grid; 1.75 by default (≈ SF Symbol medium). */
+  /** @deprecated Every icon has the same weight; this does nothing. */
   strokeWidth?: number
   className?: string
   style?: CSSProperties
@@ -534,27 +522,16 @@ export interface IconProps {
   title?: string
 }
 
-/**
- * `Image(systemName:)` of the macOS app: renders the lucide glyph for a
- * catalogue name in the current text colour. Decorative (aria-hidden)
- * unless given an `aria-label`.
- */
-export function Icon({ name, size = 16, strokeWidth = 1.75, className, style, title, ...aria }: IconProps) {
-  const Component = Icons[name]
-  const fill = FILL[name]
+/** `Image(icon:)` of the macOS app, in the current text colour. Decorative unless given an `aria-label`. */
+export function Icon({ name, size = 16, className, style, title, ...aria }: IconProps) {
+  const Component: Glyph = Icons[name]
   const label = aria['aria-label']
   const hidden = aria['aria-hidden'] ?? !label
-  const fillProps =
-    fill === 'solid'
-      ? { fill: 'currentColor' }
-      : fill === 'knockout'
-        ? { fill: 'currentColor', stroke: 'var(--surface)' }
-        : {}
   return (
     <Component
       size={size}
-      strokeWidth={strokeWidth}
-      viewBox={OPTICAL_VIEWBOX}
+      strokeWidth={STROKE_WIDTH}
+      viewBox={VIEW_BOX}
       overflow="visible"
       className={className}
       style={style}
@@ -562,7 +539,7 @@ export function Icon({ name, size = 16, strokeWidth = 1.75, className, style, ti
       aria-label={label}
       role={label ? 'img' : undefined}
       focusable="false"
-      {...fillProps}
+      {...(SOLID.has(name) ? { fill: 'currentColor' } : null)}
     >
       {title ? <title>{title}</title> : null}
     </Component>

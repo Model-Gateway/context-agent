@@ -1,22 +1,26 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ContextMenu } from '../../components/ContextMenu'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import { IconButton } from '../../components/IconButton'
-import type { MenuItem } from '../../components/Menu'
+import { MenuButton, type MenuItem } from '../../components/Menu'
 import { revealLabel } from '../../components/platform'
+import { Tooltip } from '../../components/Tooltip'
 import { gitFileCode, type GitStatus } from '../../backend/types'
-import { useApp, useSelectedProject, type PathAction } from '../../state/app'
+import { useApp, useProjectValue, type PathAction } from '../../state/app'
+import { editors } from '../../state/editor'
 import { createEntry, deleteEntry, duplicateEntry, renameEntry, trashName, type FileOperation } from '../../state/files'
 import { FileTreeModel, type FileNode, type ProjectState } from '../../state/project'
-import { Icon } from '../../theme/icons'
-import { ChangesStatus } from '../Changes/ChangesView'
+import { selectedProject } from '../../state/selectors'
+import { Icon, fileType } from '../../theme/icons'
+import { ChangesStatus } from '../Changes/changesStatus'
 import { MiddleText } from './MiddleText'
 import { cx } from './inspectorShared'
 import styles from './FilesTab.module.css'
 
-/** Row height and the list's vertical padding (`.frame(height: 24)`, `.padding(.vertical, 4)`). */
-const ROW_HEIGHT = 24
-const LIST_PADDING = 4
+/** Row height, the list's vertical padding and least height. */
+const ROW_HEIGHT = 26
+const LIST_PADDING = 2
+const LIST_MIN_HEIGHT = 120
 /** Rows rendered beyond the visible ones on each side. */
 const OVERSCAN = 12
 /** How long after a folder toggle new rows fade in (`withAnimation(.easeOut(duration: 0.15))`); the folder may still be loading. */
@@ -26,19 +30,18 @@ const NO_PATHS: ReadonlySet<string> = new Set()
 
 /**
  * Port of `FilesTab` (Views/Inspector/FilesTab.swift): the selected
- * project's tree, read from disk one folder at a time as it is expanded
- * (`ProjectState.fileTree`). Changed files carry their git status letter
- * and folders holding changes a dot; a click opens a file in the Editor
- * tab; the context menu has New File · New Folder · Show in Changes · Open
- * in Editor · Open with Default Editor · Reveal in Finder (Show in Explorer)
- * · Copy Path · Copy Relative Path · Rename · Duplicate · Move to Recycle
- * Bin (state/files.ts). Names are typed in the tree itself
+ * project's tree, in the Inspector and as the editor's left pane, read from
+ * disk one folder at a time as it is expanded (`ProjectState.fileTree`).
+ * Changed files carry their git status letter and folders holding changes a
+ * dot; a click opens a file in the editor, whose open file stays selected;
+ * the context menu has the path actions and the file operations
+ * (state/files.ts). Names are typed in the tree itself
  * (`FileTreeModel.editing`, `FileNameField`). For a project on a remote host
  * the tree comes from the host (`fs/list`), the local actions
  * (`FileRow.localActions`) are left out and Delete is permanent.
  */
 export function FilesTab() {
-  const project = useSelectedProject()
+  const project = useApp(selectedProject)
   if (!project) return <EmptyPlaceholder icon="folder" title="No project open" subtitle="Open a project to browse its files." />
   return <FileTreePane key={project.id} project={project} />
 }
@@ -67,13 +70,13 @@ function changesOf(status: GitStatus | null): Changes {
   return { files, folders }
 }
 
-/** `FileTreePane`: the toolbar over the (windowed) rows; reloads on every git status change. */
+/** `FileTreePane`: the header over the (windowed) rows; reloads on every git status change. */
 function FileTreePane({ project }: { project: ProjectState }) {
   const tree = project.fileTree
-  const treeVersion = tree.version
+  const treeVersion = useProjectValue(project, (p) => p.fileTree.version, 0)
   // `tree.version` is the change signal of the tree's mutable listings.
   const rows = useMemo(() => tree.visibleRows, [tree, treeVersion])
-  const gitStatus = project.gitStatus
+  const gitStatus = useProjectValue(project, (p) => p.gitStatus, null)
   const changes = useMemo(() => changesOf(gitStatus), [gitStatus])
   // `.onChange(of: project.gitStatus)`: compared by value, as the Swift `Equatable` status is.
   const statusKey = useMemo(() => (gitStatus ? JSON.stringify(gitStatus) : ''), [gitStatus])
@@ -169,8 +172,10 @@ function FileTreePane({ project }: { project: ProjectState }) {
   const editing = tree.editing
 
   const paneMenu = (): MenuItem[] => [
-    { label: 'New File…', onSelect: () => beginCreate('', false) },
-    { label: 'New Folder…', onSelect: () => beginCreate('', true) },
+    { label: 'New file…', icon: 'newFile', onSelect: () => beginCreate('', false) },
+    { label: 'New folder…', icon: 'projects', onSelect: () => beginCreate('', true) },
+    { type: 'separator' },
+    ...treeMenu(tree),
   ]
 
   // Windowing (the LazyVStack): only the rows in view, plus a margin, are rendered.
@@ -202,30 +207,41 @@ function FileTreePane({ project }: { project: ProjectState }) {
     }
   }, [measure, scheduleMeasure])
 
+  // The editor's open file is the selected row, scrolled to only as far as
+  // needed: a file clicked in the tree stays put. Its folders may still be
+  // loading, so the scroll waits for the row.
+  const workspace = editors(project)
+  const openPath = useSyncExternalStore(
+    useCallback((listener: () => void) => workspace.subscribe(listener), [workspace]),
+    () => workspace.selectedPath,
+  )
+  const revealing = useRef<string | null>(null)
+  useEffect(() => {
+    if (openPath === null) return
+    revealing.current = openPath
+    tree.follow(openPath)
+  }, [openPath, tree])
+  useEffect(() => {
+    const element = scrollRef.current
+    if (revealing.current === null || !element) return
+    const index = rows.findIndex((row) => row.node.path === revealing.current)
+    if (index < 0) return
+    revealing.current = null
+    const top = LIST_PADDING + index * ROW_HEIGHT
+    if (top < element.scrollTop) element.scrollTop = top
+    else if (top + ROW_HEIGHT > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW_HEIGHT - element.clientHeight
+  }, [openPath, rows])
+
   const height = viewport.height > 0 ? viewport.height : 800
   const first = Math.max(0, Math.floor((viewport.top - LIST_PADDING) / ROW_HEIGHT) - OVERSCAN)
   const last = Math.min(rows.length, Math.ceil((viewport.top + height - LIST_PADDING) / ROW_HEIGHT) + OVERSCAN)
 
   return (
     <div className={styles.pane}>
-      <div className={styles.toolbar}>
-        <Icon name="folder" size={11} className={styles.toolbarIcon} />
-        <MiddleText text={project.name} grow className={styles.projectName} />
-        <IconButton icon="newFile" label="New file" size={11} className={styles.toolbarButton} onClick={() => beginCreate(tree.creationTarget, false)} />
-        <IconButton icon="newFolder" label="New folder" size={11} className={styles.toolbarButton} onClick={() => beginCreate(tree.creationTarget, true)} />
-        <IconButton
-          icon="collapseAll"
-          label="Collapse all folders"
-          size={11}
-          className={styles.toolbarButton}
-          disabled={tree.expanded.size === 0}
-          onClick={() => tree.collapseAll()}
-        />
-        <IconButton icon="refresh" label="Reload files" size={11} className={styles.toolbarButton} onClick={() => void tree.reload()} />
-      </div>
+      <FileTreeHeader project={project} onCreate={(isDirectory) => beginCreate(tree.creationTarget, isDirectory)} />
       <ContextMenu items={paneMenu}>
         <div ref={scrollRef} className={styles.scroll} onScroll={scheduleMeasure}>
-          <div className={styles.list} style={{ height: rows.length * ROW_HEIGHT + LIST_PADDING * 2 }}>
+          <div className={styles.list} style={{ height: Math.max(LIST_MIN_HEIGHT, rows.length * ROW_HEIGHT + LIST_PADDING * 2) }}>
             <div className={styles.window} style={{ top: LIST_PADDING + first * ROW_HEIGHT }}>
               {rows
                 .slice(first, last)
@@ -257,6 +273,32 @@ function FileTreePane({ project }: { project: ProjectState }) {
   )
 }
 
+/** What works on the whole tree: "…" in its header, right click beside the rows. */
+function treeMenu(tree: FileTreeModel): MenuItem[] {
+  return [
+    { label: 'Collapse all folders', icon: 'collapseAll', disabled: tree.expanded.size === 0, onSelect: () => tree.collapseAll() },
+    { label: 'Reload files', icon: 'refresh', onSelect: () => void tree.reload() },
+  ]
+}
+
+/** `FileTreeHeader`: the project's name, New file and New folder; "…" shows under the pointer. */
+function FileTreeHeader({ project, onCreate }: { project: ProjectState; onCreate: (isDirectory: boolean) => void }) {
+  return (
+    <div className={styles.header}>
+      <Tooltip content={project.locationLabel}>
+        <MiddleText text={project.isRemote ? project.locationLabel : project.name} grow className={styles.projectName} />
+      </Tooltip>
+      <MenuButton items={() => treeMenu(project.fileTree)} align="end" help="More" aria-label="More for the files" className={styles.more}>
+        <span className={styles.moreIcon}>
+          <Icon name="more" size={11.5} />
+        </span>
+      </MenuButton>
+      <IconButton icon="newChat" label="New file" size={11.5} onClick={() => onCreate(false)} />
+      <IconButton icon="newFolder" label="New folder" size={11.5} onClick={() => onCreate(true)} />
+    </div>
+  )
+}
+
 // MARK: - Row
 
 interface FileRowProps {
@@ -268,7 +310,7 @@ interface FileRowProps {
   containsChanges: boolean
   /** Just brought in by a folder toggle: fades in. */
   entering: boolean
-  /** The file is on this machine: Open with Default Editor and the file manager apply. */
+  /** The file is on this machine: the default app and the file manager reach it. */
   localActions: boolean
   onOpen: (node: FileNode) => void
   onAction: (node: FileNode, action: PathAction) => void
@@ -296,30 +338,29 @@ function sameRow(lhs: FileRowProps, rhs: FileRowProps): boolean {
   )
 }
 
-/** `FileRow`: chevron, folder / file glyph, name tinted by its git status, status letter or a folder's dot. */
+/** `FileRow`: chevron, folder / file glyph, name, status letter or a folder's dot. */
 const FileRow = memo(function FileRow({ node, depth, expanded, selected, statusCode, containsChanges, entering, localActions, onOpen, onAction, onOperate }: FileRowProps) {
-  const tint = statusCode !== null ? ChangesStatus.tint(statusCode) : undefined
   const menu = (): MenuItem[] => {
     const items: MenuItem[] = [
-      { label: 'New File…', onSelect: () => onOperate(node, 'newFile') },
-      { label: 'New Folder…', onSelect: () => onOperate(node, 'newFolder') },
+      { label: 'New file…', icon: 'newFile', onSelect: () => onOperate(node, 'newFile') },
+      { label: 'New folder…', icon: 'projects', onSelect: () => onOperate(node, 'newFolder') },
       { type: 'separator' },
     ]
-    if (statusCode !== null) items.push({ label: 'Show in Changes', onSelect: () => onAction(node, 'showInChanges') })
+    if (statusCode !== null) items.push({ label: 'Show in Changes', icon: 'changes', onSelect: () => onAction(node, 'showInChanges') })
     if (!node.isDirectory) {
-      items.push({ label: 'Open in Editor', onSelect: () => onAction(node, 'openInEditor') })
-      if (localActions) items.push({ label: 'Open with Default Editor', onSelect: () => onAction(node, 'openWithEditor') })
+      items.push({ label: 'Open in Editor', icon: 'editor', onSelect: () => onAction(node, 'openInEditor') })
+      if (localActions) items.push({ label: 'Open in default app', icon: 'openFull', onSelect: () => onAction(node, 'openWithEditor') })
     }
-    if (localActions) items.push({ label: revealLabel, onSelect: () => onAction(node, 'revealInFileManager') })
+    if (localActions) items.push({ label: revealLabel, icon: 'reveal', onSelect: () => onAction(node, 'revealInFileManager') })
     items.push(
       { type: 'separator' },
-      { label: 'Copy Path', onSelect: () => onAction(node, 'copyPath') },
-      { label: 'Copy Relative Path', onSelect: () => onAction(node, 'copyRelativePath') },
+      { label: 'Copy path', icon: 'copy', onSelect: () => onAction(node, 'copyPath') },
+      { label: 'Copy relative path', icon: 'copy', onSelect: () => onAction(node, 'copyRelativePath') },
       { type: 'separator' },
-      { label: 'Rename…', onSelect: () => onOperate(node, 'rename') },
-      { label: 'Duplicate', onSelect: () => onOperate(node, 'duplicate') },
+      { label: 'Rename…', icon: 'edit', onSelect: () => onOperate(node, 'rename') },
+      { label: 'Duplicate', icon: 'duplicate', onSelect: () => onOperate(node, 'duplicate') },
       { type: 'separator' },
-      { label: localActions ? `Move to ${trashName}` : 'Delete…', destructive: true, onSelect: () => onOperate(node, 'delete') },
+      { label: localActions ? `Move to ${trashName}` : 'Delete…', icon: 'trash', destructive: true, onSelect: () => onOperate(node, 'delete') },
     )
     return items
   }
@@ -331,22 +372,26 @@ const FileRow = memo(function FileRow({ node, depth, expanded, selected, statusC
     <ContextMenu items={menu}>
       <button
         type="button"
-        className={cx(styles.row, selected && styles.selected, entering && styles.entering)}
-        style={{ paddingLeft: 8 + depth * 12 }}
+        className={cx(styles.row, styles.fileRow, selected && styles.selected, entering && styles.entering)}
+        style={{ paddingLeft: 8 + depth * 14 }}
         aria-label={label}
         aria-current={selected || undefined}
         onClick={() => onOpen(node)}
       >
         <span className={styles.chevronFrame} style={node.isDirectory ? undefined : { opacity: 0 }} aria-hidden="true">
-          <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={11} strokeWidth={2.5} />
+          <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={9} />
         </span>
         <span className={cx(styles.iconFrame, node.isDirectory ? styles.folderIcon : styles.fileIcon)} aria-hidden="true">
-          <Icon name={node.isDirectory ? (expanded ? 'folderFill' : 'folder') : 'file'} size={12} />
+          <Icon name={node.isDirectory ? (expanded ? 'folderOpen' : 'folder') : fileType(node.name)} size={11.5} />
         </span>
-        <MiddleText text={node.name} grow className={cx(styles.name, statusCode === 'D' && styles.deleted)} style={tint ? { color: tint } : undefined} />
+        <MiddleText
+          text={node.name}
+          grow
+          className={cx(styles.name, (selected || statusCode !== null) && styles.strong, selected && !node.isDirectory && styles.openFile, statusCode === 'D' && styles.deleted)}
+        />
         <span className={styles.rowSpacer} />
         {statusCode !== null ? (
-          <span className={styles.code} style={{ color: tint }} aria-hidden="true">
+          <span className={styles.code} style={{ color: ChangesStatus.tint(statusCode) }} aria-hidden="true">
             {statusCode === '?' ? 'U' : statusCode}
           </span>
         ) : containsChanges ? (
@@ -365,6 +410,7 @@ const FileRow = memo(function FileRow({ node, depth, expanded, selected, statusC
 function FileNameField({ node, depth, onCommit, onCancel }: { node: FileNode; depth: number; onCommit: (name: string) => void; onCancel: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const done = useRef(false)
+  const [icon, setIcon] = useState(() => fileType(node.name))
   // The context menu that started the edit hands focus back to its row as it
   // closes: a blur that early takes the focus back instead of cancelling.
   const mountedAt = useRef(performance.now())
@@ -383,10 +429,10 @@ function FileNameField({ node, depth, onCommit, onCancel }: { node: FileNode; de
   }
   const label = node.name.length === 0 ? (node.isDirectory ? 'New folder name' : 'New file name') : `Rename ${node.name}`
   return (
-    <div className={cx(styles.row, styles.selected, styles.editingRow)} style={{ paddingLeft: 8 + depth * 12 }}>
+    <div className={cx(styles.row, styles.editingRow)} style={{ paddingLeft: 8 + depth * 14 }}>
       <span className={styles.chevronFrame} aria-hidden="true" />
       <span className={cx(styles.iconFrame, node.isDirectory ? styles.folderIcon : styles.fileIcon)} aria-hidden="true">
-        <Icon name={node.isDirectory ? 'folder' : 'file'} size={12} />
+        <Icon name={node.isDirectory ? 'folder' : icon} size={11.5} />
       </span>
       <input
         ref={inputRef}
@@ -396,6 +442,7 @@ function FileNameField({ node, depth, onCommit, onCancel }: { node: FileNode; de
         aria-label={label}
         spellCheck={false}
         autoComplete="off"
+        onChange={(event) => setIcon(fileType(event.target.value))}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault()

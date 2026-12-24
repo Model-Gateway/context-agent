@@ -1,5 +1,5 @@
 /* ToolOutputView.swift: padding 10 top · 14 sides · 12 bottom, spacing 8,
-   `codeBackground` in a 14 px rounded rectangle with a hairline. */
+   `codeBackground` in a 12 px rounded rectangle with a hairline. */
 
 .card {
   display: flex;
@@ -8,7 +8,7 @@
   width: 100%;
   min-width: 0;
   padding: 10px 14px 12px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--code-background);
   box-shadow: inset 0 0 0 1px var(--border);
 }

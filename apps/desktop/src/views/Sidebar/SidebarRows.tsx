@@ -1,7 +1,7 @@
 // Port of apps/macos/ContextAgent/Views/Sidebar/SidebarRows.swift: the
-// sidebar's rows (apps/macos/ARCHITECTURE.md "Sidebar"): 30 px tall, 13.5 px
-// text, 16 px glyphs in `textSecondary`, an 8 px `surfaceRaised` background
-// on hover and selection. `NavRow` is a fixed item, `ProjectRow` an open
+// sidebar's rows (apps/macos/ARCHITECTURE.md "Sidebar"): 32 px tall, 13 px
+// text in `textSecondary` (the row you are on: `textPrimary`, medium), 13 px
+// glyphs, an 8 px `surfaceRaised` background on hover and selection. `NavRow` is a fixed item, `ProjectRow` an open
 // project, `WorktreeRow` a worktree nested under it, `OpeningProjectRow` a
 // folder still opening, `PinnedRecentRow` a pinned recent that is not open
 // and `SessionRow` one chat with inline rename and delete confirmation.
@@ -14,16 +14,14 @@ import { invoke } from '@tauri-apps/api/core'
 import { errorText } from '../../backend/errors'
 import { sessionUpdatedDate, worktreeEntryName, type SessionSummary, type WorktreeEntry } from '../../backend/types'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
 import { Chip } from '../../components/Chip'
 import { ContextMenu } from '../../components/ContextMenu'
-import { confirm } from '../../components/dialogs'
+import { choose, confirm } from '../../components/dialogs'
 import { IconButton } from '../../components/IconButton'
 import { Kbd } from '../../components/Kbd'
-import type { MenuItem } from '../../components/Menu'
+import type { MenuItems } from '../../components/Menu'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { revealLabel } from '../../components/platform'
-import { Sheet } from '../../components/Sheet'
 import { Skeleton } from '../../components/Skeleton'
 import { toasts } from '../../components/toasts'
 import { Tooltip } from '../../components/Tooltip'
@@ -37,20 +35,23 @@ import styles from './SidebarRows.module.css'
 
 // MARK: - Shared row chrome
 
-/** `SidebarRowChrome`: the 30 px row with its 8 px hover / selection background. */
-function rowClass(selected: boolean, hovering: boolean, extra?: string): string {
-  return [styles.row, selected || hovering ? styles.highlighted : '', extra ?? ''].filter(Boolean).join(' ')
+/** `SidebarRowChrome`: the 32 px row; its 8 px background shows on hover (CSS) and selection. */
+function rowClass(selected: boolean, extra?: string): string {
+  return [styles.row, selected ? styles.selected : '', extra ?? ''].filter(Boolean).join(' ')
 }
 
-/// `RowIcon`: the 16 pt medium symbol in a 22 px box, `textSecondary`
-/// (accent on a selected row, tertiary when muted). An SF Symbol at 16 pt
-/// draws about 18 px wide; the Icon's optical size lands there at 15.
-function RowIcon({ icon, tint = 'secondary' }: { icon: IconName; tint?: 'secondary' | 'accent' | 'tertiary' }) {
+/** `RowIcon`: a 13 pt symbol in a 16 px box. */
+export function RowIcon({ icon, tint = 'secondary' }: { icon: IconName; tint?: 'secondary' | 'primary' | 'tertiary' }) {
   return (
     <span className={[styles.rowIcon, styles[tint]].join(' ')} aria-hidden="true">
-      <Icon name={icon} size={15} strokeWidth={1.85} />
+      <Icon name={icon} size={13} />
     </span>
   )
+}
+
+/** A row's text: `textSecondary`, `textPrimary` where you are. */
+function titleClass(primary: boolean): string {
+  return primary ? `${styles.title} ${styles.primary}` : (styles.title ?? '')
 }
 
 /** Hover state of one row (`onHover` with `.easeOut(duration: 0.12)`, the fade is CSS). */
@@ -94,12 +95,12 @@ export interface SidebarSectionHeaderProps {
   onHoverChange?: (hovering: boolean) => void
 }
 
-/** `SidebarSectionHeader`: "Projects" / "Chats", 12 px medium `textTertiary`. */
+/** `SidebarSectionHeader`: "Projects" / "Chats", 12 px `textTertiary`. */
 export function SidebarSectionHeader({ title, trailing, onHoverChange }: SidebarSectionHeaderProps) {
   return (
     <div className={styles.sectionHeader} onPointerEnter={() => onHoverChange?.(true)} onPointerLeave={() => onHoverChange?.(false)}>
       <h3 className={styles.sectionTitle}>{title}</h3>
-      <span className={styles.flexSpacer} />
+      <span className={styles.spacer} />
       {trailing}
     </div>
   )
@@ -113,26 +114,14 @@ export interface NavRowProps {
   isSelected?: boolean
   isEnabled?: boolean
   onSelect: () => void
-  trailing?: ReactNode
 }
 
-/** `NavRow`: Welcome · New chat · Projects · Apps. */
-export const NavRow = memo(function NavRow({ icon, title, isSelected = false, isEnabled = true, onSelect, trailing }: NavRowProps) {
-  const [hovering, hover] = useHover()
+/** `NavRow`: New chat · Projects · Apps, and Welcome while no project is open. */
+export const NavRow = memo(function NavRow({ icon, title, isSelected = false, isEnabled = true, onSelect }: NavRowProps) {
   return (
-    <button
-      type="button"
-      className={rowClass(isSelected, hovering && isEnabled, isEnabled ? '' : styles.disabledRow)}
-      disabled={!isEnabled}
-      aria-label={title}
-      aria-current={isSelected ? 'page' : undefined}
-      onClick={onSelect}
-      {...hover}
-    >
-      <RowIcon icon={icon} />
-      <span className={styles.title}>{title}</span>
-      <span className={styles.spacer} />
-      {trailing}
+    <button type="button" className={rowClass(isSelected)} disabled={!isEnabled} aria-current={isSelected ? 'page' : undefined} onClick={onSelect}>
+      <RowIcon icon={icon} tint={isSelected ? 'primary' : 'secondary'} />
+      <span className={titleClass(isSelected)}>{title}</span>
     </button>
   )
 })
@@ -140,8 +129,7 @@ export const NavRow = memo(function NavRow({ icon, title, isSelected = false, is
 // MARK: - Trailing slot
 
 /// One trailing slot, always as wide as the close button: hover swaps the
-/// spinner / badge for the × without changing the layout, so the name-and-
-/// branch arrangement before it never flips.
+/// spinner / badge for the × without moving the name.
 function TrailingSlot({ hovering, status, closeLabel, onClose }: { hovering: boolean; status: ReactNode; closeLabel: string; onClose: () => void }) {
   return (
     <span className={styles.trailingSlot}>
@@ -178,12 +166,15 @@ export interface ProjectRowProps {
   unseenCount: number
 }
 
-/// `ProjectRow`: one open project: folder glyph, name, branch chip, a
-/// collapse chevron when worktrees are listed below it, a spinner while it
-/// runs unselected, an unseen-chats badge, a close × on hover and a context
-/// menu. Collapsed, the hidden worktrees' spinner and badge roll up into it.
+/// `ProjectRow`: one open project: folder glyph (open for the selected one),
+/// name, a collapse chevron when worktrees are listed below it, a spinner
+/// while it runs unselected, an unseen-chats badge, a close × on hover and a
+/// context menu. Collapsed, the hidden worktrees' spinner and badge roll up
+/// into it. The grey fill belongs to the screen or chat on show, not to it.
 export const ProjectRow = memo(function ProjectRow({ project, name, branch, isSelected, isPinned, hasWorktrees, isCollapsed, showsSpinner, unseenCount }: ProjectRowProps) {
   const [hovering, hover] = useHover()
+  /** Over a control with its own help: the row's tooltip stands down. */
+  const [overControl, setOverControl] = useState(false)
 
   const toggleCollapsed = () => useApp.getState().setCollapsed(!isCollapsed, project)
   const select = () => useApp.getState().selectProject(project.id)
@@ -196,101 +187,101 @@ export const ProjectRow = memo(function ProjectRow({ project, name, branch, isSe
       message: running
         ? `Its running ${several ? 'tasks' : 'task'} will be cancelled. Chats are kept; reopen the project any time from Projects.`
         : 'Chats are kept; reopen the project any time from Projects.',
-      confirmLabel: running ? (several ? 'Stop Tasks and Close' : 'Stop Task and Close') : 'Close Project',
+      confirmLabel: running ? (several ? 'Stop tasks and close' : 'Stop task and close') : 'Close project',
       destructive: true,
     })
     if (confirmed) await useApp.getState().closeProject(project.id)
   }
 
-  const menu = (): MenuItem[] => {
+  const menu = (): MenuItems => {
     const openRoots = new Set(useApp.getState().projects.map((candidate) => candidate.root))
     const closedWorktrees = project.worktrees.filter((entry) => entry.managed && !openRoots.has(entry.path))
-    const items: MenuItem[] = [
-      {
-        label: 'New Chat in a Worktree',
-        disabled: !project.isGitRepository || project.creatingWorktree,
-        onSelect: () => void newWorktree(project),
-      },
-    ]
-    // NSMenu's "Open Worktree" submenu, flattened under a header (Menu has no submenus).
-    if (closedWorktrees.length > 0) {
-      items.push({ type: 'header', label: 'Open Worktree' })
-      for (const entry of closedWorktrees) items.push({ id: `worktree:${entry.path}`, label: worktreeEntryLabel(entry), onSelect: () => void openWorktree(entry, project) })
-    }
-    if (hasWorktrees) items.push({ label: isCollapsed ? 'Show Worktrees' : 'Hide Worktrees', onSelect: toggleCollapsed })
-    items.push(
+    return [
+      { label: 'New chat in a worktree', icon: 'worktree', disabled: !project.isGitRepository || project.creatingWorktree, onSelect: () => void newWorktree(project) },
+      ...(closedWorktrees.length === 0
+        ? []
+        : ([
+            { type: 'separator' },
+            { type: 'header', label: 'Open worktree' },
+            ...closedWorktrees.map((entry) => ({ id: `worktree:${entry.path}`, label: worktreeEntryLabel(entry), icon: 'worktree' as const, onSelect: () => void openWorktree(entry, project) })),
+            { type: 'separator' },
+          ] satisfies MenuItems)),
+      hasWorktrees && { label: isCollapsed ? 'Show worktrees' : 'Hide worktrees', icon: 'worktree', onSelect: toggleCollapsed },
       { type: 'separator' },
       {
         label: isPinned ? 'Unpin' : 'Pin',
+        icon: 'pin',
         onSelect: () => {
           const hostId = project.host?.id ?? null
           if (RecentProjects.item(project.root, hostId) === null) RecentProjects.touch(project.root, project.name, project.host)
           RecentProjects.togglePin(project.root, hostId)
         },
       },
-    )
-    // `FileRow.localActions`: the file manager cannot show a folder on a host.
-    if (!project.isRemote) items.push({ label: revealLabel, onSelect: () => revealFolder(project.root) })
-    items.push({ label: 'Copy Path', onSelect: () => useApp.getState().copyToPasteboard(project.root) }, { type: 'separator' }, { label: 'Close…', onSelect: () => void askClose() })
-    return items
+      // `FileRow.localActions`: the file manager cannot show a folder on a host.
+      !project.isRemote && { label: revealLabel, icon: 'reveal', onSelect: () => revealFolder(project.root) },
+      { label: 'Copy path', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(project.root) },
+      { type: 'separator' },
+      { label: 'Close…', icon: 'close', onSelect: () => void askClose() },
+    ]
   }
 
+  const controlHover = { onPointerEnter: () => setOverControl(true), onPointerLeave: () => setOverControl(false) }
   return (
     <ContextMenu items={menu}>
-      <div
-        role="button"
-        tabIndex={0}
-        className={rowClass(isSelected, hovering)}
-        aria-label={`Project ${name}`}
-        aria-current={isSelected ? 'true' : undefined}
-        onClick={select}
-        onKeyDown={activateOnKey(select)}
-        {...hover}
-      >
-        <RowIcon icon="folder" tint={isSelected ? 'accent' : 'secondary'} />
-        {/* Name + branch chip when both fit; otherwise the name alone, truncated at the end. */}
-        <span className={styles.nameAndBranch}>
-          <span className={styles.fitName}>{name}</span>
-          {branch ? (
-            <Tooltip content={`Branch ${branch}`}>
-              <Chip icon="branch" className={styles.fitChip}>
-                {branch}
-              </Chip>
-            </Tooltip>
+      <Tooltip content={branch === null ? project.root : `${project.root}\nBranch ${branch}`} disabled={overControl}>
+        <div
+          role="button"
+          tabIndex={0}
+          className={rowClass(false)}
+          aria-label={`Project ${name}`}
+          aria-current={isSelected ? 'true' : undefined}
+          onClick={select}
+          onKeyDown={activateOnKey(select)}
+          onPointerEnter={hover.onPointerEnter}
+          onPointerLeave={() => {
+            hover.onPointerLeave()
+            setOverControl(false)
+          }}
+        >
+          <RowIcon icon={isSelected ? 'reveal' : 'folder'} tint={isSelected ? 'primary' : 'secondary'} />
+          <span className={titleClass(isSelected)}>{name}</span>
+          {hasWorktrees ? (
+            <span className={styles.controlSlot} {...controlHover}>
+              <Tooltip content={isCollapsed ? 'Show worktrees' : 'Hide worktrees'}>
+                <button
+                  type="button"
+                  className={[styles.collapse, isCollapsed ? '' : styles.expanded].filter(Boolean).join(' ')}
+                  aria-label={isCollapsed ? 'Show worktrees' : 'Hide worktrees'}
+                  aria-expanded={!isCollapsed}
+                  onClick={stop(toggleCollapsed)}
+                >
+                  <Icon name="chevronRight" size={10} />
+                </button>
+              </Tooltip>
+            </span>
           ) : null}
-        </span>
-        {hasWorktrees ? (
-          <Tooltip content={isCollapsed ? 'Show worktrees' : 'Hide worktrees'}>
-            <button
-              type="button"
-              className={[styles.collapse, isCollapsed ? '' : styles.expanded].filter(Boolean).join(' ')}
-              aria-label={isCollapsed ? 'Show worktrees' : 'Hide worktrees'}
-              aria-expanded={!isCollapsed}
-              onClick={stop(toggleCollapsed)}
-            >
-              <Icon name="chevronRight" size={10} strokeWidth={2.75} />
-            </button>
-          </Tooltip>
-        ) : null}
-        <span className={styles.spacer} />
-        <TrailingSlot
-          hovering={hovering}
-          closeLabel="Close project"
-          onClose={() => void askClose()}
-          status={
-            <>
-              {showsSpinner ? <RunningSpinner /> : null}
-              {unseenCount > 0 ? (
-                <Tooltip content={`${unseenCount} chat${unseenCount === 1 ? '' : 's'} with news`}>
-                  <Chip variant="badge" aria-label={`${unseenCount} unseen chats`}>
-                    {unseenCount}
-                  </Chip>
-                </Tooltip>
-              ) : null}
-            </>
-          }
-        />
-      </div>
+          <span className={styles.spacer} />
+          <span className={styles.controlSlot} {...controlHover}>
+            <TrailingSlot
+              hovering={hovering}
+              closeLabel="Close project"
+              onClose={() => void askClose()}
+              status={
+                <>
+                  {showsSpinner ? <RunningSpinner /> : null}
+                  {unseenCount > 0 ? (
+                    <Tooltip content={`${unseenCount} chat${unseenCount === 1 ? '' : 's'} with news`}>
+                      <Chip variant="badge" aria-label={`${unseenCount} unseen chats`}>
+                        {unseenCount}
+                      </Chip>
+                    </Tooltip>
+                  ) : null}
+                </>
+              }
+            />
+          </span>
+        </div>
+      </Tooltip>
     </ContextMenu>
   )
 })
@@ -319,8 +310,6 @@ export interface WorktreeRowProps {
   canMerge: boolean
 }
 
-type WorktreeDialog = 'merge' | 'remove' | null
-
 /// `WorktreeRow`: a worktree of the project above it, indented: branch
 /// glyph, the branch name without its `ctx/` prefix, a changed-files chip, a
 /// spinner while it runs unselected, the unseen badge, a remove × on hover
@@ -328,152 +317,100 @@ type WorktreeDialog = 'merge' | 'remove' | null
 export const WorktreeRow = memo(function WorktreeRow({ project, label, branch, root, isSelected, isRunning, dirtyCount, unseenCount, parentBranch, canMerge }: WorktreeRowProps) {
   const [hovering, hover] = useHover()
   const [overControl, setOverControl] = useState(false)
-  const [dialog, setDialog] = useState<WorktreeDialog>(null)
   const select = () => useApp.getState().selectProject(project.id)
   const changes = `${dirtyCount} uncommitted change${dirtyCount === 1 ? '' : 's'}`
 
-  const menu = (): MenuItem[] => {
-    const items: MenuItem[] = []
-    if (!project.isRemote) items.push({ label: revealLabel, onSelect: () => revealFolder(project.root) })
-    items.push({ label: 'Copy Path', onSelect: () => useApp.getState().copyToPasteboard(project.root) })
-    if (branch !== null) items.push({ label: 'Copy Branch Name', onSelect: () => useApp.getState().copyToPasteboard(branch) })
-    items.push(
-      { type: 'separator' },
-      { label: `Merge into ${parentBranch}…`, disabled: !canMerge, onSelect: () => setDialog('merge') },
-      { type: 'separator' },
-      { label: 'Close (Keep Worktree)', onSelect: () => void useApp.getState().closeProject(project.id) },
-      { label: 'Remove Worktree…', destructive: true, disabled: isRunning, onSelect: () => setDialog('remove') },
-    )
-    return items
+  const askMerge = async () => {
+    const answer = await choose<'merge' | 'remove'>({
+      title: `Merge “${label}” into ${parentBranch}?`,
+      message:
+        dirtyCount > 0
+          ? `The worktree has ${changes}; commit them in its Changes tab first. The branch is merged into ${parentBranch} with a merge commit; a conflict leaves ${parentBranch} untouched.`
+          : `The branch is merged into ${parentBranch} with a merge commit; a conflict leaves ${parentBranch} untouched. “Merge and remove worktree” also deletes the checkout and the branch.`,
+      buttons: [
+        { label: 'Merge and remove worktree', value: 'remove' },
+        { label: 'Merge', value: 'merge' },
+      ],
+    })
+    if (answer !== null) await mergeWorktree(project, answer === 'remove')
   }
 
+  const askRemove = async () => {
+    const answer = await choose<'keep' | 'delete'>({
+      title: `Remove worktree “${label}”?`,
+      message:
+        dirtyCount > 0
+          ? `The checkout and its ${changes} are deleted. Commits on the branch are kept unless the branch is deleted too.`
+          : 'The checkout is deleted. Commits on the branch are kept unless the branch is deleted too.',
+      buttons: [
+        { label: 'Remove, keep branch', value: 'keep' },
+        { label: 'Remove and delete branch', destructive: true, value: 'delete' },
+      ],
+    })
+    if (answer !== null) await removeWorktree(project, answer === 'delete')
+  }
+
+  const menu = (): MenuItems => [
+    !project.isRemote && { label: revealLabel, icon: 'reveal', onSelect: () => revealFolder(project.root) },
+    { label: 'Copy path', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(project.root) },
+    branch !== null && { label: 'Copy branch name', icon: 'branch', onSelect: () => useApp.getState().copyToPasteboard(branch) },
+    { type: 'separator' },
+    { label: `Merge into ${parentBranch}…`, icon: 'merge', disabled: !canMerge, onSelect: () => void askMerge() },
+    { type: 'separator' },
+    { label: 'Close, keep worktree', icon: 'close', onSelect: () => void useApp.getState().closeProject(project.id) },
+    { label: 'Remove worktree…', icon: 'trash', destructive: true, disabled: isRunning, onSelect: () => void askRemove() },
+  ]
+
+  const controlHover = { onPointerEnter: () => setOverControl(true), onPointerLeave: () => setOverControl(false) }
   return (
-    <>
-      <ContextMenu items={menu}>
-        <Tooltip content={`Worktree on ${branch ?? project.name}\n${root}`} disabled={overControl}>
-          <div
-            role="button"
-            tabIndex={0}
-            className={rowClass(isSelected, hovering, styles.worktreeRow)}
-            aria-label={`Worktree ${label}`}
-            aria-current={isSelected ? 'true' : undefined}
-            onClick={select}
-            onKeyDown={activateOnKey(select)}
-            onPointerEnter={hover.onPointerEnter}
-            onPointerLeave={() => {
-              hover.onPointerLeave()
-              setOverControl(false)
-            }}
-          >
-            <RowIcon icon="worktree" tint={isSelected ? 'accent' : 'secondary'} />
-            <span className={styles.worktreeLabel}>{label}</span>
-            {dirtyCount > 0 ? (
-              <span className={styles.chipSlot} onPointerEnter={() => setOverControl(true)} onPointerLeave={() => setOverControl(false)}>
-                <Tooltip content={`${dirtyCount} changed file${dirtyCount === 1 ? '' : 's'}`}>
-                  <Chip icon="edit">{dirtyCount}</Chip>
-                </Tooltip>
-              </span>
-            ) : null}
-            <span className={styles.spacer} />
-            <span className={styles.chipSlot} onPointerEnter={() => setOverControl(true)} onPointerLeave={() => setOverControl(false)}>
-              <TrailingSlot
-                hovering={hovering}
-                closeLabel="Remove worktree"
-                onClose={() => setDialog('remove')}
-                status={
-                  <>
-                    {isRunning && !isSelected ? <RunningSpinner /> : null}
-                    {unseenCount > 0 ? (
-                      <Chip variant="badge" aria-label={`${unseenCount} unseen chats`}>
-                        {unseenCount}
-                      </Chip>
-                    ) : null}
-                  </>
-                }
-              />
+    <ContextMenu items={menu}>
+      <Tooltip content={`Worktree on ${branch ?? project.name}\n${root}`} disabled={overControl}>
+        <div
+          role="button"
+          tabIndex={0}
+          className={rowClass(false, styles.worktreeRow)}
+          aria-label={`Worktree ${label}`}
+          aria-current={isSelected ? 'true' : undefined}
+          onClick={select}
+          onKeyDown={activateOnKey(select)}
+          onPointerEnter={hover.onPointerEnter}
+          onPointerLeave={() => {
+            hover.onPointerLeave()
+            setOverControl(false)
+          }}
+        >
+          <RowIcon icon="worktree" tint={isSelected ? 'primary' : 'secondary'} />
+          <span className={titleClass(isSelected)}>{label}</span>
+          {dirtyCount > 0 ? (
+            <span className={styles.controlSlot} {...controlHover}>
+              <Tooltip content={`${dirtyCount} changed file${dirtyCount === 1 ? '' : 's'}`}>
+                <Chip icon="edit">{dirtyCount}</Chip>
+              </Tooltip>
             </span>
-          </div>
-        </Tooltip>
-      </ContextMenu>
-      <ChoiceSheet
-        open={dialog === 'merge'}
-        title={`Merge “${label}” into ${parentBranch}?`}
-        message={
-          dirtyCount > 0
-            ? `The worktree has ${changes}; commit them in its Changes tab first. The branch is merged into ${parentBranch} with a merge commit; a conflict leaves ${parentBranch} untouched.`
-            : `The branch is merged into ${parentBranch} with a merge commit; a conflict leaves ${parentBranch} untouched. “Merge and Remove Worktree” also deletes the checkout and the branch.`
-        }
-        choices={[
-          { label: 'Merge and Remove Worktree', onSelect: () => void mergeWorktree(project, true) },
-          { label: 'Merge', primary: true, onSelect: () => void mergeWorktree(project, false) },
-        ]}
-        onCancel={() => setDialog(null)}
-        onDone={() => setDialog(null)}
-      />
-      <ChoiceSheet
-        open={dialog === 'remove'}
-        title={`Remove worktree “${label}”?`}
-        message={
-          dirtyCount > 0
-            ? `The checkout and its ${changes} are deleted. Commits on the branch are kept unless the branch is deleted too.`
-            : 'The checkout is deleted. Commits on the branch are kept unless the branch is deleted too.'
-        }
-        choices={[
-          { label: 'Remove and Delete Branch', destructive: true, onSelect: () => void removeWorktree(project, true) },
-          { label: 'Remove, Keep Branch', primary: true, onSelect: () => void removeWorktree(project, false) },
-        ]}
-        onCancel={() => setDialog(null)}
-        onDone={() => setDialog(null)}
-      />
-    </>
+          ) : null}
+          <span className={styles.spacer} />
+          <span className={styles.controlSlot} {...controlHover}>
+            <TrailingSlot
+              hovering={hovering}
+              closeLabel="Remove worktree"
+              onClose={() => void askRemove()}
+              status={
+                <>
+                  {isRunning && !isSelected ? <RunningSpinner /> : null}
+                  {unseenCount > 0 ? (
+                    <Chip variant="badge" aria-label={`${unseenCount} unseen chats`}>
+                      {unseenCount}
+                    </Chip>
+                  ) : null}
+                </>
+              }
+            />
+          </span>
+        </div>
+      </Tooltip>
+    </ContextMenu>
   )
 })
-
-interface Choice {
-  label: string
-  /** The default button (Return). */
-  primary?: boolean
-  destructive?: boolean
-  onSelect: () => void
-}
-
-/// `.confirmationDialog` with more than one action (the worktree merge and
-/// remove questions): the title, the message and the actions with Cancel,
-/// as a sheet.
-function ChoiceSheet({ open, title, message, choices, onCancel, onDone }: { open: boolean; title: string; message: string; choices: Choice[]; onCancel: () => void; onDone: () => void }) {
-  const primaryRef = useRef<HTMLButtonElement>(null)
-  return (
-    <Sheet
-      open={open}
-      onClose={onCancel}
-      title={title}
-      width={460}
-      initialFocus={primaryRef}
-      footer={
-        <>
-          <Button variant="bordered" onClick={onCancel}>
-            Cancel
-          </Button>
-          {choices.map((choice) => (
-            <Button
-              key={choice.label}
-              ref={choice.primary ? primaryRef : undefined}
-              variant={choice.destructive ? 'destructive' : choice.primary ? 'prominent' : 'bordered'}
-              onClick={() => {
-                onDone()
-                choice.onSelect()
-              }}
-            >
-              {choice.label}
-            </Button>
-          ))}
-        </>
-      }
-    >
-      <p className={styles.sheetMessage}>{message}</p>
-    </Sheet>
-  )
-}
 
 // MARK: - Loading rows
 
@@ -483,9 +420,9 @@ function ChoiceSheet({ open, title, message, choices, onCancel, onDone }: { open
 export const OpeningProjectRow = memo(function OpeningProjectRow({ path, name }: { path: string; name: string }) {
   return (
     <Tooltip content={`Opening ${path}`}>
-      <div className={rowClass(false, false)} role="status" aria-label={`Opening project ${name}`}>
+      <div className={rowClass(false, styles.still)} role="status" aria-label={`Opening project ${name}`}>
         <RowIcon icon="folder" tint="tertiary" />
-        <span className={[styles.title, styles.muted].join(' ')}>{name}</span>
+        <span className={[styles.title, styles.tertiary].join(' ')}>{name}</span>
         <span className={styles.spacer} />
         <BrailleSpinner size={11} tint="var(--text-tertiary)" />
       </div>
@@ -497,12 +434,12 @@ export const OpeningProjectRow = memo(function OpeningProjectRow({ path, name }:
 const SKELETON_WIDTHS = [0.78, 0.6, 0.86, 0.5, 0.7, 0.64]
 
 /// `SessionRowsSkeleton`: placeholder chat rows while the chat list loads:
-/// bars of varied width in the 30 px row, pulsing together.
+/// bars of varied width in the 32 px row, pulsing together.
 export function SessionRowsSkeleton({ count = 5 }: { count?: number }) {
   return (
     <Skeleton label="Loading chats" className={styles.skeleton}>
       {Array.from({ length: count }, (_, index) => (
-        <div key={index} className={rowClass(false, false)}>
+        <div key={index} className={rowClass(false, styles.still)}>
           <Skeleton.Bar width={`${(SKELETON_WIDTHS[index % SKELETON_WIDTHS.length] ?? 0.7) * 100}%`} height={9} />
         </div>
       ))}
@@ -515,31 +452,27 @@ export function SessionRowsSkeleton({ count = 5 }: { count?: number }) {
 /// `PinnedRecentRow`: a pinned recent project that is not open (local, or
 /// on the host it is listed under): muted; a click opens it.
 export const PinnedRecentRow = memo(function PinnedRecentRow({ recent, ready }: { recent: RecentProject; ready: boolean }) {
-  const [hovering, hover] = useHover()
   const open = () => void useApp.getState().openRecent(recent)
-  const menu = (): MenuItem[] => {
-    const items: MenuItem[] = [
-      { label: 'Open', onSelect: open },
-      { label: 'Unpin', onSelect: () => RecentProjects.setPinned(false, recent.path, recent.hostId) },
-    ]
-    if (recent.hostId === null) items.push({ label: revealLabel, onSelect: () => revealFolder(recent.path) })
-    items.push({ type: 'separator' }, { label: 'Remove from Recents', onSelect: () => RecentProjects.removeRecent(recent) })
-    return items
-  }
+  const menu = (): MenuItems => [
+    { label: 'Open', icon: 'folder', onSelect: open },
+    { label: 'Unpin', icon: 'pin', onSelect: () => RecentProjects.setPinned(false, recent.path, recent.hostId) },
+    recent.hostId === null && { label: revealLabel, icon: 'reveal', onSelect: () => revealFolder(recent.path) },
+    { type: 'separator' },
+    { label: 'Remove from recents', icon: 'close', onSelect: () => RecentProjects.removeRecent(recent) },
+  ]
   return (
     <ContextMenu items={menu}>
       <Tooltip content={recent.hostId === null ? abbreviatedPath(recent.path) : `${recent.path} on ${recent.hostName ?? 'a remote host'}`}>
         <button
           type="button"
-          className={rowClass(false, hovering && ready, ready ? '' : styles.disabledRow)}
+          className={rowClass(false)}
           disabled={!ready}
           aria-label={`Pinned project ${recent.name}, not open${recent.hostName === null ? '' : `, on ${recent.hostName}`}`}
           onClick={open}
-          {...hover}
         >
-          <RowIcon icon="folder" tint="tertiary" />
+          <RowIcon icon={recent.hostId === null ? 'folder' : 'remoteProject'} tint="tertiary" />
           <MiddleTruncate text={recent.name} className={styles.pinnedName} />
-          <Icon name="pinned" size={10} strokeWidth={2} className={styles.pinGlyph} />
+          <Icon name="pinned" size={10} className={styles.pinGlyph} />
         </button>
       </Tooltip>
     </ContextMenu>
@@ -621,17 +554,11 @@ export const SessionRow = memo(function SessionRow({ session, isSelected, isRunn
     if (confirmed) await useApp.getState().deleteSession(session.id)
   }
 
-  const menu = (): MenuItem[] => [
-    { label: 'Rename', onSelect: startRename },
-    { label: 'Copy Title', onSelect: () => useApp.getState().copyToPasteboard(session.title) },
+  const menu = (): MenuItems => [
+    { label: 'Rename', icon: 'edit', onSelect: startRename },
+    { label: 'Copy title', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(session.title) },
     { type: 'separator' },
-    {
-      label: 'Delete…',
-      destructive: true,
-      disabled: isRunning,
-      help: isRunning ? 'Finish or cancel the running task first' : 'Delete this chat',
-      onSelect: () => void askDelete(),
-    },
+    { label: 'Delete…', icon: 'trash', destructive: true, disabled: isRunning, help: isRunning ? 'Finish or cancel the running task first' : undefined, onSelect: () => void askDelete() },
   ]
 
   const parts = [session.title]
@@ -641,7 +568,7 @@ export const SessionRow = memo(function SessionRow({ session, isSelected, isRunn
   if (renaming) {
     // No button while editing, so clicks reach the text field.
     return (
-      <div className={rowClass(isSelected, hovering, styles.sessionRow)} {...hover}>
+      <div className={rowClass(isSelected, styles.sessionRow)} {...hover}>
         <input
           ref={inputRef}
           className={styles.renameField}
@@ -673,7 +600,7 @@ export const SessionRow = memo(function SessionRow({ session, isSelected, isRunn
       <Tooltip content={isRunning ? `Running · ${session.title}` : session.title} disabled={overIndicator}>
         <button
           type="button"
-          className={rowClass(isSelected, hovering, styles.sessionRow)}
+          className={rowClass(isSelected, styles.sessionRow)}
           aria-label={parts.join(', ')}
           aria-current={isSelected ? 'true' : undefined}
           onClick={() => void useApp.getState().selectSession(session.id)}
@@ -684,7 +611,7 @@ export const SessionRow = memo(function SessionRow({ session, isSelected, isRunn
             setOverIndicator(false)
           }}
         >
-          <span className={styles.title}>{session.title}</span>
+          <span className={titleClass(isSelected)}>{session.title}</span>
           <span className={styles.spacer} />
           {indicator !== null ? (
             <span className={styles.indicatorSlot} onPointerEnter={() => setOverIndicator(true)} onPointerLeave={() => setOverIndicator(false)}>

@@ -1,118 +1,101 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useReducedMotion } from '../components/BrailleSpinner'
 import { Chip } from '../components/Chip'
 import { IconButton } from '../components/IconButton'
-import { isMac } from '../components/platform'
-import { SearchField } from '../components/SearchField'
+import { formatShortcut, isMac } from '../components/platform'
 import { Segmented, type SegmentedOption } from '../components/Segmented'
 import { Tooltip } from '../components/Tooltip'
-import { permissionProfileIcon } from '../models/permissions'
-import { approvalModeLabel, useApp, type AppStore, type SidebarItem } from '../state/app'
+import { useApp, type AppStore, type SidebarItem } from '../state/app'
 import { ChatState } from '../state/chat'
 import { useUnsavedCount } from '../state/editor'
-import { pendingApprovals, selectedProject, type PendingApproval } from '../state/selectors'
-import { Icon } from '../theme/icons'
-import { PermissionsPopover } from './Composer/PermissionsPopover'
+import { pendingApprovals, selectedProject, useIsEditorMode, type PendingApproval } from '../state/selectors'
+import { Icon, type IconName } from '../theme/icons'
 import { WindowControls } from './WindowControls'
 import styles from './TopBar.module.css'
 
 // MARK: - Layouts
 
-/** How the project chip shows: name and branch, the branch only, or not at all. */
-type ProjectChipMode = 'nameAndBranch' | 'branch' | 'hidden'
-
 /** One arrangement of the bar, from roomiest to tightest (`TopBar.Layout`). */
 interface BarLayout {
-  project: ProjectChipMode
   /** Width of the search field; null shows the magnifier button only. */
   paletteWidth: number | null
-  /** Titles on the selected tab only. */
-  compactTabs: boolean
-  /** The approval mode as an icon without its label. */
-  compactApproval: boolean
+  /** The Agent | Editor switch without its titles. */
+  compactSwitch: boolean
+  /** The approvals pill without the chat's title. */
+  compactPill: boolean
 }
 
-/// `TopBar.layouts`: the search field narrows first, then the project chip
-/// loses its name and goes, then tab titles and the approval label; the
-/// field itself turns into an icon last.
+const ROOMIEST: BarLayout = { paletteWidth: 320, compactSwitch: false, compactPill: false }
+
+/// `TopBar.layouts`: the search field narrows, then the approvals pill and
+/// the switch lose their text (only near the minimum width with an approval
+/// waiting); the field itself turns into an icon last.
 const LAYOUTS: readonly BarLayout[] = [
-  { project: 'nameAndBranch', paletteWidth: 320, compactTabs: false, compactApproval: false },
-  { project: 'nameAndBranch', paletteWidth: 220, compactTabs: false, compactApproval: false },
-  { project: 'nameAndBranch', paletteWidth: 140, compactTabs: false, compactApproval: false },
-  { project: 'branch', paletteWidth: 140, compactTabs: false, compactApproval: false },
-  { project: 'hidden', paletteWidth: 140, compactTabs: false, compactApproval: false },
-  // Near the minimum window width.
-  { project: 'hidden', paletteWidth: 120, compactTabs: true, compactApproval: false },
-  { project: 'hidden', paletteWidth: 120, compactTabs: true, compactApproval: true },
-  { project: 'hidden', paletteWidth: null, compactTabs: true, compactApproval: true },
+  ROOMIEST,
+  { paletteWidth: 220, compactSwitch: false, compactPill: false },
+  { paletteWidth: 220, compactSwitch: false, compactPill: true },
+  { paletteWidth: 140, compactSwitch: false, compactPill: true },
+  { paletteWidth: 140, compactSwitch: true, compactPill: true },
+  { paletteWidth: null, compactSwitch: true, compactPill: true },
 ]
-
-const ROOMIEST: BarLayout = { project: 'nameAndBranch', paletteWidth: 320, compactTabs: false, compactApproval: false }
-
-/** The trailing arrangements the layouts use, by key. */
-type TrailingKey = 'full' | 'branch' | 'hidden' | 'hiddenCompact'
-
-function trailingKey(layout: BarLayout): TrailingKey {
-  if (layout.project === 'nameAndBranch') return 'full'
-  if (layout.project === 'branch') return 'branch'
-  return layout.compactApproval ? 'hiddenCompact' : 'hidden'
-}
 
 /** `CenteredBarLayout(spacing:)`. */
 const SPACING = 16
 /** Room for the macOS traffic lights over the bar's leading edge (`TopBar.trafficLightsInset`). */
-const TRAFFIC_LIGHTS_INSET = 90
+const TRAFFIC_LIGHTS_INSET = 92
 /** The bar's padding before the first control where there are no traffic lights (Windows, Linux). */
 const PLAIN_LEADING_INSET = 12
-const TRAILING_INSET = 12
+const LEADING_INSET = isMac ? TRAFFIC_LIGHTS_INSET : PLAIN_LEADING_INSET
+const TRAILING_INSET = 14
 /** The magnifier button that replaces the field last (`IconButton` at 16 pt). */
 const PALETTE_ICON_WIDTH = 28
 
-interface Measured {
-  tabs: number
-  tabsCompact: number
-  trailing: Record<TrailingKey, number>
+/** The two ends of the bar, each at full and at compact width. */
+const PARTS = ['leading', 'leadingCompact', 'trailing', 'trailingCompact'] as const
+type Part = (typeof PARTS)[number]
+type Measured = Record<Part, number>
+
+/** The widths the layout has to place the search field between. */
+function endWidths(layout: BarLayout, measured: Measured): { leading: number; trailing: number } {
+  return {
+    leading: layout.compactSwitch ? measured.leadingCompact : measured.leading,
+    trailing: layout.compactPill ? measured.trailingCompact : measured.trailing,
+  }
 }
 
 // MARK: - TopBar
 
 /**
  * `TopBar` (Views/Detail/DetailView.swift): the 52 px bar across the whole
- * window, above the sidebar, centre pane and inspector: after the traffic
- * lights (macOS) the Chat · Changes · Project · Editor tabs; the palette's
- * search field centred in the window, sliding aside only when a neighbour
- * would overlap (`CenteredBarLayout`); at the right the approvals pill, the
- * project / branch chip, the approval-mode chip (opens the permissions
- * popover), the inspector toggle and the Settings gear, then the window
- * controls on Windows and Linux. When space runs out it steps through
+ * window, above every pane: after the traffic lights (macOS) the
+ * Agent | Editor switch and, in Agent mode, the Chat · Changes · Project
+ * tabs; the palette's search field centred in the window, sliding aside only
+ * when a neighbour would overlap (`CenteredBarLayout`); at the right the
+ * approvals pill, the right-pane button and the Settings gear, then the
+ * window controls on Windows and Linux. When space runs out it steps through
  * `LAYOUTS` like SwiftUI's `ViewThatFits`. Empty space drags the window and
  * a double-click maximises it (`data-tauri-drag-region`).
  */
 export function TopBar() {
-  const leadingInset = isMac ? TRAFFIC_LIGHTS_INSET : PLAIN_LEADING_INSET
   const barRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const measureRefs = useRef<Partial<Record<'tabs' | 'tabsCompact' | TrailingKey, HTMLElement | null>>>({})
+  const measureRefs = useRef<Partial<Record<Part, HTMLElement | null>>>({})
   const [measured, setMeasured] = useState<Measured | null>(null)
   const [geometry, setGeometry] = useState<{ width: number; center: number } | null>(null)
 
   const measure = useCallback(() => {
-    const refs = measureRefs.current
-    const width = (key: keyof typeof refs) => refs[key]?.getBoundingClientRect().width ?? 0
-    const next: Measured = {
-      tabs: width('tabs'),
-      tabsCompact: width('tabsCompact'),
-      trailing: { full: width('full'), branch: width('branch'), hidden: width('hidden'), hiddenCompact: width('hiddenCompact') },
-    }
-    setMeasured((previous) => (previous && sameMeasured(previous, next) ? previous : next))
+    const width = (part: Part) => measureRefs.current[part]?.getBoundingClientRect().width ?? 0
+    const next: Measured = { leading: width('leading'), leadingCompact: width('leadingCompact'), trailing: width('trailing'), trailingCompact: width('trailingCompact') }
+    setMeasured((previous) => (previous && PARTS.every((part) => previous[part] === next[part]) ? previous : next))
     const bar = barRef.current
     const content = contentRef.current
     if (bar && content) {
-      const available = content.clientWidth - leadingInset - TRAILING_INSET
-      // The window's centre, from the start of the content box (after the leading inset).
-      const center = bar.clientWidth / 2 - content.offsetLeft - leadingInset
+      const available = content.clientWidth - LEADING_INSET - TRAILING_INSET
+      // The window's centre, from the end of the leading inset.
+      const center = bar.clientWidth / 2 - content.offsetLeft - LEADING_INSET
       setGeometry((previous) => (previous && previous.width === available && previous.center === center ? previous : { width: available, center }))
     }
-  }, [leadingInset])
+  }, [])
 
   useLayoutEffect(() => {
     measure()
@@ -123,74 +106,51 @@ export function TopBar() {
     return () => observer.disconnect()
   }, [measure])
 
-  // The widest arrangement that fits (`ViewThatFits(in: .horizontal)`).
-  let layoutIndex = 0
-  if (measured && geometry) {
-    layoutIndex = LAYOUTS.length - 1
-    for (let index = 0; index < LAYOUTS.length; index += 1) {
-      const layout = LAYOUTS[index]
-      if (!layout) continue
-      if (idealWidth(layout, measured) <= geometry.width) {
-        layoutIndex = index
-        break
-      }
-    }
-  }
-  const layout = LAYOUTS[layoutIndex] ?? ROOMIEST
-
-  // `CenteredBarLayout.placeSubviews`: centred in the window, slid aside only
-  // as far as needed to keep `SPACING` from the tabs and the trailing group.
+  // The widest arrangement that fits (`ViewThatFits(in: .horizontal)`), and
+  // where its search field goes (`CenteredBarLayout.placeSubviews`): centred
+  // in the window, slid aside only as far as needed to keep `SPACING` from
+  // both ends.
+  let layout = ROOMIEST
   let paletteLeft: number | null = null
   if (measured && geometry) {
-    const tabs = layout.compactTabs ? measured.tabsCompact : measured.tabs
-    const trailing = measured.trailing[trailingKey(layout)]
+    const fits = (candidate: BarLayout) => {
+      const { leading, trailing } = endWidths(candidate, measured)
+      return leading + (candidate.paletteWidth ?? PALETTE_ICON_WIDTH) + trailing + SPACING * 2 <= geometry.width
+    }
+    layout = LAYOUTS.find(fits) ?? LAYOUTS[LAYOUTS.length - 1] ?? ROOMIEST
+    const { leading, trailing } = endWidths(layout, measured)
     const palette = layout.paletteWidth ?? PALETTE_ICON_WIDTH
-    const lowest = tabs + SPACING
+    const lowest = leading + SPACING
     const highest = geometry.width - trailing - SPACING - palette
-    paletteLeft = leadingInset + Math.max(lowest, Math.min(geometry.center - palette / 2, highest))
+    paletteLeft = LEADING_INSET + Math.max(lowest, Math.min(geometry.center - palette / 2, highest))
   }
+
+  const slot = (part: Part, content: ReactNode) => (
+    <div
+      ref={(element) => {
+        measureRefs.current[part] = element
+      }}
+      className={styles.measureSlot}
+    >
+      {content}
+    </div>
+  )
 
   return (
     <header ref={barRef} className={styles.bar} aria-label="Top bar" data-tauri-drag-region>
-      <div ref={contentRef} className={styles.content} style={{ paddingLeft: leadingInset, paddingRight: TRAILING_INSET }} data-tauri-drag-region>
-        <TabSwitcher compact={layout.compactTabs} />
+      <div ref={contentRef} className={styles.content} style={{ paddingLeft: LEADING_INSET, paddingRight: TRAILING_INSET }} data-tauri-drag-region>
+        <Leading compact={layout.compactSwitch} />
         <div className={styles.dragFill} data-tauri-drag-region />
-        <Trailing project={layout.project} compactApproval={layout.compactApproval} />
+        <Trailing compact={layout.compactPill} />
         <div className={styles.palette} style={{ left: paletteLeft ?? undefined, visibility: paletteLeft === null ? 'hidden' : undefined }}>
           {layout.paletteWidth !== null ? <PaletteField width={layout.paletteWidth} /> : <PaletteIconButton />}
         </div>
-        {/* What `ViewThatFits` measures: every tab and trailing arrangement at its ideal width. */}
+        {/* What `ViewThatFits` measures: both ends at their ideal widths. */}
         <div className={styles.measure} aria-hidden="true" inert>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.tabs = element
-            }}>
-            <TabSwitcher compact={false} measuring />
-          </MeasureSlot>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.tabsCompact = element
-            }}>
-            <TabSwitcher compact measuring />
-          </MeasureSlot>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.full = element
-            }}>
-            <Trailing project="nameAndBranch" compactApproval={false} measuring />
-          </MeasureSlot>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.branch = element
-            }}>
-            <Trailing project="branch" compactApproval={false} measuring />
-          </MeasureSlot>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.hidden = element
-            }}>
-            <Trailing project="hidden" compactApproval={false} measuring />
-          </MeasureSlot>
-          <MeasureSlot setRef={(element) => {
-              measureRefs.current.hiddenCompact = element
-            }}>
-            <Trailing project="hidden" compactApproval measuring />
-          </MeasureSlot>
+          {slot('leading', <Leading compact={false} />)}
+          {slot('leadingCompact', <Leading compact />)}
+          {slot('trailing', <Trailing compact={false} />)}
+          {slot('trailingCompact', <Trailing compact />)}
         </div>
       </div>
       {isMac ? null : <WindowControls />}
@@ -198,115 +158,167 @@ export function TopBar() {
   )
 }
 
-function sameMeasured(a: Measured, b: Measured): boolean {
-  return (
-    a.tabs === b.tabs &&
-    a.tabsCompact === b.tabsCompact &&
-    a.trailing.full === b.trailing.full &&
-    a.trailing.branch === b.trailing.branch &&
-    a.trailing.hidden === b.trailing.hidden &&
-    a.trailing.hiddenCompact === b.trailing.hiddenCompact
-  )
-}
-
-/** `CenteredBarLayout.sizeThatFits`' ideal width: the three ideal widths plus spacing. */
-function idealWidth(layout: BarLayout, measured: Measured): number {
-  const tabs = layout.compactTabs ? measured.tabsCompact : measured.tabs
-  return tabs + (layout.paletteWidth ?? PALETTE_ICON_WIDTH) + measured.trailing[trailingKey(layout)] + SPACING * 2
-}
-
-function MeasureSlot({ setRef, children }: { setRef: (element: HTMLDivElement | null) => void; children: ReactNode }) {
-  return (
-    <div ref={setRef} className={styles.measureSlot}>
-      {children}
-    </div>
-  )
-}
-
 // MARK: - Search field
 
-/// Looks like the search field; a click opens the command palette (the
-/// field itself never takes clicks or focus). The placeholder says what it
-/// searches while there is room for it (220 px and wider).
+function openPalette(): void {
+  useApp.getState().showPalette('all')
+}
+
+const PALETTE_HELP = 'Search chats, files and actions'
+const PALETTE_LABEL = 'Search chats and files, opens the command palette'
+
+/** Looks like a search field; clicking it opens the command palette. */
 function PaletteField({ width }: { width: number }) {
   return (
-    <Tooltip content="Search chats, files and actions" shortcut="mod+K" placement="bottom">
-      <button
-        type="button"
-        className={styles.paletteField}
-        style={{ width }}
-        aria-label="Search chats and files, opens the command palette"
-        onClick={() => useApp.getState().setPaletteVisible(true)}
-      >
-        <span className={styles.paletteLook} inert aria-hidden="true">
-          {/* "Ctrl+K" is twice as wide as "⌘K": in the narrowest field it would leave "S…" of the placeholder, so the hint goes (the tooltip still says it). */}
-          <SearchField placeholder={width >= 220 ? 'Search chats and files…' : 'Search…'} value="" onChange={noop} kbdHint={isMac || width > 120 ? 'mod+K' : undefined} />
+    <Tooltip content={PALETTE_HELP} shortcut="mod+K">
+      <button type="button" className={styles.paletteField} style={{ width }} aria-label={PALETTE_LABEL} onClick={openPalette}>
+        <Icon name="search" size={11.5} className={styles.paletteIcon} />
+        <span className={styles.paletteText}>Search</span>
+        <span className={styles.paletteHint} aria-hidden="true">
+          {formatShortcut('mod+K')}
         </span>
       </button>
     </Tooltip>
   )
 }
 
-function noop() {}
-
 function PaletteIconButton() {
   return (
-    <IconButton
-      icon="search"
-      label="Search chats and files, opens the command palette"
-      shortcut="mod+K"
-      tooltipPlacement="bottom"
-      onClick={() => useApp.getState().setPaletteVisible(true)}
-    />
+    <Tooltip content={PALETTE_HELP} shortcut="mod+K">
+      <IconButton icon="search" label={PALETTE_LABEL} noTooltip onClick={openPalette} />
+    </Tooltip>
   )
 }
 
-// MARK: - Tabs
+// MARK: - Leading group
 
-const TAB_ITEMS: readonly { item: SidebarItem; title: string; icon: 'chat' | 'changes' | 'project' | 'editor'; shortcut: string }[] = [
-  { item: 'chat', title: 'Chat', icon: 'chat', shortcut: 'mod+1' },
-  { item: 'changes', title: 'Changes', icon: 'changes', shortcut: 'mod+2' },
-  { item: 'project', title: 'Project', icon: 'project', shortcut: 'mod+3' },
-  { item: 'editor', title: 'Editor', icon: 'editor', shortcut: 'mod+4' },
-]
-
-/// `TabSwitcher`: Chat · Changes · Project · Editor pills; the selected one is
-/// `surface` with a hairline and a soft shadow. Disabled without a project.
-/// `compact` shows the title on the selected pill only. Changes carries the
-/// dirty-file count, Editor the documents with unsaved edits.
-function TabSwitcher({ compact, measuring = false }: { compact: boolean; measuring?: boolean }) {
-  const sidebarItem = useApp((state) => state.sidebarItem)
-  // The project reference (stable while selected) and the primitives drawn
-  // here, so streamed events in the project do not redraw the bar.
-  const project = useApp(selectedProject)
-  const dirty = useApp((state) => selectedProject(state)?.dirtyCount ?? 0)
-  const unsaved = useUnsavedCount(project)
-  const options: SegmentedOption<SidebarItem>[] = TAB_ITEMS.map((tab) => ({
-    value: tab.item,
-    label: tab.title,
-    icon: tab.icon,
-    shortcut: tab.shortcut,
-    badge: tab.item === 'changes' ? dirty : tab.item === 'editor' ? unsaved : 0,
-  }))
+/** The Agent | Editor switch and, in Agent mode, the page tabs. */
+function Leading({ compact }: { compact: boolean }) {
+  const editing = useIsEditorMode()
   return (
-    <div className={styles.tabs}>
-      <Segmented<SidebarItem>
-        options={options}
-        value={sidebarItem}
+    <div className={styles.leading}>
+      <ModeSwitch compact={compact} />
+      {editing ? null : (
+        <>
+          <span className={styles.separator} aria-hidden="true" />
+          <TabSwitcher />
+        </>
+      )}
+    </div>
+  )
+}
+
+/// `ModeSwitch`: Agent | Editor, a grey track with the current mode's card
+/// on it. The editor needs a project; its half shows a dot while files have
+/// unsaved edits and it is not on show.
+function ModeSwitch({ compact }: { compact: boolean }) {
+  const editing = useIsEditorMode()
+  const project = useApp(selectedProject)
+  const unsaved = useUnsavedCount(project)
+  const reduced = useReducedMotion()
+  const trackRef = useRef<HTMLDivElement>(null)
+  /** Where the card lies: over the selected half (`matchedGeometryEffect`). */
+  const [card, setCard] = useState<{ left: number; width: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const track = trackRef.current
+    if (!track) return
+    const place = () => {
+      const half = track.querySelector<HTMLElement>('[aria-pressed="true"]')
+      if (!half) return
+      const next = { left: half.offsetLeft, width: half.offsetWidth }
+      setCard((previous) => (previous && previous.left === next.left && previous.width === next.width ? previous : next))
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(track)
+    return () => observer.disconnect()
+  }, [editing, compact])
+
+  const setEditorMode = (value: boolean) => useApp.getState().setEditorMode(value)
+  return (
+    <div ref={trackRef} className={styles.modeSwitch} role="group" aria-label="Mode">
+      {card ? <span className={[styles.modeCard, reduced ? '' : styles.modeCardMoving].filter(Boolean).join(' ')} style={{ width: card.width, transform: `translateX(${card.left}px)` }} aria-hidden="true" /> : null}
+      <ModeHalf title="Agent" icon="chat" selected={!editing} compact={compact} help="Chat with the agent" shortcut="mod+1" onSelect={() => setEditorMode(false)} />
+      <ModeHalf
+        title="Editor"
+        icon="editor"
+        selected={editing}
         compact={compact}
+        dot={!editing && unsaved > 0}
         disabled={project === null}
-        // SF 12 pt symbols draw about 14 px wide; the Icon's optical size lands there at 13.5.
-        iconSize={13.5}
-        iconStrokeWidth={1.8}
-        aria-label="Tabs"
-        onChange={(item) => {
-          if (measuring) return
-          const state = useApp.getState()
-          state.setSidebarItem(item)
-          if (item === 'chat') state.focusComposer()
-        }}
+        help={unsaved > 0 ? `Edit files beside the chat (${formatShortcut('mod+4')}) · ${unsaved} unsaved` : 'Edit files beside the chat'}
+        shortcut={unsaved > 0 ? undefined : 'mod+4'}
+        onSelect={() => setEditorMode(true)}
       />
     </div>
+  )
+}
+
+interface ModeHalfProps {
+  title: string
+  icon: IconName
+  selected: boolean
+  compact: boolean
+  dot?: boolean
+  disabled?: boolean
+  help: string
+  shortcut?: string
+  onSelect: () => void
+}
+
+function ModeHalf({ title, icon, selected, compact, dot = false, disabled = false, help, shortcut, onSelect }: ModeHalfProps) {
+  return (
+    <Tooltip content={help} shortcut={shortcut}>
+      <button
+        type="button"
+        className={[styles.modeHalf, selected ? styles.modeSelected : '', compact ? styles.modeCompact : ''].filter(Boolean).join(' ')}
+        aria-label={title}
+        aria-pressed={selected}
+        disabled={disabled}
+        onClick={onSelect}
+      >
+        <span className={styles.modeIcon}>
+          <Icon name={icon} size={11.5} />
+        </span>
+        {compact ? null : <span>{title}</span>}
+        {dot ? <span className={styles.modeDot} aria-hidden="true" /> : null}
+      </button>
+    </Tooltip>
+  )
+}
+
+const TABS: readonly { item: SidebarItem; title: string; shortcut: string }[] = [
+  { item: 'chat', title: 'Chat', shortcut: 'mod+1' },
+  { item: 'changes', title: 'Changes', shortcut: 'mod+2' },
+  { item: 'project', title: 'Project', shortcut: 'mod+3' },
+]
+
+/// `TabSwitcher`: Chat · Changes · Project, the screens of Agent mode; the
+/// one on show has a grey fill. Disabled without a project.
+function TabSwitcher() {
+  const sidebarItem = useApp((state) => state.sidebarItem)
+  const hasProject = useApp((state) => selectedProject(state) !== null)
+  const dirty = useApp((state) => selectedProject(state)?.dirtyCount ?? 0)
+  const options: SegmentedOption<SidebarItem>[] = TABS.map((tab) => ({
+    value: tab.item,
+    label: tab.title,
+    shortcut: tab.shortcut,
+    badge: tab.item === 'changes' ? dirty : 0,
+  }))
+  return (
+    <Segmented<SidebarItem>
+      options={options}
+      // No tab is on show without a project (Welcome and the like match none anyway).
+      value={hasProject ? sidebarItem : 'welcome'}
+      disabled={!hasProject}
+      aria-label="Tabs"
+      onChange={(item) => {
+        const state = useApp.getState()
+        state.setSidebarItem(item)
+        if (item === 'chat') state.focusComposer()
+      }}
+    />
   )
 }
 
@@ -320,42 +332,34 @@ function approvalsSignature(state: AppStore): string {
   return `${approvals.length}|${first.request.id}|${first.request.summary}|${first.chat.projectId}|${first.chat.sessionId}|${first.chat.title}`
 }
 
-/// The right end: the approvals pill, the project / branch chip, the
-/// approval-mode chip, the inspector toggle and the Settings gear.
-function Trailing({ project: mode, compactApproval, measuring = false }: { project: ProjectChipMode; compactApproval: boolean; measuring?: boolean }) {
+/** The right end: the approvals pill, the right-pane button and the Settings gear. */
+function Trailing({ compact }: { compact: boolean }) {
   const approvalsKey = useApp(approvalsSignature)
   const approvals = useMemo(() => (approvalsKey === '' ? [] : pendingApprovals(useApp.getState())), [approvalsKey])
-  const name = useApp((state) => selectedProject(state)?.name ?? null)
-  const root = useApp((state) => selectedProject(state)?.root ?? '')
-  const branch = useApp((state) => selectedProject(state)?.branch ?? null)
-  const profile = useApp((state) => selectedProject(state)?.info.permission_profile ?? null)
-  const inspectorVisible = useApp((state) => state.inspectorVisible)
+  const editing = useIsEditorMode()
+  const paneVisible = useApp((state) => (editing ? state.editorChatVisible : state.inspectorVisible))
+  const onSettings = useApp((state) => state.sidebarItem === 'account')
   const first = approvals[0]
   return (
-    <div className={styles.trailing} data-tauri-drag-region={measuring ? undefined : true}>
-      {first ? <ApprovalsPill count={approvals.length} first={first} /> : null}
-      {name !== null && profile !== null ? (
-        <>
-          {mode !== 'hidden' ? <ProjectChip name={name} root={root} branch={branch} showName={mode === 'nameAndBranch'} /> : null}
-          <ApprovalModeChip profile={profile} compact={compactApproval} measuring={measuring} />
-        </>
-      ) : null}
-      <IconButton
-        icon="inspector"
-        label={inspectorVisible ? 'Hide inspector' : 'Show inspector'}
-        isActive={inspectorVisible}
-        tooltipPlacement="bottom"
-        className={styles.barIcon}
-        onClick={() => useApp.getState().toggleInspector()}
-      />
-      <IconButton icon="settings" label="Settings" shortcut="mod+," tooltipPlacement="bottom" className={styles.barIcon} onClick={() => useApp.getState().openSettings()} />
+    <div className={styles.trailing} data-tauri-drag-region>
+      {first ? <ApprovalsPill count={approvals.length} first={first} compact={compact} /> : null}
+      <Tooltip content={editing ? 'The agent chat beside your files' : 'Model, context, files, terminal, agents and browser'} shortcut="mod+shift+I">
+        <IconButton
+          icon="inspector"
+          label={`${paneVisible ? 'Hide' : 'Show'} ${editing ? 'chat' : 'inspector'}`}
+          isActive={paneVisible}
+          noTooltip
+          onClick={() => useApp.getState().toggleRightPane()}
+        />
+      </Tooltip>
+      <IconButton icon="settings" label="Settings" shortcut="mod+," isActive={onSettings} onClick={() => useApp.getState().openSettings()} />
     </div>
   )
 }
 
 /// "1 approval waiting · “<chat>”" in `warning`: a click selects that
 /// project and chat.
-function ApprovalsPill({ count, first }: { count: number; first: PendingApproval }) {
+function ApprovalsPill({ count, first, compact }: { count: number; first: PendingApproval; compact: boolean }) {
   const title = count === 1 ? '1 approval waiting' : `${count} approvals waiting`
   const chat = first.chat
   const open = () => {
@@ -364,58 +368,10 @@ function ApprovalsPill({ count, first }: { count: number; first: PendingApproval
     void state.selectSession(chat.sessionId)
   }
   return (
-    <Tooltip content={`${first.request.summary} — click to open the chat`} placement="bottom">
+    <Tooltip content={`${first.request.summary} — click to open the chat`}>
       <Chip variant="tinted" tint="var(--warning)" icon="approval" aria-label={`${title} in ${chat.title}; open the chat`} onClick={open}>
-        {`${title} · “${ChatState.clip(chat.title, 28)}”`}
+        {compact ? title : `${title} · “${ChatState.clip(chat.title, 28)}”`}
       </Chip>
     </Tooltip>
-  )
-}
-
-/** Folder glyph + name (dropped first when the bar is tight) + branch chip. */
-function ProjectChip({ name, root, branch, showName }: { name: string; root: string; branch: string | null; showName: boolean }) {
-  const hasBranch = branch !== null && branch.length > 0
-  return (
-    <Tooltip content={root} placement="bottom">
-      <div className={styles.projectChip} role="group" aria-label={`Project ${name}${branch !== null ? `, branch ${branch}` : ''}`}>
-        <Icon name="folder" size={11} strokeWidth={2} className={styles.projectFolder} />
-        {showName ? <span className={styles.projectName}>{name}</span> : null}
-        {hasBranch ? <Chip icon="branch">{branch}</Chip> : null}
-      </div>
-    </Tooltip>
-  )
-}
-
-/// The approval mode ("✋ Ask"): opens the permissions popover; the composer
-/// takes focus again when it closes.
-function ApprovalModeChip({ profile, compact, measuring }: { profile: string; compact: boolean; measuring: boolean }) {
-  const [open, setOpen] = useState(false)
-  const anchorRef = useRef<HTMLSpanElement>(null)
-  const label = approvalModeLabel(profile)
-  const icon = permissionProfileIcon(profile)
-  const toggle = () => {
-    if (!measuring) setOpen((value) => !value)
-  }
-  const close = () => {
-    setOpen(false)
-    useApp.getState().focusComposer()
-  }
-  return (
-    <>
-      <Tooltip content={`Approval mode: ${label} · click to change`} placement="bottom" disabled={open}>
-        <span ref={anchorRef} className={styles.approvalAnchor}>
-          {compact ? (
-            <button type="button" className={styles.approvalIcon} aria-label={`Approval mode ${label}`} aria-expanded={open} onClick={toggle}>
-              <Icon name={icon} size={13} strokeWidth={2} />
-            </button>
-          ) : (
-            <Chip icon={icon} aria-label={`Approval mode ${label}`} onClick={toggle}>
-              {label}
-            </Chip>
-          )}
-        </span>
-      </Tooltip>
-      {measuring ? null : <PermissionsPopover open={open} onClose={close} anchorRef={anchorRef} />}
-    </>
   )
 }

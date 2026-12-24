@@ -1,46 +1,27 @@
-/* OutcomeCardView.swift: spacing 14, vertical padding 4, no box. */
-
 .outcome {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--chat-row-gap);
   width: 100%;
   min-width: 0;
-  padding: 4px 0;
 }
 
-.pillRow {
+.heading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  height: 18px;
+  font-size: var(--font-size-secondary);
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
-.section {
+/* MARK: Still open */
+
+.unresolved {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.sectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* FlowLayout(spacing: 6). */
-.flow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.fileChip {
-  display: inline-flex;
-  max-width: 100%;
-  border-radius: 6px;
+  gap: 4px;
 }
 
 .bullets {
@@ -48,7 +29,7 @@
   flex-direction: column;
   gap: 4px;
   margin: 0;
-  padding: 0 0 0 4px;
+  padding: 0 0 0 5px;
   list-style: none;
 }
 
@@ -57,50 +38,137 @@
   align-items: baseline;
   gap: 8px;
   font-size: var(--font-size-secondary);
-  line-height: var(--line-height);
-  color: var(--warning);
+  line-height: 16px;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+
+/* MARK: Checks */
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.checksLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 22px;
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
+  color: var(--text-tertiary);
+}
+
+.failed {
+  color: var(--danger);
+}
+
+.chevron {
+  flex: 0 0 auto;
+}
+
+.expanded .chevron {
+  transform: rotate(90deg);
+}
+
+.records {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 0 5px;
+}
+
+.record {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.recordIcon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.recordText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono-small);
+  line-height: 15px;
+  color: var(--text-secondary);
+}
+
+.caption {
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+  color: var(--text-tertiary);
+}
+
+/* MARK: Footer */
 
 .footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  gap: 4px;
   min-width: 0;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
+  margin: -4px 0 6px;
 }
 
-.footerText {
+/* The icons are 14 px drawn, 24 px to click: line the first one up. */
+.withIcons {
+  margin-left: -5px;
+}
+
+.icon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-tertiary);
+}
+
+.icon:hover {
+  color: var(--text-primary);
+}
+
+.icon.copied {
+  color: var(--success);
+}
+
+.more {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.facts {
   min-width: 0;
   overflow: hidden;
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.footerSpacer {
-  flex: 1 0 8px;
-  min-width: 8px;
-}
-
-.finished {
-  flex: 0 0 auto;
-  white-space: nowrap;
+.withIcons .facts {
+  padding-left: 6px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .finished {
-    animation: appear 120ms var(--ease-out);
-  }
-}
-
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+  .chevron {
+    transition: transform 180ms ease-in-out;
   }
 }

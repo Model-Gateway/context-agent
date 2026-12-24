@@ -26,6 +26,6 @@
 
 .active,
 .active:hover:not(:disabled) {
-  color: var(--accent);
+  color: var(--text-primary);
   background: var(--surface-raised);
 }

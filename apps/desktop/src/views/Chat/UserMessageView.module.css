@@ -1,0 +1,215 @@
+/* The footer lies over the space to the reply, so showing it moves nothing;
+   the reply starts 8 px further away than other rows do. */
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: calc(8px - 22px);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* The card fills a narrow chat. */
+.wide {
+  width: 100%;
+}
+
+.sentPrompt {
+  align-self: stretch;
+  padding-bottom: 8px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding-right: 4px;
+  opacity: 0;
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+
+.message:hover .footer,
+.footer:focus-within {
+  opacity: 1;
+}
+
+.clock {
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-secondary);
+}
+
+/* MARK: Card */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(100%, var(--chat-message-width));
+  min-width: 0;
+  /* 10 × 14 with the border. */
+  padding: 9px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.wide .card {
+  width: 100%;
+  max-width: none;
+}
+
+.text {
+  max-width: 100%;
+  font-size: var(--chat-font-size);
+  line-height: var(--chat-line-height);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.folded {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  line-clamp: 12;
+}
+
+.fold {
+  font-size: var(--font-size-secondary);
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px 0 7px;
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+}
+
+.chip:hover {
+  color: var(--text-primary);
+}
+
+/* MARK: Images */
+
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(100%, var(--chat-message-width));
+  padding-bottom: 6px;
+}
+
+.thumbnail {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: var(--radius-small);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  object-fit: contain;
+  cursor: pointer;
+}
+
+.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text-tertiary);
+}
+
+/* MARK: Editor */
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 0 8px auto;
+}
+
+.editor.wide {
+  max-width: none;
+}
+
+.field {
+  display: block;
+  width: 100%;
+  /* 56 to 240 px of text inside the padding. */
+  min-height: 76px;
+  max-height: 260px;
+  padding: 9px 13px;
+  resize: none;
+  overflow-y: auto;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  font-size: var(--chat-font-size);
+  line-height: var(--chat-line-height);
+}
+
+.field:focus-visible {
+  outline: none;
+}
+
+.editorFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.hint {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+  color: var(--text-tertiary);
+}

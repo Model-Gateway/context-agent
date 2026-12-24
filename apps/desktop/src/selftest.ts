@@ -4,21 +4,22 @@
 // the backend, check that the updater is off (so a self-test never reaches
 // the network), open the `--project` folder, start a new chat, send
 // "Summarise this repository", wait for `task/finished`, check the
-// transcript (two tool rows and the final reply, in the store and on
-// screen), visit the Changes and Project tabs and come back to the chat —
-// then hands `result.json` (`{ ok, steps: [{ name, ok, detail }], … }`) to
+// transcript (two tool calls and the final reply, in the store and on
+// screen), visit the Changes and Project tabs, switch to Editor mode and
+// come back to the chat — then hands `result.json` (`{ ok, steps: [{ name, ok, detail }], … }`) to
 // the shell's `selftest_finish`, which writes it into the directory and
 // exits with 0 (passed) or 1 (failed). The browser preview's bridge writes
 // the file without exiting.
 
 import { invoke } from '@tauri-apps/api/core'
 import { describe } from './backend/errors'
+import { activitySummary, activityText } from './models/activitySummary'
 import { chatStatusIsRunning, type ChatStatus } from './models/reducer'
-import { rowLabel } from './models/toolMetadata'
 import type { TranscriptItem } from './models/transcript'
+import { activityStep, transcriptLayout } from './models/transcriptLayout'
 import { launchOptions, useApp, type SidebarItem } from './state/app'
 import type { ChatState } from './state/chat'
-import { selectedChat, selectedProject } from './state/selectors'
+import { isEditorMode, selectedChat, selectedProject } from './state/selectors'
 import type { UpdaterStatus } from './state/updater'
 
 /** The prompt the test sends. */
@@ -92,8 +93,9 @@ class Session {
       ['send-prompt', () => this.sendPrompt()],
       ['wait-for-finish', () => this.waitForFinish()],
       ['check-transcript', () => this.checkTranscript()],
-      ['changes-tab', () => this.visitTab('changes')],
+      ['changes-tab', () => this.changesTab()],
       ['project-tab', () => this.visitTab('project')],
+      ['editor-mode', () => this.editorMode()],
       ['back-to-chat', () => this.backToChat()],
     ]
     let ok = true
@@ -201,19 +203,39 @@ class Session {
     throw new StepFailure(`task did not finish within ${TASK_TIMEOUT_MS / 1000} s (status ${describeStatus(chat.status)})`)
   }
 
-  /// Two tool rows and the final reply: in the transcript, and drawn in the chat.
+  /// Two tool calls and the final reply: in the transcript, and drawn in
+  /// the chat, the calls as the one-line summary of their stretch of work.
   private async checkTranscript(): Promise<string> {
     const chat = this.requireChat()
     // Let the last deltas flush (33 ms) and the chat render.
     await sleep(SETTLE_MS)
     const calls = chat.transcript.allToolCalls
-    if (calls.length !== 2) throw new StepFailure(`expected 2 tool rows, found ${calls.length} (${calls.map((call) => call.name).join(', ')})`)
+    if (calls.length !== 2) throw new StepFailure(`expected 2 tool calls, found ${calls.length} (${calls.map((call) => call.name).join(', ')})`)
     const reply = finalReply(chat.transcript.items)
     if (reply === null) throw new StepFailure('no final assistant reply in the transcript')
-    const labels = calls.map((call) => rowLabel(call))
-    await this.expectOnScreen(labels, 'tool rows')
+    const lines = activityLines(chat.transcript.items)
+    if (lines.length === 0) throw new StepFailure('no activity line in the transcript')
+    await this.expectOnScreen(lines, 'the activity lines')
     await this.expectOnScreen([textFragment(reply)], 'the final reply')
-    return `${labels.join(' · ')} · reply “${clip(reply, 80)}”`
+    return `${lines.join(' · ')} · reply “${clip(reply, 80)}”`
+  }
+
+  /** The Changes tab, with the first changed file's card drawn. */
+  private async changesTab(): Promise<string> {
+    const shown = await this.visitTab('changes')
+    const project = selectedProject(useApp.getState())
+    if (!project) throw new StepFailure('no selected project')
+    const cards = await this.waitFor(
+      () => {
+        if (project.changeCardsError !== null) throw new StepFailure(`the changes did not load: ${clip(project.changeCardsError, 400)}`)
+        return project.changeCards
+      },
+      PROJECT_TIMEOUT_MS,
+      'the changes to load',
+    )
+    const first = cards[0]
+    if (first) await this.expectOnScreen([first.path.split('/').at(-1) ?? first.path], 'the first change card')
+    return `${shown} · ${cards.length} card${cards.length === 1 ? '' : 's'}`
   }
 
   private async visitTab(item: SidebarItem): Promise<string> {
@@ -226,6 +248,16 @@ class Session {
     const title = selectedTab?.getAttribute('aria-label') ?? ''
     if (title.length === 0) throw new StepFailure(`${item} is shown but no top-bar tab is selected`)
     return `${item} tab shown (“${title}” selected)`
+  }
+
+  /** Agent | Editor: the switch follows the mode, and the tabs give way to the editor's panes. */
+  private async editorMode(): Promise<string> {
+    useApp.getState().setEditorMode(true)
+    await sleep(SETTLE_MS)
+    if (!isEditorMode(useApp.getState())) throw new StepFailure(`the editor did not open (tab ${useApp.getState().sidebarItem})`)
+    const mode = document.querySelector('[role="group"][aria-label="Mode"] [aria-pressed="true"]')?.getAttribute('aria-label') ?? 'nothing'
+    if (mode !== 'Editor') throw new StepFailure(`the editor is shown but ${mode} is selected in the top bar`)
+    return 'Editor mode shown'
   }
 
   private async backToChat(): Promise<string> {
@@ -307,6 +339,21 @@ function finalReply(items: readonly TranscriptItem[]): string | null {
     if (text.length > 0 && !item.isStreaming) return text
   }
   return null
+}
+
+/** The one-line summaries the chat draws for its stretches of work ("Listed files, read README.md"). */
+function activityLines(items: readonly TranscriptItem[]): string[] {
+  return transcriptLayout(items, false)
+    .entries.filter((entry) => entry.isActivity)
+    .map((entry) => {
+      const steps = entry.indices.flatMap((index) => {
+        const item = items[index]
+        const step = item ? activityStep(item) : null
+        return step ? [step] : []
+      })
+      return activityText(activitySummary(steps))
+    })
+    .filter((line) => line.length > 0)
 }
 
 /// The start of a Markdown reply as it reads on screen: the first line

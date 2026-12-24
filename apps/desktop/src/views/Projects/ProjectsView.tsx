@@ -2,10 +2,10 @@
 // Projects page of the sidebar. The cards are the Welcome screen's
 // `RecentCard` (views/Welcome/RecentCard.tsx), shared as in Swift.
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { Button } from '../../components/Button'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
-import { Menu, type MenuItem } from '../../components/Menu'
+import { MenuButton, type MenuItem } from '../../components/Menu'
 import { SearchField } from '../../components/SearchField'
 import { Tooltip } from '../../components/Tooltip'
 import { abbreviatedPath, recentProjectExists, recentProjectId, type RecentProject } from '../../models/recentProject'
@@ -112,7 +112,7 @@ export function ProjectsView() {
           <Help text={ready ? 'Choose or create a folder for a new project' : 'The backend is not ready'}>
             <Button variant="prominent" disabled={!ready} onClick={() => void useApp.getState().chooseProject(true)}>
               <span className={styles.newProjectLabel}>
-                <Icon name="newChat" size={12} strokeWidth={2.5} />
+                <Icon name="newChat" size={12} />
                 New project
               </span>
             </Button>
@@ -164,8 +164,6 @@ export function ProjectsView() {
 /// "Sort by" (Last opened / Name) as checked sections; the button reads the
 /// active filter in `accent`.
 function FilterMenu({ filter, sort, onFilter, onSort }: { filter: ProjectFilter; sort: ProjectSort; onFilter: (filter: ProjectFilter) => void; onSort: (sort: ProjectSort) => void }) {
-  const [open, setOpen] = useState(false)
-  const anchorRef = useRef<HTMLButtonElement>(null)
   const active = filter !== 'all'
   const items: MenuItem[] = [
     { type: 'header', label: 'Show' },
@@ -175,24 +173,17 @@ function FilterMenu({ filter, sort, onFilter, onSort }: { filter: ProjectFilter;
     ...PROJECT_SORTS.map((option): MenuItem => ({ id: `sort-${option}`, label: sortTitle(option), checked: option === sort, onSelect: () => onSort(option) })),
   ]
   return (
-    <>
-      <Tooltip content="Filter and sort projects">
-        <button
-          ref={anchorRef}
-          type="button"
-          className={[styles.filterButton, active ? styles.filterActive : ''].filter(Boolean).join(' ')}
-          aria-label={`Filter: ${filterTitle(filter)}, sorted by ${sortTitle(sort)}`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <Icon name="filter" size={12} strokeWidth={2} />
-          <span className={styles.filterText}>{active ? filterTitle(filter) : 'Filter'}</span>
-          <Icon name="chevronDown" size={9} strokeWidth={2.5} className={styles.filterChevron} />
-        </button>
-      </Tooltip>
-      <Menu open={open} onClose={() => setOpen(false)} items={items} anchorRef={anchorRef} aria-label="Filter and sort projects" />
-    </>
+    <MenuButton
+      items={items}
+      align="end"
+      help="Filter and sort projects"
+      aria-label={`Filter: ${filterTitle(filter)}, sorted by ${sortTitle(sort)}`}
+      className={[styles.filterButton, active ? styles.filterActive : ''].filter(Boolean).join(' ')}
+    >
+      <Icon name="filter" size={12} />
+      <span className={styles.filterText}>{active ? filterTitle(filter) : 'Filter'}</span>
+      <Icon name="chevronDown" size={9} className={styles.filterChevron} />
+    </MenuButton>
   )
 }
 

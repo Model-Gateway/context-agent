@@ -89,7 +89,7 @@ export function Marketplace({ busy, message, onOpen, onInstall, onConnectCustom 
           </div>
           <Tooltip content="Connect your own MCP server by its URL">
             <button type="button" className={styles.connect} disabled={!isReady} onClick={onConnectCustom}>
-              <Icon name="newChat" size={13} strokeWidth={2} />
+              <Icon name="newChat" size={13} />
               <span>Connect</span>
             </button>
           </Tooltip>
@@ -201,11 +201,11 @@ const MarketplaceRow = memo(
           </span>
         ) : standingIsInstalled(standing) ? (
           <span className={styles.trailing} style={{ color: standingTint(standing) }} aria-hidden="true">
-            <Icon name="checkmark" size={11} strokeWidth={2.5} />
+            <Icon name="checkmark" size={11} />
           </span>
         ) : (
           <button type="button" className={styles.install} aria-label={`Connect ${app.name}`} onClick={install}>
-            <Icon name="newChat" size={12} strokeWidth={2.25} />
+            <Icon name="newChat" size={12} />
           </button>
         )}
       </div>

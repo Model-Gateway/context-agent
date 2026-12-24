@@ -439,7 +439,7 @@ const MentionRow = memo(function MentionRow({ item, index, selected, bridge }: M
     >
       {item.kind === 'file' ? (
         <span className={styles.fileIcon} aria-hidden="true">
-          <Icon name="file" size={12} strokeWidth={2} />
+          <Icon name="file" size={12} />
         </span>
       ) : (
         // `AppIcon(app:size:)`, or the MCP symbol for a server the catalog does not list.

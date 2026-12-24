@@ -1,5 +1,5 @@
 // Port of apps/macos/ContextAgent/App/GitActions.swift: the Changes tab's git
-// actions — stage / unstage / discard, commit (box, per file, amend, undo),
+// actions: include / leave out / discard, commit (box, per file, amend, undo),
 // push / pull / fetch, branches, the log and commit message generation.
 // Each action runs one backend `git/*` request under `project.gitBusy`,
 // refreshes the status afterwards and reports failures as toasts; the views
@@ -9,8 +9,9 @@
 // through `extendApp` when this module loads.
 
 import { BackendError, errorText } from '../backend/errors'
-import { gitShortHash, gitStagedFiles, type GitCommitResult, type GitDiscardResult } from '../backend/types'
+import { gitFileIsConflicted, gitShortHash, gitStagedFiles, type GitCommitResult, type GitDiscardResult, type GitFileStatus } from '../backend/types'
 import { toasts, type ToastLevel } from '../components/toasts'
+import { changeCardFile, changeCardId } from '../models/changeCard'
 import { extendApp, useApp } from './app'
 import { ChatState } from './chat'
 import type { ProjectState } from './project'
@@ -43,7 +44,6 @@ export async function gitAction(label: string, project: ProjectState, body: () =
       toast(`${label} failed: ${message}`, 'error', message)
     }
     await project.refreshGit()
-    reconcileDiffMode(project)
     if (refreshLog) {
       await loadCommitLog(project)
       await loadBranches(project)
@@ -54,58 +54,85 @@ export async function gitAction(label: string, project: ProjectState, body: () =
   }
 }
 
-/// `reconcileDiffMode(_:)`: after staging / unstaging the selected file,
-/// show the diff that still exists for it (the file moved between the two
-/// sections).
-function reconcileDiffMode(project: ProjectState): void {
-  const path = project.selectedChangePath
-  if (path === null) return
-  const file = project.gitStatus?.files.find((candidate) => candidate.path === path)
-  if (!file) return
-  const hasStaged = file.staged
-  const hasUnstaged = !file.staged || file.status.length > 1
-  if (project.showStaged && !hasStaged && hasUnstaged) {
-    void useApp.getState().setShowStaged(false, project)
-  } else if (!project.showStaged && hasStaged && !hasUnstaged) {
-    void useApp.getState().setShowStaged(true, project)
-  }
-}
+// MARK: - The page
 
-/// `selectChange(path:staged:in:)`: a row click in the Staged or Changes
-/// section; the diff follows the section (`showStaged`).
-export async function selectChangeInSection(path: string, staged: boolean, project: ProjectState): Promise<void> {
-  if (project.showStaged !== staged) project.update((p) => (p.showStaged = staged))
-  await useApp.getState().selectChange(path, project)
+/// `ChangesView.load()`: call while a view that shows the diffs is mounted;
+/// it loads the diffs and the branches and keeps the diffs fresh until the
+/// returned function runs. Use it as an effect:
+/// `useEffect(() => showChangesPage(project), [project])`. The log is the
+/// view's to load, see `loadCommitLog`.
+export function showChangesPage(project: ProjectState): () => void {
+  // Before the status, which may be there already; `refreshGit` loads the diffs.
+  project.update((p) => (p.changesVisible = true))
+  if (project.selectedChangePath !== null && project.changeScroll === null) {
+    useApp.getState().selectChange(project.selectedChangePath, project)
+  }
+  void (async () => {
+    await useApp.getState().refreshGit(project)
+    await loadBranches(project)
+  })()
+  return () => {
+    project.changesVisible = false
+  }
 }
 
 // MARK: - Index
 
-/** `stage(_:in:)`: empty `paths` stages everything. */
-export async function stage(paths: string[], project: ProjectState): Promise<void> {
-  await gitAction(paths.length === 0 ? 'Staging all changes' : 'Staging', project, async () => {
-    await project.backend.gitStage(project.id, paths)
-  })
+/// `setIncluded(_:files:from:in:)`: ticks or unticks files. The ticks flip at
+/// once (`pendingInclude`) and the git calls run one after another, so quick
+/// clicks all count. `from` is the half whose tick was clicked: a quick
+/// second click finds the file still in its old place.
+export function setIncluded(included: boolean, files: readonly GitFileStatus[], project: ProjectState, from: boolean | null = null): void {
+  const only = files.length === 1 ? files[0] : undefined
+  if (files.length === 0) return
+  const ids = files.map((file) => changeCardId(file.path, from ?? !included))
+  project.update((p) => (p.pendingInclude = { ...p.pendingInclude, ...Object.fromEntries(ids.map((id) => [id, included])) }))
+  const paths = files.flatMap((file) => gitPaths(file.path, !included, project))
+  const previous = project.includeQueue
+  project.includeQueue = (async () => {
+    await previous
+    while (project.gitBusy !== null) await new Promise((resolve) => setTimeout(resolve, 50))
+    await gitAction(included ? 'Including files' : 'Leaving files out', project, async () => {
+      if (included) await project.backend.gitStage(project.id, paths)
+      else await project.backend.gitUnstage(project.id, paths)
+    })
+    project.update((p) => {
+      p.pendingInclude = Object.fromEntries(Object.entries(p.pendingInclude).filter(([id]) => !ids.includes(id)))
+      // The highlight follows the file to its other half.
+      if (only && p.selectedChangePath === only.path) p.selectedChangeStaged = included
+    })
+  })()
 }
 
-/** `unstage(_:in:)`: empty `paths` unstages everything. */
-export async function unstage(paths: string[], project: ProjectState): Promise<void> {
-  await gitAction(paths.length === 0 ? 'Unstaging all changes' : 'Unstaging', project, async () => {
-    await project.backend.gitUnstage(project.id, paths)
-  })
+/// `gitPaths(of:staged:in:)`: the paths git needs for a row: a staged rename
+/// is two entries in the index, the new name and the old one.
+function gitPaths(path: string, staged: boolean, project: ProjectState): string[] {
+  const card = staged ? project.changeCards?.find((candidate) => candidate.id === changeCardId(path, staged)) : undefined
+  const old = card ? changeCardFile(card)?.renamedFrom : null
+  return old == null || old === path ? [path] : [path, old]
 }
 
-/// `discard(_:in:)`: the views confirm first. Tracked files go back to the
-/// index, untracked ones are deleted; empty `paths` discards everything.
-export async function discard(paths: string[], project: ProjectState): Promise<void> {
+/// `discard(_:staged:in:)`: the views confirm first. Files left out go back
+/// to what is ready to commit, or to the last commit; `staged` ones are left
+/// out first, so they always go back to the last commit. New files are deleted.
+export async function discardChanges(files: readonly GitFileStatus[], staged: boolean, project: ProjectState): Promise<void> {
+  if (files.length === 0) return
+  // Refused by the backend too, but only after the files were left out.
+  if (project.isRunning) {
+    toast('Wait for the running task to finish before discarding changes.', 'info')
+    return
+  }
+  const paths = files.flatMap((file) => gitPaths(file.path, staged, project))
   let result: GitDiscardResult | null = null
-  const ok = await gitAction(paths.length === 0 ? 'Discarding all changes' : 'Discarding changes', project, async () => {
+  const ok = await gitAction('Discarding changes', project, async () => {
+    if (staged) await project.backend.gitUnstage(project.id, paths)
     result = await project.backend.gitDiscard(project.id, paths)
   })
   const discarded = result as GitDiscardResult | null
   if (ok && discarded) {
     const parts: string[] = []
     if (discarded.restored > 0) parts.push(`restored ${discarded.restored} file${discarded.restored === 1 ? '' : 's'}`)
-    if (discarded.deleted > 0) parts.push(`deleted ${discarded.deleted} untracked file${discarded.deleted === 1 ? '' : 's'}`)
+    if (discarded.deleted > 0) parts.push(`deleted ${discarded.deleted} new file${discarded.deleted === 1 ? '' : 's'}`)
     toast(parts.length === 0 ? 'Nothing to discard.' : `Discarded: ${parts.join(', ')}.`, 'success')
   }
 }
@@ -144,28 +171,30 @@ export async function commit(message: string, project: ProjectState, options: Co
   return committed
 }
 
-/// `commitFromBox(in:amend:all:)`: the commit box (button, mod+Return).
-/// Nothing staged but changes present → asks "stage all and commit?"
-/// (`project.askCommitAll`; the Changes view shows it), unless `all`.
+/// `commitFromBox(in:amend:all:)`: the commit box (button, mod+Return): the
+/// ticked files, or every file when none is ticked, as the button says.
+/// `amend` adds the ticked files to the last commit and keeps its message
+/// when the box is empty.
 export async function commitFromBox(project: ProjectState, options: { amend?: boolean; all?: boolean } = {}): Promise<void> {
   const amend = options.amend ?? false
   const all = options.all ?? false
+  await project.includeQueue
   const message = project.commitMessage.trim()
-  if (message.length === 0) {
-    toast('Enter a commit message first.', 'info')
+  if (message.length === 0 && !amend) {
+    toast('Describe your changes first.', 'info')
     return
   }
   const status = project.gitStatus
-  const nothingStaged = status ? gitStagedFiles(status).length === 0 : true
-  if (nothingStaged && !all && !amend) {
-    if (!status || status.files.length === 0) {
-      toast('Nothing to commit: the working tree is clean.', 'info')
-    } else {
-      project.update((p) => (p.askCommitAll = true))
-    }
+  if (!amend && (status?.files.length ?? 0) === 0) {
+    toast('There is nothing to commit.', 'info')
     return
   }
-  if ((await commit(message, project, { amend, all })) !== null) {
+  const nothingTicked = status === null || gitStagedFiles(status).length === 0
+  if ((all || nothingTicked) && !amend && status?.files.some(gitFileIsConflicted)) {
+    toast('Fix the merge conflicts and tick those files first.', 'warning')
+    return
+  }
+  if ((await commit(message, project, { amend, all: all || (nothingTicked && !amend) })) !== null) {
     project.update((p) => (p.commitMessage = ''))
   }
 }
@@ -187,7 +216,7 @@ export async function undoLastCommit(project: ProjectState): Promise<void> {
   if (project.commitMessage.trim().length === 0) {
     project.update((p) => (p.commitMessage = result.subject))
   }
-  toast(`Undid ${gitShortHash(result)}; its changes are staged again.`, 'success')
+  toast(`Undid ${gitShortHash(result)}; its files are ready to commit again.`, 'success')
 }
 
 /// `generateCommitMessage(in:)`: fills the commit box from the staged
@@ -237,6 +266,7 @@ export async function push(project: ProjectState, options: PushOptions): Promise
       const output = await project.backend.gitPush(project.id, options.remote, options.branch, options.setUpstream, options.force)
       await project.refreshGit()
       await loadBranches(project)
+      await loadCommitLog(project)
       return output.output
     } catch (error) {
       await project.refreshGit()
@@ -247,8 +277,8 @@ export async function push(project: ProjectState, options: PushOptions): Promise
   }
 }
 
-/** `pull(rebase:in:)`: the last line of git's output becomes the toast. */
-export async function pull(rebase: boolean, project: ProjectState): Promise<void> {
+/** `pull(rebase:in:)`: resolves with whether it worked (a failure is already toasted). */
+export async function pull(rebase: boolean, project: ProjectState): Promise<boolean> {
   let output = ''
   const ok = await gitAction(
     rebase ? 'Pulling (rebase)' : 'Pulling',
@@ -259,24 +289,24 @@ export async function pull(rebase: boolean, project: ProjectState): Promise<void
     true,
   )
   if (ok) {
-    const lines = output.split('\n').filter((line) => line.length > 0)
-    const line = lines[lines.length - 1] ?? 'Pulled.'
-    toast(ChatState.clip(line, 80), 'success', output.length === 0 ? undefined : output)
+    const source = project.gitStatus?.upstream ?? 'the remote'
+    const unchanged = output.includes('Already up to date')
+    toast(unchanged ? `Already up to date with ${source}.` : `Pulled from ${source}.`, 'success', unchanged || output.length === 0 ? undefined : output)
   }
+  return ok
 }
 
-/** `fetch(in:)`: every remote. */
-export async function fetch(project: ProjectState): Promise<void> {
-  let output = ''
-  const ok = await gitAction(
-    'Fetching',
+/** `refreshChanges(in:)`: "Refresh": what the remotes have now, then the files, diffs, log and branches. */
+export async function refreshChanges(project: ProjectState): Promise<void> {
+  const hasRemote = (project.gitStatus?.remotes ?? []).length > 0
+  await gitAction(
+    'Checking for updates',
     project,
     async () => {
-      output = (await project.backend.gitFetch(project.id)).output
+      if (hasRemote) await project.backend.gitFetch(project.id)
     },
     true,
   )
-  if (ok) toast('Fetched all remotes.', 'success', output.length === 0 ? undefined : output)
 }
 
 // MARK: - Branches and log
@@ -312,7 +342,9 @@ export async function checkout(branch: string, create: boolean, project: Project
   }
 }
 
-/** `loadCommitLog(_:)`: the last 20 commits (`git/log`); failures are ignored. */
+/// `loadCommitLog(_:)`: the last 20 commits, and those the upstream branch
+/// lacks (`git/log`); failures are ignored. The Changes page calls it again
+/// whenever `branch`, `head`, `upstream` or `ahead` of the status changes.
 export async function loadCommitLog(project: ProjectState): Promise<void> {
   if (!project.isGitRepository) return
   try {
@@ -320,6 +352,13 @@ export async function loadCommitLog(project: ProjectState): Promise<void> {
     project.update((p) => (p.commitLog = log))
   } catch {
     // `try?` in Swift: the list keeps what it had.
+  }
+  const ahead = project.gitStatus?.ahead ?? 0
+  try {
+    const unpushed = ahead === 0 ? [] : await project.backend.gitLog(project.id, Math.min(ahead, 200), true)
+    project.update((p) => (p.unpushedCommits = unpushed))
+  } catch {
+    // As above.
   }
 }
 

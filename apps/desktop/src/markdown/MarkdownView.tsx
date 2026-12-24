@@ -13,6 +13,7 @@ import { ContextMenu } from '../components/ContextMenu'
 import type { MenuItem } from '../components/Menu'
 import { isModKey, modLabel, revealLabel } from '../components/platform'
 import { Icon } from '../theme/icons'
+import { useIsCompactChat } from '../views/Chat/compactChat'
 import styles from './MarkdownView.module.css'
 import { CodeBlock } from './CodeBlock'
 import { parseInline, renderInline, type FileReferenceNode } from './inline'
@@ -59,7 +60,7 @@ function defaultOpenURL(url: string): void {
 }
 
 /**
- * `MarkdownView` in Swift: the blocks of `markdown` 10 px apart in the
+ * `MarkdownView` in Swift: the blocks of `markdown` 9 px apart in the
  * Theme fonts, primary text colour, full width. Parsing is memoized by text
  * (a row that scrolls back into view does not parse again).
  */
@@ -104,6 +105,8 @@ function BlockView({ block }: { block: MarkdownBlock }) {
   }
 }
 
+/// Close to the text in size: the room above a heading sets it apart, and it
+/// sits nearer to what it introduces.
 function Heading({ level, text }: { level: number; text: string }) {
   const tag: InlineTag =
     level === 1 ? 'h1' : level === 2 ? 'h2' : level === 3 ? 'h3' : level === 4 ? 'h4' : level === 5 ? 'h5' : 'h6'
@@ -170,10 +173,15 @@ function QuoteView({ blocks }: { blocks: MarkdownBlock[] }) {
   )
 }
 
+/** The width of a column in a table that scrolls sideways. */
+const SCROLLED_COLUMN_WIDTH = 130
+
 function TableView({ headers, rows }: { headers: string[]; rows: string[][] }) {
+  // Many columns share a narrow chat badly: they get room to scroll.
+  const scrolls = useIsCompactChat() && headers.length > 3
   return (
     <div className={styles.tableWrap}>
-      <table className={styles.table}>
+      <table className={styles.table} style={scrolls ? { width: headers.length * SCROLLED_COLUMN_WIDTH } : undefined}>
         <thead>
           <tr>
             {headers.map((header, column) => (
@@ -202,8 +210,8 @@ function TableView({ headers, rows }: { headers: string[]; rows: string[][] }) {
 // MARK: - File chips
 
 /**
- * One file reference drawn as the neutral chip of the "Modified files"
- * section: click opens the file in the Editor, mod-click opens it with the
+ * One file reference drawn as a neutral chip like the ones in your
+ * messages: click opens the file in the Editor, mod-click opens it with the
  * default editor, and the context menu offers the path actions
  * (`FileReferenceChipsModifier.target` in Swift).
  */
@@ -215,12 +223,12 @@ function FileChip({ node, files }: { node: FileReferenceNode; files: FileReferen
     files.perform(reference, isModKey(event) ? 'openWithEditor' : 'openInEditor')
   }
   const menu = (): MenuItem[] => [
-    { label: 'Open in Editor', onSelect: () => files.perform(reference, 'openInEditor') },
-    { label: 'Show in Changes', onSelect: () => files.perform(reference, 'showInChanges') },
-    { label: 'Open with Default Editor', onSelect: () => files.perform(reference, 'openWithEditor') },
+    { label: 'Open in Editor', icon: 'editor', onSelect: () => files.perform(reference, 'openInEditor') },
+    { label: 'Show in Changes', icon: 'changes', onSelect: () => files.perform(reference, 'showInChanges') },
+    { label: 'Open in default app', icon: 'openFull', onSelect: () => files.perform(reference, 'openWithEditor') },
     { type: 'separator' },
-    { label: revealLabel, onSelect: () => files.perform(reference, 'revealInFileManager') },
-    { label: 'Copy Path', onSelect: () => files.perform(reference, 'copyPath') },
+    { label: revealLabel, icon: 'reveal', onSelect: () => files.perform(reference, 'revealInFileManager') },
+    { label: 'Copy path', icon: 'copy', onSelect: () => files.perform(reference, 'copyPath') },
   ]
   return (
     <ContextMenu items={menu} aria-label={`Actions for ${node.path}`}>

@@ -127,6 +127,8 @@ export async function installWebBridge(): Promise<void> {
   // questions, failures): `window.__ctxEmit('backend:notification', { method:
   // 'event', params: { project_id, session_id, event: {...} } })`.
   w.__ctxEmit = (event: string, payload: unknown) => emit(event, payload)
+  // Whole chats in such states: `await window.__ctxSamples('approval')`; without a name, the list.
+  w.__ctxSamples = async (name?: string) => (await import('./samples')).showSample(name)
   await new Promise<void>((resolve) => {
     const source = new EventSource(`${BRIDGE}/events`)
     source.onopen = () => resolve()

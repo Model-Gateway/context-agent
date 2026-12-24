@@ -1,19 +1,22 @@
 // Port of apps/macos/ContextAgent/Views/Chat/ApprovalCardView.swift.
 
 import { useMemo } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
+import { AppButton } from '../../components/AppButton'
 import { Chip } from '../../components/Chip'
 import { capLines, LineList } from '../../components/LineList'
 import { Tooltip } from '../../components/Tooltip'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { isDiscountDrop, riskLevelLabel, type ApprovalDecision, type ApprovalRequest, type RiskLevel } from '../../backend/types'
 import { lineHighlighter, type Language } from '../../markdown/highlighter'
+import { approvalResolvedText } from '../../models/activitySummary'
 import { toolInfo } from '../../models/toolMetadata'
 import { approvalIsPending, type ApprovalItem } from '../../models/transcript'
 import { useApp, useChatValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import { Icon } from '../../theme/icons'
+import { ActivitySpinner } from './ActivitySpinner'
+import { useIsCompactChat } from './compactChat'
+import { QuietButton } from './QuietButton'
 import styles from './ApprovalCardView.module.css'
 
 export interface ApprovalCardViewProps {
@@ -22,14 +25,14 @@ export interface ApprovalCardViewProps {
 }
 
 /**
- * `ApprovalCardView` of the macOS app. A pending approval is a `warning`
- * hairline card with the tool, a risk chip, the one-line summary, the
+ * `ApprovalCardView` of the macOS app. A pending approval is a card like
+ * the input box with the tool, a risk chip, the one-line summary, the
  * details in a code block (max 240 px), the policy's reason and the
  * right-aligned *Deny* · *Approve for session* · *Approve* (a lower-discount
  * question offers *Cancel* · *Always continue* · *Continue*). While
  * `approval/respond` is in flight a spinner reads "Sending…"; a failure
- * renders inline. Once resolved the card collapses to one muted line
- * ("Approved · run: cargo test").
+ * renders inline. Once answered it is one step of the activity line around
+ * it (`ResolvedLine`).
  *
  * No keyboard handling lives here: state/keys.ts owns mod+Enter / mod+Backspace
  * and routes them through `primaryAction()` / `denyPendingApproval()`.
@@ -43,6 +46,7 @@ export function ApprovalCardView({ item, chat }: ApprovalCardViewProps) {
 function PendingCard({ request, chat }: { request: ApprovalRequest; chat: ChatState }) {
   const inFlight = useChatValue(chat, (c) => c.approvalInFlight, false)
   const error = useChatValue(chat, (c) => c.approvalError, null)
+  const compact = useIsCompactChat()
   const meta = toolInfo(request.tool)
   const discountDrop = isDiscountDrop(request)
   const summary = request.summary.trim()
@@ -55,14 +59,15 @@ function PendingCard({ request, chat }: { request: ApprovalRequest; chat: ChatSt
   }
 
   return (
-    <div className={styles.card} role="group" aria-label={`Approval needed: ${summary}`}>
+    <div className={`chat-card-raised ${styles.card}`} role="group" aria-label={`Approval needed: ${summary}`}>
       <div className={styles.header}>
-        <Icon name="approval" size={14} strokeWidth={2} className={styles.headerIcon} />
+        <Icon name="approval" size={13} className={styles.headerIcon} />
         <span className={styles.title}>{discountDrop ? 'Lower discount' : 'Approval needed'}</span>
         <span className={styles.spacer} />
-        <Chip icon={meta.icon}>{meta.label}</Chip>
+        {/* The summary below names the action too. */}
+        {compact ? null : <Chip icon={meta.icon}>{meta.label}</Chip>}
         <Chip variant="tinted" tint={riskTint(request.risk)}>
-          {riskLevelLabel(request.risk)}
+          {capitalised(riskLevelLabel(request.risk))}
         </Chip>
       </div>
 
@@ -74,7 +79,7 @@ function PendingCard({ request, chat }: { request: ApprovalRequest; chat: ChatSt
 
       {error !== null && error.length > 0 ? (
         <div className={styles.error} role="alert" aria-label={`Error: could not send the decision. ${error}`}>
-          <Icon name="warning" size={12} strokeWidth={2} className={styles.errorIcon} />
+          <Icon name="warning" size={12} className={styles.errorIcon} />
           <span className="selectable">Could not send the decision: {error}</span>
         </div>
       ) : null}
@@ -83,44 +88,44 @@ function PendingCard({ request, chat }: { request: ApprovalRequest; chat: ChatSt
         <span className={styles.spacer} />
         {inFlight ? (
           <span className={styles.sending}>
-            <BrailleSpinner size={12} />
+            <ActivitySpinner />
             <span className={styles.sendingLabel}>Sending…</span>
           </span>
         ) : null}
         {discountDrop ? (
           <>
             <Tooltip content="Stop this task" shortcut="mod+Backspace">
-              <Button variant="plain" className={styles.borderless} disabled={inFlight} onClick={() => respond('deny')}>
+              <QuietButton disabled={inFlight} onClick={() => respond('deny')}>
                 Cancel
-              </Button>
+              </QuietButton>
             </Tooltip>
             <Tooltip content="Continue, and stop asking (Settings → Spending)">
-              <Button variant="bordered" disabled={inFlight} onClick={() => respond('approve_for_session')}>
+              <AppButton height={28} disabled={inFlight} onClick={() => respond('approve_for_session')}>
                 Always continue
-              </Button>
+              </AppButton>
             </Tooltip>
             <Tooltip content="Use the less discounted providers for the rest of this task" shortcut="mod+Enter">
-              <Button variant="prominent" disabled={inFlight} onClick={() => respond('approve')}>
+              <AppButton kind="primary" height={28} disabled={inFlight} onClick={() => respond('approve')}>
                 Continue
-              </Button>
+              </AppButton>
             </Tooltip>
           </>
         ) : (
           <>
             <Tooltip content="Do not run this action" shortcut="mod+Backspace">
-              <Button variant="plain" className={styles.borderless} disabled={inFlight} onClick={() => respond('deny')}>
+              <QuietButton disabled={inFlight} onClick={() => respond('deny')}>
                 Deny
-              </Button>
+              </QuietButton>
             </Tooltip>
             <Tooltip content="Approve this and identical actions for the rest of the session">
-              <Button variant="bordered" disabled={inFlight} onClick={() => respond('approve_for_session')}>
+              <AppButton height={28} disabled={inFlight} onClick={() => respond('approve_for_session')}>
                 Approve for session
-              </Button>
+              </AppButton>
             </Tooltip>
             <Tooltip content="Run this action once" shortcut="mod+Enter">
-              <Button variant="prominent" disabled={inFlight} onClick={() => respond('approve')}>
+              <AppButton kind="primary" height={28} disabled={inFlight} onClick={() => respond('approve')}>
                 Approve
-              </Button>
+              </AppButton>
             </Tooltip>
           </>
         )}
@@ -131,51 +136,27 @@ function PendingCard({ request, chat }: { request: ApprovalRequest; chat: ChatSt
 
 // MARK: - Resolved
 
-function ResolvedLine({ item }: { item: ApprovalItem }) {
-  const request = item.request
-  const summary = request.summary.trim()
-  const details = request.details.trim()
-  const decision = decisionLabel(request, item.decision)
-  const resolvedText = summary.length === 0 ? decision : `${decision} · ${summary}`
+/** "Approved · run: cargo test", a row among an activity's steps. */
+export function ResolvedLine({ item }: { item: ApprovalItem }) {
+  const text = approvalResolvedText(item)
   const denied = item.decision === 'deny'
   return (
-    <Tooltip content={details.length === 0 ? resolvedText : details}>
-      <div className={styles.resolved} role="note" aria-label={resolvedText}>
-        <span className={styles.resolvedIcon} style={{ color: denied ? 'var(--text-tertiary)' : 'var(--success)' }} aria-hidden="true">
-          <Icon name={denied ? 'failed' : 'check'} size={13} strokeWidth={2} />
+    <Tooltip content={item.request.details.trim() || text}>
+      <div className={styles.resolved} role="note" aria-label={text}>
+        <span className={styles.resolvedIcon} style={{ color: denied ? 'var(--danger)' : 'var(--text-tertiary)' }} aria-hidden="true">
+          <Icon name={denied ? 'failed' : 'check'} size={11.5} />
         </span>
-        <MiddleTruncate text={resolvedText} className={`${styles.resolvedText} selectable`} />
+        <MiddleTruncate text={text} className={`${styles.resolvedText} selectable`} />
       </div>
     </Tooltip>
   )
 }
 
-function decisionLabel(request: ApprovalRequest, decision: ApprovalDecision | null): string {
-  if (isDiscountDrop(request)) {
-    switch (decision) {
-      case 'approve':
-        return 'Continued'
-      case 'approve_for_session':
-        return 'Always continue'
-      case 'deny':
-        return 'Cancelled'
-      case null:
-        return 'Pending'
-    }
-  }
-  switch (decision) {
-    case 'approve':
-      return 'Approved'
-    case 'approve_for_session':
-      return 'Approved for session'
-    case 'deny':
-      return 'Denied'
-    case null:
-      return 'Pending'
-  }
-}
-
 // MARK: - Helpers
+
+function capitalised(text: string): string {
+  return text.slice(0, 1).toUpperCase() + text.slice(1)
+}
 
 function riskTint(risk: RiskLevel): string {
   switch (risk) {

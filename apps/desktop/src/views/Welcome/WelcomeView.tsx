@@ -62,15 +62,15 @@ function Hero({ connection }: { connection: ConnectionState }) {
       <div className={styles.openBlock}>
         <Tooltip content={reason ?? 'Choose a repository folder'} shortcut={reason === null ? 'mod+O' : undefined}>
           <button type="button" className={styles.openButton} disabled={connection.kind !== 'ready'} onClick={() => void useApp.getState().chooseProject()}>
-            {connection.kind === 'connecting' ? <BrailleSpinner size={13} tint="inherit" /> : <Icon name="projects" size={14} strokeWidth={2.1} />}
+            {connection.kind === 'connecting' ? <BrailleSpinner size={13} tint="inherit" /> : <Icon name="projects" size={14} />}
             <span>Open a project…</span>
           </button>
         </Tooltip>
         <p className={styles.openHint}>{reason ?? 'or drop a folder here'}</p>
-        <Tooltip content={hosts.length === 0 ? 'Add an SSH host in Settings → Remote hosts first' : 'Browse a folder on one of your SSH hosts'} shortcut="mod+shift+O">
-          <button type="button" className={styles.remoteLink} onClick={() => useApp.getState().chooseRemoteProject()}>
-            <Icon name="remoteHost" size={11} strokeWidth={2} />
-            <span>Open on a remote host…</span>
+        <Tooltip content={hosts.length === 0 ? 'Add an SSH host in Settings, then open projects that live on it' : 'Browse a configured host’s folders'} shortcut={hosts.length === 0 ? undefined : 'mod+shift+O'}>
+          <button type="button" className={styles.remoteLink} aria-label="Open a project on a remote host" onClick={() => useApp.getState().chooseRemoteProject()}>
+            <Icon name="remoteHost" size={11} />
+            <span>{hosts.length === 0 ? 'Open on a remote host via SSH…' : 'Open on a remote host…'}</span>
           </button>
         </Tooltip>
       </div>
@@ -146,7 +146,7 @@ function Footer({ connection }: { connection: ConnectionState }) {
       )}
       <Tooltip content="Open Settings" shortcut="mod+,">
         <button type="button" className={styles.settings} onClick={() => useApp.getState().openSettings()}>
-          <Icon name="settings" size={11} strokeWidth={2} />
+          <Icon name="settings" size={11} />
           <span>Settings</span>
         </button>
       </Tooltip>

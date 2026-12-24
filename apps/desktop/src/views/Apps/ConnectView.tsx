@@ -479,7 +479,7 @@ function AccessRow({ group, isOn, onChange }: AccessRowProps) {
       onKeyDown={onKeyDown}
     >
       <span className={[styles.checkbox, isOn ? styles.checked : '', group.required ? styles.checkboxDisabled : ''].filter(Boolean).join(' ')} aria-hidden="true">
-        {isOn ? <Icon name="checkmark" size={10} strokeWidth={3.25} /> : null}
+        {isOn ? <Icon name="checkmark" size={10} /> : null}
       </span>
       <div className={styles.accessText}>
         <span className={styles.label}>{group.title}</span>

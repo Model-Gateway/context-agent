@@ -1,6 +1,3 @@
-/* EmptyChatView.swift: halftone band, then a column (max 760) centred in the
-   remaining height with Spacer(minLength: 24) above and below and a 56 px lift. */
-
 .scroller {
   flex: 1 1 auto;
   width: 100%;
@@ -12,41 +9,50 @@
   background: var(--canvas);
 }
 
-/* VStack(spacing: 0).frame(maxWidth: .infinity, minHeight: viewport). */
 .stack {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   min-height: 100%;
 }
 
-.spacer {
-  flex: 1 0 24px;
-}
-
-.lift {
-  flex: 0 0 56px;
-}
-
-/* `.frame(maxWidth: 760).padding(.horizontal, 24)`. */
-.columnWrap {
-  flex: 0 0 auto;
+/* Along the top, behind the rest. */
+.halftone {
+  position: absolute;
+  top: 0;
+  left: 50%;
   width: 100%;
-  padding: 0 24px;
+  max-width: 720px;
+  opacity: 0.8;
+  transform: translateX(-50%);
 }
 
-/* VStack(spacing: 24). */
+/* Two parts of the free space above and three below: a little over the middle. */
+.above {
+  flex: 2 0 24px;
+}
+
+.below {
+  flex: 3 0 24px;
+}
+
 .column {
+  position: relative;
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: stretch;
-  gap: 24px;
+  gap: 28px;
   width: 100%;
-  max-width: var(--content-max-width);
+  max-width: calc(var(--content-max-width) + 2 * var(--chat-margin));
   margin: 0 auto;
+  padding: 0 var(--chat-margin);
 }
 
-/* VStack(spacing: 14): ✳ over the title. */
+.compact .column {
+  padding: 0 16px;
+}
+
 .hero {
   display: flex;
   flex-direction: column;
@@ -55,27 +61,25 @@
   color: var(--text-primary);
 }
 
-/* Theme.Font.title. */
 .title {
   margin: 0;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-title);
-  line-height: 1.2;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+  letter-spacing: -0.4px;
   color: var(--text-primary);
   text-align: center;
 }
 
-/* StarterList: VStack(alignment: .leading, spacing: 2), full width. */
+/* MARK: Starters */
+
 .starters {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
   width: 100%;
+  container-type: inline-size;
 }
 
-/* The skeleton the arriving rows replace, fading out over them (0.2 s, `.transition(.opacity)`). */
+/* The skeleton the arriving cards replace, fading out over them. */
 .skeletonLeaving {
   position: absolute;
   inset: 0 0 auto;
@@ -84,135 +88,120 @@
 }
 
 @keyframes skeletonOut {
-  from {
-    opacity: 1;
-  }
   to {
     opacity: 0;
   }
 }
 
-/* StarterRow: HStack(spacing: 12), 10 × 8 padding, surface-raised on hover, 8 radius. */
-.starterRow {
+.cards {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-small);
-  text-align: left;
-  background: transparent;
-  transition: background-color var(--duration-hover) var(--ease-out);
-  animation: starterIn 200ms var(--ease-out);
+  flex-direction: column;
+  gap: 8px;
 }
 
-.starterRow:hover {
-  background: var(--surface-raised);
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  /* 12 with the border. */
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+}
+
+.starter {
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    border-color var(--duration-hover) var(--ease-out);
+}
+
+.starter:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-sunken);
+}
+
+.cardIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  color: var(--text-secondary);
+}
+
+.cardText {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cardTitle {
+  overflow: hidden;
+  font-size: var(--font-size-secondary);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardDetail {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--font-size-caption);
+  line-height: 15.5px;
+  color: var(--text-secondary);
+}
+
+.cardBars {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Side by side while each card keeps 170 px. */
+@container (min-width: 534px) {
+  .cards {
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .card {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    /* 17 with the border. */
+    padding: 16px;
+    border-radius: 14px;
+  }
+
+  .cardDetail {
+    height: 31px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .starter {
+    animation: starterIn 200ms var(--ease-out);
+  }
 }
 
 @keyframes starterIn {
   from {
     opacity: 0;
   }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .starterRow {
-    animation: none;
-  }
-}
-
-/* 14 pt regular glyph in text-secondary, framed 16 × 20. */
-.starterIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 16px;
-  height: 20px;
-  color: var(--text-secondary);
-}
-
-/* Theme.Font.body, one line, truncated at the tail. */
-.starterText {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-size-body);
-  line-height: 20px;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.skeletonRows {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-}
-
-/* HStack(spacing: 12) framed 20 tall, 10 × 8 padding. */
-.skeletonRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 36px;
-  padding: 8px 10px;
-}
-
-.skeletonText {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 20px;
-}
-
-/* IndexCard: HStack(spacing: 10), 14 × 10 padding, at least 44 tall, surface, hairline, 12 radius. */
-.indexCard {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.indexIconReady {
-  flex: 0 0 auto;
-  color: var(--success);
-}
-
-.indexIconError {
-  flex: 0 0 auto;
-  color: var(--danger);
-}
-
-/* Theme.Font.secondary, at most two lines. */
-.indexSummary {
-  min-width: 0;
-  font-size: var(--font-size-secondary);
-  line-height: 16px;
-  color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-
-.indexSummaryError {
-  color: var(--danger);
-}
-
-.indexSpacer {
-  flex: 1 1 8px;
-  min-width: 8px;
 }

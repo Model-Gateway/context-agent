@@ -28,6 +28,7 @@ import {
   lspDiagnosticIsError,
   lspDiagnosticIsWarning,
   type FileContent,
+  type FileMatch,
   type LspCompletionItem,
   type LspDiagnostic,
   type LspDiagnostics,
@@ -39,8 +40,9 @@ import { detectLanguage, type Language } from '../markdown/highlighter'
 import { getPref, setPref } from '../models/preferences'
 import { askToSaveChanges } from '../views/Editor/SaveChangesDialog'
 import { extendApp, onProjectClosed, relativePath, touch, useApp } from './app'
+import { FileSearch } from './fileSearch'
 import type { ProjectState } from './project'
-import { projectById, selectedProject } from './selectors'
+import { isEditorMode, projectById, selectedProject } from './selectors'
 
 // MARK: - EditorDocument
 
@@ -52,6 +54,13 @@ export type EditorDocumentKind = 'text' | 'image' | 'pdf' | 'binary'
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'tiff', 'tif', 'bmp', 'svg', 'ico', 'icns'])
 
 type Timer = ReturnType<typeof setTimeout>
+
+/** Where a document's text view was: CodeMirror's selection (`EditorSelection.toJSON()`) and scroll offsets. */
+export interface EditorPlace {
+  selection: unknown
+  scrollTop: number
+  scrollLeft: number
+}
 
 /**
  * `EditorDocument` (App/EditorState.swift): one open file. `text` follows the
@@ -83,10 +92,15 @@ export class EditorDocument {
   /// The match to select on `pendingLine` when it is revealed (a Find in
   /// Files hit): `column` is 1-based, both count UTF-16 code units.
   pendingSelection: { column: number; length: number } | null = null
+  /// The selection and scroll position the text view had when another tab or
+  /// screen took its place; the next view opens there (not observed).
+  place: EditorPlace | null = null
   /// Bumped whenever `text` was replaced from outside the text view (load,
   /// reload), so the view knows to take it over.
   revision = 0
   isDirty = false
+  /** What Tab inserts, "\t", two or four spaces, from the file's own indentation. */
+  indentUnit = DEFAULT_INDENT
 
   /** Symbol under the cursor from the index, for the status bar. */
   cursorSymbol: SymbolInfo | null = null
@@ -131,6 +145,11 @@ export class EditorDocument {
     return slash < 0 ? this.path : this.path.slice(slash + 1)
   }
 
+  /** `indentUnit` in words, for the status bar. */
+  get indentation(): string {
+    return this.indentUnit === '\t' ? 'Tabs' : `Spaces: ${this.indentUnit.length}`
+  }
+
   get errorCount(): number {
     let count = 0
     for (const diagnostic of this.diagnostics) if (lspDiagnosticIsError(diagnostic)) count += 1
@@ -155,6 +174,7 @@ export class EditorDocument {
   load(content: FileContent): void {
     this.text = content.content
     this.savedText = content.content
+    this.indentUnit = detectIndent(this.text)
     this.hash = content.hash ?? null
     this.truncated = content.truncated
     this.languageName = content.language ?? null
@@ -195,6 +215,7 @@ export class EditorDocument {
     const document = new EditorDocument(newPath)
     document.text = this.text
     document.savedText = this.savedText
+    document.indentUnit = this.indentUnit
     document.hash = this.hash
     document.truncated = this.truncated
     document.loading = this.loading
@@ -217,6 +238,35 @@ export class EditorDocument {
   }
 }
 
+const DEFAULT_INDENT = '    '
+
+/** `detectIndent(in:)`: a tab when the first indented line uses one, else its space count (2 or 4). */
+export function detectIndent(text: string): string {
+  let position = 0
+  for (let seen = 0; seen < 400 && position < text.length; ) {
+    let end = text.indexOf('\n', position)
+    if (end < 0) end = text.length
+    if (end > position) {
+      seen += 1
+      if (text[position] === '\t') return '\t'
+      let spaces = 0
+      while (position + spaces < end && text[position + spaces] === ' ') spaces += 1
+      if (spaces > 0) return spaces === 2 || spaces === 3 ? '  ' : DEFAULT_INDENT
+    }
+    position = end + 1
+  }
+  return DEFAULT_INDENT
+}
+
+/// The symbol the cursor is in, for the breadcrumb: `cursorSymbol` is only
+/// there while the cursor is on a name, so `scope` (the last answer, null at
+/// first) stays until the cursor leaves its lines.
+export function enclosingSymbol(scope: SymbolInfo | null, document: EditorDocument): SymbolInfo | null {
+  const contains = (symbol: SymbolInfo) => symbol.path === document.path && symbol.line <= document.cursorLine && document.cursorLine <= symbol.end_line
+  if (document.cursorSymbol !== null && contains(document.cursorSymbol)) return document.cursorSymbol
+  return scope !== null && contains(scope) ? scope : null
+}
+
 // MARK: - EditorWorkspace
 
 /** What the tab strip reads (`useEditorWorkspace`). */
@@ -234,6 +284,8 @@ export class EditorWorkspace {
   /** Replaced, never mutated in place. */
   documents: EditorDocument[] = []
   selectedPath: string | null = null
+  /** Find in files, the editor's Search pane. */
+  readonly search = new FileSearch()
 
   private version = 0
   private readonly listeners = new Set<() => void>()
@@ -314,6 +366,7 @@ export class EditorWorkspace {
 
   /** Lets go of every document (the project closed). */
   dispose(): void {
+    this.search.cancel()
     for (const document of this.documents) document.cancelTimers()
     for (const unsubscribe of this.documentSubscriptions.values()) unsubscribe()
     this.documentSubscriptions.clear()
@@ -432,11 +485,25 @@ export function openInEditor(path: string, project: ProjectState, line: number |
   const app = useApp.getState()
   app.selectProject(project.id, false)
   app.setSidebarItem('editor')
+  focusCode()
   if (document.kind !== 'text') {
     if (document.loading) document.update((d) => (d.loading = false))
     return
   }
   if (isNew || document.loadError !== null) void load(document, project)
+}
+
+/** `SearchPane.open(_:)`: opens a result of the Search pane with the match selected. */
+export function openSearchMatch(match: FileMatch, project: ProjectState): void {
+  editors(project).search.setOpened(match)
+  openInEditor(match.path, project, match.line, { column: match.column, length: match.length })
+}
+
+/** `SearchPane.openFirst()`: Return in the field, once the results are those of what it says. */
+export function openFirstSearchMatch(project: ProjectState): void {
+  const { search } = editors(project)
+  const match = search.groups[0]?.matches[0]
+  if (match && search.answered === search.trimmedQuery) openSearchMatch(match, project)
 }
 
 /** `fileURL(of:in:)`: the document's absolute path, for the image and PDF views. */
@@ -806,6 +873,29 @@ export function jumpToDefinition(name: string, line: number, character: number, 
   })()
 }
 
+// MARK: Focus
+
+const codeFocusers: (() => void)[] = []
+
+/** Registers the mounted text view's "take the keyboard"; returns the function that removes it. */
+export function registerEditorFocus(focus: () => void): () => void {
+  return register(codeFocusers, focus)
+}
+
+/// `focusCode()`: puts the cursor in the open file, once the composer beside
+/// it, which takes the keyboard when it appears, has had its turn.
+export function focusCode(): void {
+  setTimeout(() => codeFocusers.at(-1)?.(), 150)
+}
+
+function register(list: (() => void)[], entry: () => void): () => void {
+  list.push(entry)
+  return () => {
+    const index = list.lastIndexOf(entry)
+    if (index >= 0) list.splice(index, 1)
+  }
+}
+
 // MARK: Find
 
 /// The find bar of the text view on screen: `CodeEditor` registers how to
@@ -815,25 +905,25 @@ const findBarOpeners: (() => void)[] = []
 
 /** Registers the mounted text view's "open the find bar"; returns the function that removes it. */
 export function registerEditorFind(open: () => void): () => void {
-  findBarOpeners.push(open)
-  return () => {
-    const index = findBarOpeners.lastIndexOf(open)
-    if (index >= 0) findBarOpeners.splice(index, 1)
-  }
+  return register(findBarOpeners, open)
 }
 
 /// Opens the find bar of the Editor tab's text view and gives it the focus;
 /// false when no text document is showing (an image, the empty state).
 export function openEditorFind(): boolean {
-  const open = findBarOpeners[findBarOpeners.length - 1]
+  const open = findBarOpeners.at(-1)
   if (!open) return false
   open()
   return true
 }
 
-/** `showFilesTab()`: opens the Inspector Files tab (the Editor's empty state). */
+/** `showFilesTab()`: shows the project's files, in the editor's left pane or the Inspector Files tab. */
 export function showFilesTab(): void {
   const app = useApp.getState()
+  if (isEditorMode(app)) {
+    app.setEditorPanel('files')
+    return
+  }
   app.setInspectorVisible(true)
   app.setInspectorTab('files')
 }

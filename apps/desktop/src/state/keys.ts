@@ -13,19 +13,22 @@
 // mod+F inside the editor) prevents the default, and IME composition never
 // reaches a command.
 //
-// Find: mod+F is "Find" in what is on screen (`find`: the Editor's find bar
-// on the Editor tab, the chat's everywhere else), mod+shift+F is "Find in
-// Files" (`findInFiles`: the palette with code matches first) and mod+K the
-// palette for everything.
+// Find: mod+F is "Find" in what is on screen (`find`: the open file's find
+// bar in the editor, the diffs' on the Changes page, the chat's everywhere
+// else), mod+shift+F is "Find in Files" (`findInFiles`: the editor's Search
+// pane, elsewhere the palette with code matches first) and mod+K the palette
+// for everything. An open menu, popover or sheet takes Esc for itself
+// (components/overlays.ts).
 
 import { invoke } from '@tauri-apps/api/core'
 import { errorText } from '../backend/errors'
+import { isMenuOpen } from '../components/overlays'
 import { isMac, isModKey } from '../components/platform'
 import { toasts } from '../components/toasts'
 import { RecentProjects } from '../models/recentProject'
 import { useApp, type SidebarItem } from './app'
-import { closeSelectedDocument, openEditorFind, saveSelectedDocument } from './editor'
-import { selectedChat, selectedProject } from './selectors'
+import { closeSelectedDocument, editors, existingEditor, openEditorFind, saveSelectedDocument } from './editor'
+import { isEditorMode, selectedChat, selectedProject } from './selectors'
 import { newWorktreeChat, sendInNewWorktree } from './worktrees'
 
 // MARK: - Find in chat
@@ -41,9 +44,22 @@ export function onFindInChat(listener: () => void): () => void {
   return () => window.removeEventListener(FIND_IN_CHAT_EVENT, handler)
 }
 
+// MARK: - Find in the diffs
+
+const changesFindOpeners: (() => void)[] = []
+
+/** Registers how the mounted Changes page opens its find bar (mod+F); returns the function that removes it. */
+export function registerChangesFind(open: () => void): () => void {
+  changesFindOpeners.push(open)
+  return () => {
+    const index = changesFindOpeners.lastIndexOf(open)
+    if (index >= 0) changesFindOpeners.splice(index, 1)
+  }
+}
+
 // MARK: - Commands (`AppCommands`' actions)
 
-/// `AppCommands.showTab(_:appState:)`: mod+1 … mod+4. A tab needs an open
+/// `AppCommands.showTab(_:appState:)`: mod+1 … mod+4 (Editor mode). A tab needs an open
 /// project; without one the shortcut lands on Welcome.
 export function showTab(item: SidebarItem): void {
   const state = useApp.getState()
@@ -55,33 +71,36 @@ export function showTab(item: SidebarItem): void {
   if (item === 'chat') state.focusComposer()
 }
 
-/// `AppCommands.findInChat(appState:)`: mod+F. Switches to the Chat tab
+/// `AppCommands.findInChat(appState:)`: mod+F. Brings the chat on screen
 /// when needed; the chat view opens its find bar on `FIND_IN_CHAT_EVENT`.
 export function findInChat(): void {
   const state = useApp.getState()
   if (!selectedChat(state)) return
   const dispatch = () => window.dispatchEvent(new CustomEvent(FIND_IN_CHAT_EVENT))
-  if (state.sidebarItem === 'chat') {
+  if (isEditorMode(state) ? state.editorChatVisible : state.sidebarItem === 'chat') {
     dispatch()
     return
   }
-  state.setSidebarItem('chat')
+  state.showChat()
   // The chat view mounts with the next render; tell it once it is there.
   requestAnimationFrame(() => window.setTimeout(dispatch, 0))
 }
 
-/// `AppCommands.find(appState:)`: mod+F, "Find" in what is on screen. On the
-/// Editor tab the text view's find bar opens, wherever the focus is; the
-/// Changes tab has no find bar of its own, so the key is left to the web
-/// view; everywhere else it is Find in Chat. `false` lets the event through.
+/// `AppCommands.find(appState:)`: mod+F, "Find" in what is on screen. In the
+/// editor the open file's find bar opens, on the Changes page the diffs',
+/// wherever the focus is; everywhere else (the editor with no file open too)
+/// it is Find in Chat. `false` lets the event through to the web view.
 export function find(): boolean {
   const state = useApp.getState()
-  if (selectedProject(state)) {
-    if (state.sidebarItem === 'editor') {
-      if (state.paletteVisible) state.setPaletteVisible(false)
-      return openEditorFind()
-    }
-    if (state.sidebarItem === 'changes') return false
+  const project = selectedProject(state)
+  if (project && state.sidebarItem === 'editor' && existingEditor(project.id)?.selected) {
+    if (state.paletteVisible) state.setPaletteVisible(false)
+    return openEditorFind()
+  }
+  if (project && state.sidebarItem === 'changes') {
+    const open = changesFindOpeners.at(-1)
+    open?.()
+    return open !== undefined
   }
   findInChat()
   return true
@@ -112,11 +131,20 @@ function selectionForSearch(): string | null {
   return text
 }
 
-/// `AppCommands.findInFiles(appState:)`: mod+shift+F. Opens the palette in
-/// its files mode (code matches first) with the selected text as the query;
-/// an open palette switches to that mode, and one already in it closes.
+/// `AppCommands.findInFiles(appState:)`: mod+shift+F. In the editor it is the
+/// Search pane; elsewhere the palette opens in its files mode (code matches
+/// first), an open one switches to that mode, and one already in it closes.
+/// Both start from the selected text.
 export function findInFiles(): void {
   const state = useApp.getState()
+  const project = selectedProject(state)
+  if (project && isEditorMode(state)) {
+    const selected = selectionForSearch()
+    if (state.paletteVisible) state.setPaletteVisible(false)
+    state.setEditorPanel('search')
+    editors(project).search.requestFocus(project, selected)
+    return
+  }
   if (!state.paletteVisible) {
     state.showPalette('files', selectionForSearch())
     return
@@ -255,8 +283,8 @@ const SHORTCUTS: readonly Shortcut[] = [
   { mod: true, key: '4', run: () => showTab('editor') },
   { mod: true, key: 'k', noRepeat: true, run: () => togglePalette() },
   // View
-  { ...SIDEBAR_SHORTCUT, key: 's', noRepeat: true, run: () => app().toggleSidebar() },
-  { mod: true, shift: true, key: 'i', noRepeat: true, run: () => app().toggleInspector() },
+  { ...SIDEBAR_SHORTCUT, key: 's', noRepeat: true, run: () => app().toggleLeftPane() },
+  { mod: true, shift: true, key: 'i', noRepeat: true, run: () => app().toggleRightPane() },
 ]
 
 /// The key of an event, lower-cased: letters and digits by their character
@@ -312,7 +340,7 @@ function modalOpen(): boolean {
 function onKeyDown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
-    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || isMenuOpen()) return
     if (handleEscape()) event.preventDefault()
     return
   }

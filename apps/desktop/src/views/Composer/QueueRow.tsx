@@ -95,7 +95,7 @@ const QueuedItem = memo(function QueuedItem({ index, text, attachmentCount, chat
     >
       {attachmentCount > 0 ? (
         <span className={styles.attach}>
-          <Icon name="attach" size={10} strokeWidth={2} aria-label={`${attachmentCount} attachment${attachmentCount === 1 ? '' : 's'}`} />
+          <Icon name="attach" size={10} aria-label={`${attachmentCount} attachment${attachmentCount === 1 ? '' : 's'}`} />
         </span>
       ) : null}
       <span className={styles.itemText}>{clipped}</span>

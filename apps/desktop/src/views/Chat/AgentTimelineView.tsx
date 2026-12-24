@@ -5,8 +5,8 @@
 // presentation helpers).
 
 import { memo, useEffect, useRef, useState } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Chip } from '../../components/Chip'
+import { Fade } from '../../components/Fade'
 import { Tooltip } from '../../components/Tooltip'
 import { agentModeLabel, taskStatusLabel } from '../../backend/types'
 import { rowLabel } from '../../models/toolMetadata'
@@ -22,7 +22,9 @@ import { useApp } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import { selectedChat } from '../../state/selectors'
 import { Icon, type IconName } from '../../theme/icons'
-import { Fade, LiveDuration } from './ToolTimelineView'
+import { ActivitySpinner } from './ActivitySpinner'
+import { useIsCompactChat } from './compactChat'
+import { LiveDuration } from './ToolTimelineView'
 import styles from './AgentTimelineView.module.css'
 
 /** Groups that ended within this window start expanded (seconds → ms). */
@@ -44,12 +46,11 @@ export interface AgentTimelineViewProps {
 }
 
 /**
- * `AgentTimelineView` of the macOS app: a header "3 agents, 2 running ⌄"
- * with the elapsed time at the right, then one row per agent (24 px status
- * square with a spinner while it runs, the agent's name, a mode chip, its
- * current step or verdict and its time) joined by the tool timeline's
- * connector. Clicking a row shows the agent in the Inspector Agents tab
- * (`showAgent`); the inspected row stays highlighted.
+ * `AgentTimelineView` of the macOS app: a card with a header "3 agents, 2
+ * running ⌄" and the elapsed time at the right, then one row per agent (a
+ * spinner while it runs, else its verdict, the agent's name, a mode chip,
+ * its status and time). Clicking a row shows the agent in the Inspector
+ * Agents tab (`showAgent`); the inspected row stays highlighted.
  */
 export function AgentTimelineView({ group, chat }: AgentTimelineViewProps) {
   const [isExpanded, setExpanded] = useState(() => startsExpanded(group))
@@ -64,31 +65,25 @@ export function AgentTimelineView({ group, chat }: AgentTimelineViewProps) {
   })
 
   return (
-    <section className={styles.timeline} aria-label={`Agents, ${headline}`}>
+    <section className={`chat-card ${styles.timeline}`} aria-label={`Agents, ${headline}`}>
       <button
         type="button"
         className={cx(styles.header, !isExpanded && styles.collapsed)}
         aria-expanded={isExpanded}
-        aria-label={`${headline}, ${isExpanded ? 'Expanded' : 'Collapsed'}. Shows or hides the agents`}
+        aria-label={`${headline}. Shows or hides the agents`}
         onClick={() => setExpanded((value) => !value)}
       >
-        <span className={styles.headerIcon} style={{ color: isOpen ? 'var(--accent)' : 'var(--text-primary)' }} aria-hidden="true">
-          <Icon name="agents" size={14} strokeWidth={2} />
-        </span>
         <span className={styles.headline}>{headline}</span>
-        <Icon name="chevronDown" size={13.5} strokeWidth={1.75} className={styles.chevron} />
+        <Icon name="chevronDown" size={10.5} className={styles.chevron} />
         <span className={styles.spacer} />
         <span className={styles.elapsed} aria-label="Elapsed">
           <LiveDuration startedAt={group.startedAt} endedAt={group.endedAt} running={isOpen} />
         </span>
       </button>
-      <Fade show={isExpanded} className={styles.underHeader}>
-        <div className={styles.rows}>
-          <div className={styles.connector} aria-hidden="true" />
-          {group.agents.map((agent) => (
-            <AgentRow key={agent.id + ':' + agent.agentTaskId} agent={agent} isSelected={agent.id === inspectedAgentId} chat={chat} />
-          ))}
-        </div>
+      <Fade show={isExpanded}>
+        {group.agents.map((agent) => (
+          <AgentRow key={agent.id + ':' + agent.agentTaskId} agent={agent} isSelected={agent.id === inspectedAgentId} chat={chat} />
+        ))}
       </Fade>
     </section>
   )
@@ -97,12 +92,13 @@ export function AgentTimelineView({ group, chat }: AgentTimelineViewProps) {
 // MARK: - Agent row
 
 const AgentRow = memo(function AgentRow({ agent, isSelected, chat }: { agent: AgentRun; isSelected: boolean; chat: ChatState }) {
+  const compact = useIsCompactChat()
   const detail = agentDetailLine(agent)
   return (
     <Tooltip content={agent.objective}>
       <button
         type="button"
-        className={cx(styles.row, isSelected && styles.selected)}
+        className={cx(styles.row, 'hairline-top', isSelected && styles.selected)}
         aria-label={`Agent ${agent.name}, ${agent.mode}, ${detail}. Shows the agent in the inspector`}
         aria-pressed={isSelected}
         onClick={() => useApp.getState().showAgent(agent.id, chat)}
@@ -111,13 +107,12 @@ const AgentRow = memo(function AgentRow({ agent, isSelected, chat }: { agent: Ag
         <span className={styles.labels}>
           <span className={styles.nameLine}>
             <span className={styles.name}>{agent.name}</span>
-            <Chip icon={agentModeIcon(agent)}>{agentModeLabel(agent.mode)}</Chip>
+            {compact ? null : <Chip icon={agentModeIcon(agent)}>{agentModeLabel(agent.mode)}</Chip>}
           </span>
           <AgentDetailLine agent={agent} />
         </span>
         <span className={styles.spacer} />
         <AgentElapsed agent={agent} />
-        <Icon name="chevronRight" size={12.5} strokeWidth={1.75} className={styles.disclosure} />
       </button>
     </Tooltip>
   )
@@ -141,9 +136,9 @@ export function AgentStatusIcon({ agent, size = 24 }: AgentStatusIconProps) {
       aria-hidden="true"
     >
       {running ? (
-        <BrailleSpinner size={size * 0.46} tint={agentWaitingForApproval(agent) ? 'var(--warning)' : 'var(--accent)'} />
+        <ActivitySpinner size={size / 2} tint={agentWaitingForApproval(agent) ? 'var(--warning)' : 'var(--accent)'} />
       ) : (
-        <Icon name={agentStatusIcon(agent)} size={Math.round(size * 0.58)} strokeWidth={2} style={{ color: agentStatusTint(agent) }} />
+        <Icon name={agentStatusIcon(agent)} size={size / 2} style={{ color: agentStatusTint(agent) }} />
       )}
     </span>
   )

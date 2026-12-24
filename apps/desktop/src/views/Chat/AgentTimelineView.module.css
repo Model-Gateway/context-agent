@@ -1,39 +1,21 @@
-/* AgentTimelineView.swift: columnInset 6, iconSize 24, rowPadding 6. */
-
 .timeline {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
-
-/* MARK: Header (`.hoverHighlight()`) */
 
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   width: 100%;
+  height: 39px;
   min-width: 0;
-  padding: 6px;
-  border-radius: var(--radius-small);
+  padding: 0 13px;
   text-align: left;
-  color: var(--text-primary);
-  transition: background-color var(--duration-hover) var(--ease-out);
-}
-
-.header:hover {
-  background: var(--surface-raised);
-}
-
-.headerIcon {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
 }
 
 .headline {
@@ -41,14 +23,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-secondary);
+  font-weight: 500;
   color: var(--text-primary);
 }
 
 .chevron {
   flex: 0 0 auto;
-  /* As in the tool timeline: a 16 px box for the 11 pt SF chevron. */
-  margin: 0 -3px;
   color: var(--text-tertiary);
 }
 
@@ -58,60 +39,32 @@
 
 .spacer {
   flex: 1 0 12px;
-  min-width: 12px;
 }
 
 .elapsed {
   flex: 0 0 auto;
-  font-size: var(--font-size-secondary);
-  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.underHeader {
-  padding-top: 2px;
-}
-
 /* MARK: Rows */
 
-.rows {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.connector {
-  position: absolute;
-  left: 17.5px;
-  top: 18px;
-  bottom: 18px;
-  width: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-
 .row {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   min-width: 0;
-  padding: 6px;
-  border-radius: var(--radius-small);
+  padding: 8px 13px;
   text-align: left;
-  color: var(--text-primary);
   transition: background-color var(--duration-hover) var(--ease-out);
 }
 
+.row:hover,
 .selected {
   background: color-mix(in srgb, var(--surface-raised) 60%, transparent);
-}
-
-.row:hover {
-  background: var(--surface-raised);
 }
 
 .labels {
@@ -134,22 +87,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-body);
-  line-height: 1.25;
+  font-size: var(--font-size-secondary);
+  line-height: 16px;
   color: var(--text-primary);
-}
-
-.disclosure {
-  flex: 0 0 auto;
-  margin: 0 -4px;
-  color: var(--text-tertiary);
-  opacity: 0;
-  transition: opacity var(--duration-hover) var(--ease-out);
-}
-
-.row:hover .disclosure,
-.selected .disclosure {
-  opacity: 1;
 }
 
 /* MARK: Shared agent visuals */

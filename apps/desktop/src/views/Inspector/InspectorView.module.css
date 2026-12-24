@@ -1,4 +1,4 @@
-/* InspectorView.swift: header (52 px, hairline below) over the tab content, canvas background.
+/* InspectorView.swift: header (48 px, hairline below) over the tab content, canvas background.
    Entering panes animate with `backwards` fill so no transform stays on them afterwards. */
 
 .inspector {
@@ -19,22 +19,15 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  height: 52px;
-  padding: 0 12px;
+  height: 48px;
+  /* The button's hover square reaches past its glyph, which sits 12 px from the edge. */
+  padding: 0 8px 0 12px;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
 .spacer {
   flex: 1 1 0;
   min-width: 0;
-}
-
-/* xmark at 12 pt draws a ~9.5 pt cross; lucide's X fills half its box, so the glyph
-   is drawn at 18 px inside the 24 px button (stroke ≈ SF medium). */
-.closeButton svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.75;
 }
 
 /* The ZStack: fills the rest, content at the top, clipped. */
@@ -155,7 +148,7 @@
   background: var(--surface-raised);
 }
 
-/* The sliding selection card (matchedGeometryEffect): surface, hairline, soft shadow. */
+/* The sliding selection card (matchedGeometryEffect): surface and a hairline. */
 .selection {
   position: absolute;
   top: 2px;
@@ -165,7 +158,6 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(var(--shadow-rgb), 0.08);
   transition: transform var(--inspector-spring-duration) var(--inspector-spring);
   pointer-events: none;
 }

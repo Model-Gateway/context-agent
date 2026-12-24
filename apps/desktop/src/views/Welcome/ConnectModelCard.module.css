@@ -5,7 +5,7 @@
   align-items: flex-start;
   gap: 12px;
   width: 100%;
-  padding: 16px;
+  padding: 15px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
@@ -142,8 +142,4 @@
   font-size: var(--font-size-secondary);
   line-height: 1.3;
   color: var(--accent);
-}
-
-.link:hover {
-  text-decoration: underline;
 }

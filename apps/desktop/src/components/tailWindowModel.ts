@@ -67,10 +67,13 @@ export class TailWindowModel {
   /**
    * The list changed to `count` items. Removals (a rewind) and bulk loads
    * (history) start over at the tail; items appended while following
-   * extend the window.
+   * extend the window, and a few that joined another row (an answered
+   * approval) shorten it.
    */
   sync(count: number): void {
-    if (count < this.upper || this.lower > count || (this.followsTail && count - this.upper > this.page)) {
+    if (this.followsTail && count < this.upper && this.upper - count <= 3 && this.lower < count) {
+      this.upper = count
+    } else if (count < this.upper || this.lower > count || (this.followsTail && count - this.upper > this.page)) {
       this.reset(count)
     } else if (this.followsTail) {
       this.upper = count

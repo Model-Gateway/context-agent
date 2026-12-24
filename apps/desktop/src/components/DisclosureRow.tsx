@@ -49,7 +49,7 @@ export function DisclosureRow({ expanded, onToggle, label, trailing, children, c
           aria-label={aria['aria-label']}
         >
           <span className={styles.label}>{label}</span>
-          <Icon name="chevronRight" size={11} strokeWidth={2.5} className={[styles.chevron, expanded ? styles.open : ''].filter(Boolean).join(' ')} />
+          <Icon name="chevronRight" size={11} className={[styles.chevron, expanded ? styles.open : ''].filter(Boolean).join(' ')} />
         </button>
         {trailing ? (
           <div ref={trailingRef} className={styles.trailing}>

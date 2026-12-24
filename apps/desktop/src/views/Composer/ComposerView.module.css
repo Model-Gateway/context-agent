@@ -19,11 +19,40 @@
 
 .hint {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 0 6px;
   min-width: 0;
   font-size: var(--font-size-caption);
+  line-height: 15px;
+}
+
+/* Over a transcript: a small card of its own. */
+.hintFloating {
+  padding: 5px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-floating);
+}
+
+.hintSpinner {
+  margin-top: 2px;
+}
+
+.hintLine {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* In the editor's side pane the way out has a line of its own. */
+.hintLines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
 }
 
 .hintText {
@@ -32,28 +61,43 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+  max-width: 100%;
 }
 
 .hintAction {
   color: var(--accent);
-  font-size: var(--font-size-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
-/* The card: surface, hairline, 16 px radius, floating shadow. The hairline
-   is drawn inside the frame (SwiftUI's strokeBorder overlay), so the
-   paddings below count from the outer edge as in Swift. */
+.hintAction:disabled {
+  opacity: 0.5;
+}
+
+/* The card and the strip attached under it. */
+.base {
+  min-width: 0;
+  border-radius: var(--radius-large);
+  background: var(--surface-sunken);
+}
+
+.baseFloating {
+  box-shadow: var(--shadow-composer);
+}
+
+/* The hairline is drawn inside the frame (SwiftUI's strokeBorder overlay),
+   so the paddings below count from the outer edge as in Swift. */
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
   background: var(--surface);
   border-radius: var(--radius-large);
-  box-shadow: inset 0 0 0 1px var(--border), var(--shadow-floating);
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-card);
   min-width: 0;
 }
 
@@ -71,9 +115,9 @@
   min-width: 0;
 }
 
-/* Editor: 14 px sides, 10 px top; the text view's own insets are 6 px (vertical) and 5 px (line fragment padding). */
+/* The text view's own insets are 6 px (vertical) and 5 px (line fragment padding). */
 .editor {
-  padding: 10px 14px 0;
+  padding: 11px 12px 0;
   min-width: 0;
 }
 
@@ -178,18 +222,17 @@
   text-overflow: ellipsis;
 }
 
-/* Bottom row: 10 px sides, 6 px top, 10 px bottom, 6 px between controls. */
 .controls {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px 10px;
+  height: 41px;
+  padding: 0 11px 11px;
   min-width: 0;
 }
 
 .spacer {
-  flex: 1 1 auto;
-  min-width: 8px;
+  flex: 1 1 0;
 }
 
 .attachButton {
@@ -204,88 +247,60 @@
   color: var(--text-secondary);
 }
 
-.permissionsChip {
-  display: inline-flex;
+.modelChip {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  flex: 0 0 auto;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  white-space: nowrap;
-  transition: background-color var(--duration-hover) var(--ease-out);
-}
-
-.permissionsChip:hover {
-  background: var(--surface-raised);
-}
-
-.permissionsLabel {
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-/* The effort and model chips: borderless, hover highlight. */
-.plainChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   flex: 0 1 auto;
+  gap: 6px;
   min-width: 0;
   height: 28px;
   padding: 0 8px;
   border-radius: var(--radius-small);
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
   white-space: nowrap;
   transition: background-color var(--duration-hover) var(--ease-out);
 }
 
-.plainChip:hover:not(:disabled) {
+.modelChip:hover,
+.modelChipOpen {
   background: var(--surface-raised);
 }
 
-.chipIcon {
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-
-.chipTitle {
-  font-size: 13px;
-}
-
 .modelName {
-  min-width: 0;
-  font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.savings {
-  flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--success);
-}
-
-.chevron {
-  display: inline-flex;
+.effort {
   flex: 0 0 auto;
   color: var(--text-tertiary);
 }
 
-/* Send / stop / queue: a 32 px accent-soft circle, the glyph in accent. */
+.chevron {
+  width: 12px;
+  color: var(--text-tertiary);
+}
+
+/* Send / stop / queue */
 .primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.primary:disabled {
+  background: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.primary:active:not(:disabled) {
+  opacity: 0.7;
 }
 
 /* The `@` menu's bottom sits 8 px above the card's top, 8 px in from its left. */

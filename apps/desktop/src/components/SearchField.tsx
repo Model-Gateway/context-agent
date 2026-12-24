@@ -68,7 +68,7 @@ export function SearchField({
 
   return (
     <div className={[styles.field, focused ? styles.focused : '', disabled ? styles.disabled : '', className ?? ''].filter(Boolean).join(' ')}>
-      <Icon name="search" size={12} strokeWidth={2.25} className={styles.magnifier} />
+      <Icon name="search" size={12} className={styles.magnifier} />
       <input
         ref={ref}
         id={id}

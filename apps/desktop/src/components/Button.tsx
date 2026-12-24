@@ -51,7 +51,7 @@ export function Button({
       {loading ? (
         <BrailleSpinner size={iconSize} tint="inherit" />
       ) : icon ? (
-        <Icon name={icon} size={iconSize} strokeWidth={2} className={styles.icon} />
+        <Icon name={icon} size={iconSize} className={styles.icon} />
       ) : null}
       {children !== undefined && children !== null ? <span className={styles.label}>{children}</span> : null}
     </button>

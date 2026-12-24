@@ -1,10 +1,10 @@
 // The find bar of apps/macos/ContextAgent/Views/Chat/ChatView.swift
 // (`FindBar`, a private struct there).
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Button } from '../../components/Button'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { IconButton } from '../../components/IconButton'
 import { Icon } from '../../theme/icons'
+import { useIsCompactChat } from './compactChat'
 import styles from './FindBar.module.css'
 
 export interface FindBarProps {
@@ -21,11 +21,11 @@ export interface FindBarProps {
 /**
  * `FindBar` (ChatView.swift): the mod+F bar over the transcript: the "Find
  * in chat" field (Return → next match, Esc closes), "2 of 7" / "No
- * matches", previous / next buttons and Done.
+ * matches", previous / next and close buttons.
  */
 export function FindBar({ query, onQueryChange, matchCount, cursor, onPrevious, onNext, onClose }: FindBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [focused, setFocused] = useState(false)
+  const compact = useIsCompactChat()
 
   // `.onAppear`: focus the field once the bar is in the window.
   useEffect(() => {
@@ -50,8 +50,8 @@ export function FindBar({ query, onQueryChange, matchCount, cursor, onPrevious, 
 
   return (
     <div className={`${styles.bar} hairline-bottom`}>
-      <div className={[styles.field, focused ? styles.focused : ''].filter(Boolean).join(' ')}>
-        <Icon name="search" size={12} strokeWidth={2} className={styles.searchIcon} />
+      <div className={styles.field}>
+        <Icon name="search" size={12} className={styles.searchIcon} />
         <input
           ref={inputRef}
           className={styles.input}
@@ -63,8 +63,6 @@ export function FindBar({ query, onQueryChange, matchCount, cursor, onPrevious, 
           autoComplete="off"
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
         />
         {query.length > 0 ? (
           <button
@@ -80,15 +78,13 @@ export function FindBar({ query, onQueryChange, matchCount, cursor, onPrevious, 
           </button>
         ) : null}
       </div>
-      <span className={styles.count} aria-label={countLabel.length === 0 ? 'No search' : countLabel}>
+      <span className={[styles.count, compact ? styles.compact : ''].filter(Boolean).join(' ')} aria-label={countLabel.length === 0 ? 'No search' : countLabel}>
         {countLabel}
       </span>
       <IconButton icon="chevronUp" label="Previous match" size={12} disabled={matchCount === 0} onClick={onPrevious} />
       <IconButton icon="chevronDown" label="Next match" size={12} disabled={matchCount === 0} onClick={onNext} />
       <span className={styles.spacer} />
-      <Button size="small" onClick={onClose}>
-        Done
-      </Button>
+      <IconButton icon="close" label="Close find" size={12} onClick={onClose} />
     </div>
   )
 }

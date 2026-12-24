@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { McpCatalogApp } from '../../backend/types'
-import { Icon, Icons, type IconName } from '../../theme/icons'
+import { appSymbol, Icon, Icons, type IconName } from '../../theme/icons'
 import braveLogo from '../../assets/logos/logo-brave.svg'
 import chromeLogo from '../../assets/logos/logo-chrome.svg'
 import figmaLogo from '../../assets/logos/logo-figma.svg'
@@ -45,26 +45,6 @@ const CATALOG_LOGOS: Readonly<Record<string, string>> = {
   supabase: 'supabase',
 }
 
-/// The SF Symbols `mcp/catalog` names for its apps (`CatalogApp.icon`),
-/// mapped to the `Icons` catalogue; an unknown symbol draws `Icons.mcp`.
-const SYMBOLS: Readonly<Record<string, IconName>> = {
-  'macwindow.and.cursorarrow': 'computerUse',
-  'books.vertical': 'books',
-  'arrow.down.doc': 'docDown',
-  'chevron.left.forwardslash.chevron.right': 'editor',
-  brain: 'thinking',
-  theatermasks: 'theaterMasks',
-  'list.number': 'listNumber',
-  magnifyingglass: 'search',
-  'wrench.and.screwdriver': 'tools',
-  'paintbrush.pointed': 'paintbrush',
-  checklist: 'checkboxOn',
-  'exclamationmark.triangle': 'warning',
-  'cylinder.split.1x2': 'database',
-  'puzzlepiece.extension': 'mcp',
-  'square.grid.2x2': 'apps',
-}
-
 /// The bundled logo for `id`: a logo name as the catalog gives it
 /// (`McpCatalogApp.logo`: "github"), its asset name ("logo-github") or a
 /// catalog app id ("context7" → the Upstash mark). Null when the app has
@@ -79,8 +59,7 @@ export function appLogo(id: string | null | undefined): string | null {
 /** An SF Symbol name (as `mcp/catalog` sends it) or an `IconName` → the glyph to draw. */
 function symbolIcon(symbol: string | null | undefined): IconName {
   if (!symbol) return 'mcp'
-  if (Object.prototype.hasOwnProperty.call(Icons, symbol)) return symbol as IconName
-  return SYMBOLS[symbol] ?? 'mcp'
+  return Object.prototype.hasOwnProperty.call(Icons, symbol) ? (symbol as IconName) : appSymbol(symbol)
 }
 
 export interface AppIconProps {

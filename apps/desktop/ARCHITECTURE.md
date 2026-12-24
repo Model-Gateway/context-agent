@@ -114,11 +114,12 @@ apps/desktop/
     views/Chat/ChatView.tsx  EmptyChatView.tsx  TranscriptItemViews.tsx  ThinkingView.tsx   # V2
     views/Chat/ToolTimelineView.tsx  AgentTimelineView.tsx  ToolOutputView.tsx               # V3
     views/Chat/ApprovalCardView.tsx  OutcomeCardView.tsx  QuestionCardView.tsx  RewindSheet.tsx   # V3
-    views/Composer/ComposerView.tsx  AttachmentViews.tsx  ModelPickerPopover.tsx  ModelHoverCard.tsx   # V4
-    views/Composer/PermissionsPopover.tsx  StatusBarView.tsx  MentionMenu.tsx                 # V4
-    views/Changes/ChangesView.tsx  DiffView.tsx  GitSheets.tsx                                 # V5
+    views/Composer/ComposerView.tsx  ComposerStrip.tsx  WorkspaceMenus.tsx  QueueRow.tsx      # V4  the card, the row under it, project and branch menus
+    views/Composer/ModelPicker.tsx  EffortSlider.tsx  AttachmentViews.tsx  HoverCard.tsx  MentionMenu.tsx   # V4
+    views/Changes/ChangesView.tsx  ChangeListPane.tsx  CommitBox.tsx  DiffPage.tsx  DiffFind.tsx  GitSheets.tsx   # V5
     views/Project/ProjectView.tsx          # V5
-    views/Editor/EditorView.tsx  CodeEditor.tsx  CompletionPanel.tsx  MediaViews.tsx           # V6  CodeMirror 6
+    views/Editor/EditorModeView.tsx        # V6  Editor mode: rail, left pane, code over a terminal, chat, status bar
+    views/Editor/EditorView.tsx  CodeEditor.tsx  changeMarks.ts  SearchPane.tsx  CompletionPanel.tsx  MediaViews.tsx   # V6  CodeMirror 6
     views/Inspector/InspectorView.tsx  FilesTab.tsx  AgentsTab.tsx  TerminalTab.tsx  BrowserTab.tsx   # V7
     views/Settings/SettingsView.tsx  SettingsSections.tsx  BYOKSettingsSection.tsx  SpendingSettingsSection.tsx  BillingSettingsSection.tsx  RemoteHostsSettingsSection.tsx   # V8
     views/Account/AccountView.tsx  UsageHeatmap.tsx  UsageBarChart.tsx                        # V8
@@ -374,41 +375,32 @@ key from the secret store when the variable is not already set.
 
 ## Design system
 
-The tokens are the macOS ones, as CSS custom properties on `:root`
-(light) and under `:root[data-theme="dark"]` / `@media
-(prefers-color-scheme: dark)` when `data-theme` is `system`. Names:
-`--canvas --surface --surface-raised --sidebar --border --border-strong
---text-primary --text-secondary --text-tertiary --accent --accent-soft
---ultra --success --warning --danger --code-background --code-string
---code-keyword --code-number --code-comment --code-type --code-function
---badge-background --badge-text`, values from `Theme.swift` (`Hex`).
+The tokens are the macOS ones (`Theme.swift`), as CSS custom properties on
+`:root` (light) and under `:root[data-theme="dark"]` / `@media
+(prefers-color-scheme: dark)` when `data-theme` is `system`:
+`src/theme/tokens.css` is the list, with the names in kebab case
+(`surfaceSunken` → `--surface-sunken`). Views use tokens, never raw colours.
 
-Typography: `--font-ui: -apple-system, "Segoe UI Variable Text", "Segoe
-UI", system-ui, sans-serif`; `--font-mono: ui-monospace, "Cascadia Mono",
-"SF Mono", Menlo, Consolas, monospace`. Sizes in px equal to the macOS
-points: `--text-title 22/600`, `--text-heading 15/600`, `--text-body 14`,
-`--text-secondary 13`, `--text-caption 12`, `--text-mono 12.5`,
-`--text-sidebar 13.5`, `--text-mono-small 11.5`. Metrics: `--sidebar-width
-248px`, `--inspector-width 320px` (260–720 drag), `--content-max-width
-760px`, `--radius-small 8px`, `--radius 12px`, `--radius-large 16px`,
-spacing `--space-1 4px` … `--space-6 32px`, `--top-bar-height 52px`.
-`--shadow-floating: 0 4px 10px rgba(0,0,0,0.06)`.
+Typefaces: Inter (`--font-ui`) and Geist Mono (`--font-mono`), bundled as
+variable fonts in `src/assets/fonts` with their licences. The terminal has
+its own `--font-terminal` (Cascadia Mono, Consolas, SF Mono, Menlo), as Geist
+Mono lacks block characters. Sizes in px equal the macOS points
+(`--font-size-*`), and so do the metrics and spacing.
 
-Icons: `Icons.swift` names map one-to-one to lucide components in
-`theme/icons.tsx` (`Icons.welcome` → `Hand`, `newChat` → `Plus`, `changes`
-→ `GitBranch`, `project` → `Box`, `inspector` → `PanelRight`, `settings`
-→ `Settings`, `search` → `Search`, `send` → `ArrowUp`, `stop` → `Square`
-filled, `approval` → `Hand`, `thinking` → `Brain`, `terminal` →
-`Terminal`, `browser` → `Globe`, `apps` → `LayoutGrid`, `mcp` → `Puzzle`,
-`agents` → `Network`, …); `<Icon name="…" size={16} />` renders at the
-SF-Symbol sizes the Swift views use (16 default, 12 in chips, 14 in
-buttons). `starter(kind)` and `fileType(path)` are ported.
+Icons: lucide only, through `theme/icons.tsx`, under the names of
+`Icons.swift`; every icon has one stroke weight.
+
+Menus and questions are drawn, never native, as on the Mac: `MenuButton`,
+`MenuPicker`, `ContextMenu`, `TextMenu` (the menu of selected text and text
+fields, mounted once in `MainWindow`), `confirm` / `ConfirmDialog` and
+`choose`. Buttons are `AppButton`, ticks are `CheckBox`. Props and examples:
+`src/components/README.md`.
 
 Loading: `BrailleSpinner` (⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ at 80 ms, static ⠿ "Working" under
 `prefers-reduced-motion`). Never a native progress control. A project
 opening and building its index shows `ProgressRing` (an SVG arc filled to
 `index/progress` done/total, a turning quarter arc until the total is
-known) on the recent cards and the empty chat's index card.
+known) on the recent cards and in the composer's strip.
 
 Accessibility: every `IconButton` has `aria-label` and a tooltip; pills
 carry the status word in text; decorative elements `aria-hidden`. All
@@ -417,7 +409,8 @@ transcript text, code and tool output is selectable.
 ## Window layout and platform mapping
 
 `MainWindow`: a column — `TopBar` (52 px, `data-tauri-drag-region`, full
-width) over a row `SidebarView` (248 px, hairline right, hidden with
+width: the Agent | Editor switch, the project's tabs, Search, the panes'
+button) over `EditorModeView` in Editor mode, and in Agent mode a row `SidebarView` (248 px, hairline right, hidden with
 `mod+ctrl+S`… see shortcuts) · `DetailView` · `InspectorView` (320 px,
 hairline left, drag handle on its left edge 260–720 px, centre pane never
 below 420 px, double-click restores 320, width persisted). On Windows and
@@ -651,7 +644,7 @@ The names V1–V9 must use (foundation gate); this wins over "Contracts". Props:
   project?)`, `runDoctor`, `refreshMcpStatus`, `reconnectMcp`, `loadMcpCatalog`,
   `installMcpApp`, `uninstallMcpApp`, `isAPIKeyStored`, `saveAPIKey`,
   `removeAPIKey`, `chooseBackendBinary`, `copyBuildCommand`, `copyToPasteboard`,
-  `selectChange(path, project)`, `setShowStaged`, `setCollapsed(collapsed, project)`.
+  `selectChange(path, project, staged?)`, `setCollapsed(collapsed, project)`.
 - `reveal(path, project, action, line?)` with `PathAction` = `'openInEditor' |
   'showInChanges' | 'openWithEditor' | 'revealInFileManager' | 'copyPath'` (Swift
   `revealInFinder`; label `revealLabel` from `components/platform`).
@@ -744,11 +737,11 @@ export name below, with exactly these props.
 | Shell | Views/MainWindow, Views/Detail/DetailView (TopBar + tab switch), Views/Sidebar/*, Views/Welcome/*, App/AppCommands, App/ContextAgentApp | `App.tsx`, `views/MainWindow.tsx`, `views/TopBar.tsx`, `views/WindowControls.tsx`, `views/Detail/DetailView.tsx`, `views/Sidebar/*`, `views/Welcome/*`, `state/keys.ts` | `BackendFailurePanel` (views/Welcome/BackendFailurePanel.tsx, `{ failure: BackendFailure; compact?: boolean }`), `ConnectModelCard` (views/Welcome/ConnectModelCard.tsx, no props) |
 | Chat | Views/Chat/ChatView, EmptyChatView, TranscriptItemViews, ThinkingView, SentPromptView | `views/Chat/ChatView.tsx` (`ChatTabView`, `ChatView`), `EmptyChatView.tsx`, `TranscriptItemViews.tsx`, `ThinkingView.tsx`, `SentPromptView.tsx`, `FindBar.tsx`, `DaySeparator.tsx` | `ChatTabView` (no props: the Chat tab) |
 | Cards | Views/Chat/ToolTimelineView, AgentTimelineView, ToolOutputView, ApprovalCardView, OutcomeCardView, QuestionCardView, RewindSheet | `views/Chat/ToolTimelineView.tsx` (`{ group: ToolGroup; showsHeader?: boolean; chat?: ChatState }`), `AgentTimelineView.tsx` (`{ group: AgentGroup; chat: ChatState }`), `ToolOutputView.tsx` (`{ call: ToolCallItem }`), `ApprovalCardView.tsx` (`{ item: ApprovalItem; chat: ChatState }`), `OutcomeCardView.tsx` (`{ item: OutcomeItem; chat: ChatState }`), `QuestionCardView.tsx` (`{ chat: ChatState }`), `RewindSheet.tsx` (`RewindSheet`, no props: reads `rewindRequest`), `FullOutputSheet.tsx` | all of these |
-| Composer | Views/Composer/* | `views/Composer/ComposerView.tsx` (`ComposerView`: `{ chat: ChatState } \| { draftFor: ProjectState }`), `StatusBarView.tsx` (`{ chat: ChatState }`), `QueueRow.tsx` (`{ chat: ChatState }`), `AttachmentViews.tsx`, `ModelPickerPopover.tsx`, `ModelHoverCard.tsx` (`ModelHoverCard`, `ModelLogo`, `LabLogo`), `PermissionsPopover.tsx`, `EffortPopover.tsx`, `MentionMenu.tsx` | `ComposerView`, `StatusBarView`, `QueueRow`, `ModelLogo` |
-| Changes | Views/Changes/*, App/GitActions, App/WorktreeActions | `views/Changes/ChangesView.tsx` (`ChangesView`, no props), `DiffView.tsx`, `GitSheets.tsx`, `state/git.ts`, `state/worktrees.ts` | `ChangesView`; `state/git.ts` intents (`gitAction`, `stage`, `commit`, …); `state/worktrees.ts` (`newWorktreeChat`, `sendInNewWorktree`, `removeWorktree`, `mergeWorktree`) |
+| Composer | Views/Composer/* | `views/Composer/*` (`ComposerView`: `{ chat: ChatState } \| { draftFor: ProjectState }`) | `ComposerView`, `BranchMenu` (WorkspaceMenus.tsx), `EffortSection`, `EffortSlider` |
+| Changes | Views/Changes/*, App/GitActions, App/WorktreeActions | `views/Changes/*`, `state/git.ts`, `state/worktrees.ts` | `ChangesView`, `ChangesSidePane` (`{ project }`), `PushSheet`; `state/git.ts` intents (`gitAction`, `setIncluded`, `commit`, …); `state/worktrees.ts` (`newWorktreeChat`, `sendInNewWorktree`, `removeWorktree`, `mergeWorktree`) |
 | Project | Views/Project/ProjectView, Views/Projects/ProjectsView, Views/Palette/CommandPalette | `views/Project/ProjectView.tsx` (`ProjectView`), `views/Projects/ProjectsView.tsx` (`ProjectsView`), `views/Palette/CommandPalette.tsx` (`CommandPalette`, no props: reads `paletteVisible`) | those three |
-| Editor | Views/Editor/*, App/EditorState, Models/EditorApp | `views/Editor/*` (`EditorView`, no props), `state/editor.ts` | `EditorView`; `state/editor.ts` (`editors(project)`, `openInEditor`) |
-| Inspector | Views/Inspector/* | `views/Inspector/*` (`InspectorView`, no props) | `InspectorView` |
+| Editor | Views/Editor/*, App/EditorState, Models/EditorApp | `views/Editor/*` (`EditorModeView`, no props), `state/editor.ts` | `EditorModeView`; `state/editor.ts` (`editors(project)`, `openInEditor`) |
+| Inspector | Views/Inspector/* | `views/Inspector/*` (`InspectorView`, no props) | `InspectorView`, `FilesTab` (also the editor's left pane), `EditorTerminalPanel` (`{ project }`) |
 | Settings | Views/Settings/* | `views/Settings/*` (`ProfileView`, no props: the account item's page with the Account tab and the settings tabs) | `ProfileView` |
 | Account | Views/Account/*, App/GatewayState, Models/ModelGateway | `views/Account/*` (`AccountView`, no props), `state/gateway.ts`, `models/modelGateway.ts` | `AccountView`; `state/gateway.ts` (`useGateway`, `startDeviceSignIn`, `signOut`, `refreshAccount`) |
 | Apps | Views/Apps/AppsView, Resources/Assets.xcassets/Logos, Banners | `views/Apps/*` (`AppsView`, no props), `assets/logos/*`, `assets/banners/*` | `AppsView`, `appLogo(id)` |
@@ -788,16 +781,16 @@ The app boots to MainWindow, and DetailView reaches every `SidebarItem`.
 
 **Exports outside the contract table that are now load-bearing** (keep the names, or update the importers):
 - `views/Chat/AgentTimelineView` (`AgentStatusIcon`, `AgentDetailLine`, `AgentElapsed`, `agent*` helpers) → Inspector AgentsTab.
-- `views/Changes/GitSheets` (`PushSheet`, `CommitChangesSheet`) → Inspector ChangesCard.
-- `views/Changes/ChangesView` `ChangesStatus` → FilesTab.
+- `views/Changes/GitSheets` (`PushSheet`) → Inspector ChangesSection.
+- `views/Changes/changesStatus` → FilesTab.
 - `views/Apps/AppIcon` → Composer MentionMenu.
 - `views/Welcome/ConnectModelCard` → EmptyChatView.
-- `views/Composer/PermissionsPopover` → TopBar.
+- `views/Chat/compactChat` (`CompactChatContext`: the chat in the editor's narrow pane) → Editor, Composer.
 - `views/Editor/SaveChangesDialog` is imported by `state/editor.ts`.
 - `state/keys.ts` `onFindInChat` → ChatView.
 - `state/editor.ts` (`useUnsavedCount`, `saveSelectedDocument`, `closeSelectedDocument`, `setEditorAutoSave`) → TopBar, keys and Settings.
 - `state/worktrees.ts` `sendInNewWorktree` → Composer.
-- `state/git.ts` `pull` → ChangesCard.
+- `state/git.ts` `pull` → Inspector ChangesSection.
 
 **Duplicates to unify next** (they don't conflict at build time, but they look or behave differently):
 - Middle truncation. Canvas-measured: `components/MiddleTruncate`, the Inspector's `MiddleText` and Account's private copy. Approximate (head ellipsis plus a fixed tail of 14–18 characters): Composer `MiddleText` (ModelHoverCard), Changes (`GitSheets` *exports another `MiddleTruncate`*), Project/Projects, Apps, Settings `PathValue`. Move them all onto `components/MiddleTruncate`.
@@ -839,10 +832,8 @@ Gate result: `npm run check`, `npm run build` and `cargo check` (src-tauri) pass
 
 What still differs from the macOS app:
 - **All screens**
-  - Glyphs are lucide icons in place of SF Symbols. They are sized to match, but their strokes are lighter.
-  - The UI font is Segoe UI on Windows, but the metrics were tuned for SF. The composer's 17 px line height may look tight.
   - Menus have no submenus, so ProjectRow's "Open Worktree" is a header plus one item per worktree. Menus only animate in, not out.
-  - Confirmations are Sheets under the top bar with right-aligned buttons, not stacked NSAlerts.
+  - A menu line is chosen with a click; the Mac's press, drag and release is not ported.
   - SwiftUI springs, `contentTransition(.numericText)` and height changes are approximated with CSS and the Web Animations API.
 - **Window and shell**
   - **Windows**: the caption buttons are drawn by the app, so hovering Maximize does not open the Windows 11 snap-layouts flyout. That needs `WM_NCHITTEST` → `HTMAXBUTTON` in Rust.
@@ -863,9 +854,7 @@ What still differs from the macOS app:
   - Hover cards for PDF and Office files show only the meta line.
 - **Changes**
   - The backend returns `refs/remotes/origin/HEAD` as a branch called `origin` (crates/cli/src/serve/gitops.rs `git_branches`). The view filters it out.
-  - DiffView has no find bar, and browser find only reaches the rows that are rendered.
-  - Diffs over 64 KB are parsed on the main thread.
-  - The Push sheet's remote picker is a native `<select>`.
-- **Editor**: CodeMirror takes its keymap from the host platform, so on a Mac with `?platform=windows`, Ctrl+K is kill-line. Otherwise the editor matches editor.png.
+  - The find bar is the page's own. It searches what is drawn: not folded cards, nor files still behind "Show N lines".
+- **Editor**: CodeMirror takes its keymap from the host platform, so on a Mac with `?platform=windows`, Ctrl+K is kill-line. Colours come from CodeMirror's grammars instead of tree-sitter, and the find bar keeps its match count and options.
 - **Welcome, Projects, Project, Inspector, Settings, Account, Apps**: this pass found no differences beyond the ones above.
 - **Not covered by the browser preview**: Tauri file drop, the real window controls and traffic lights, the PTY terminal, the Browser tab's child webview, notifications and the taskbar badge.

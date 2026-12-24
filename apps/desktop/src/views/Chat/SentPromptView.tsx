@@ -30,7 +30,7 @@ export function SentPromptView({ prompt }: SentPromptViewProps) {
         aria-label={`Full prompt, ${summary}`}
         label={
           <>
-            <Icon name="prompt" size={12} strokeWidth={2} className={styles.icon} />
+            <Icon name="prompt" size={11.5} className={styles.icon} />
             <span className={styles.title}>Full prompt</span>
             <span className={styles.caption}>{summary}</span>
           </>

@@ -3,13 +3,13 @@
 // `.sheet(item: $appState.rewindRequest)` that presents it.
 
 import { useRef, type KeyboardEvent, type RefObject } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
+import { AppButton } from '../../components/AppButton'
 import { Sheet } from '../../components/Sheet'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { useApp, type RewindRequest } from '../../state/app'
 import { ChatState } from '../../state/chat'
 import { Icon, type IconName } from '../../theme/icons'
+import { ActivitySpinner } from './ActivitySpinner'
 import styles from './RewindSheet.module.css'
 
 /** `RewindSheet.maxListedFiles`. */
@@ -82,7 +82,7 @@ function RewindContent({
     <div ref={contentRef} tabIndex={-1} className={styles.content} onKeyDownCapture={onKeyDownCapture}>
       <div className={styles.top}>
         <span className={styles.topIcon} aria-hidden="true">
-          <Icon name="undo" size={22} strokeWidth={2} />
+          <Icon name="undo" size={20} />
         </span>
         <div className={styles.titles}>
           <span className={styles.title}>{title(request)}</span>
@@ -108,24 +108,24 @@ function RewindContent({
       </p>
 
       <div className={styles.buttons}>
-        <Button variant="bordered" disabled={inFlight} onClick={onCancel}>
+        <AppButton disabled={inFlight} onClick={onCancel}>
           Cancel
-        </Button>
-        {inFlight ? <BrailleSpinner size={13} tint="var(--text-secondary)" className={styles.spinner} /> : null}
+        </AppButton>
+        {inFlight ? <ActivitySpinner className={styles.spinner} /> : null}
         <span className={styles.spacer} />
         {hasSnapshot ? (
           <>
-            <Button variant="bordered" disabled={inFlight} onClick={() => perform(false)}>
+            <AppButton disabled={inFlight} onClick={() => perform(false)}>
               Keep files
-            </Button>
-            <Button variant="prominent" disabled={inFlight} onClick={() => perform(true)}>
+            </AppButton>
+            <AppButton kind="primary" disabled={inFlight} onClick={() => perform(true)}>
               Revert files
-            </Button>
+            </AppButton>
           </>
         ) : (
-          <Button variant="prominent" disabled={inFlight} onClick={() => perform(false)}>
+          <AppButton kind="primary" disabled={inFlight} onClick={() => perform(false)}>
             Keep files
-          </Button>
+          </AppButton>
         )}
       </div>
     </div>
@@ -137,7 +137,7 @@ function LabelRow({ icon, text }: { icon: IconName; text: string }) {
   return (
     <div className={styles.label}>
       <span className={styles.labelIcon} aria-hidden="true">
-        <Icon name={icon} size={12.5} strokeWidth={1.75} />
+        <Icon name={icon} size={13} />
       </span>
       <span>{text}</span>
     </div>

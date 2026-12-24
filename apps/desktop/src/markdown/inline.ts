@@ -6,7 +6,7 @@
  * strikethrough, backslash escapes, entities and line breaks (newlines are
  * preserved, as they are in the Swift app). `renderInline` turns the nodes
  * into React nodes with the app's code and link styling; `**strong**` is
- * semibold (600) rather than bold, which reads too heavy beside 14 px text.
+ * medium (500) rather than bold, which reads too heavy beside 14 px text.
  */
 import { createElement, Fragment, type MouseEvent, type ReactNode } from 'react'
 import { RenderCache } from './renderCache'
@@ -39,7 +39,7 @@ export interface CodeNode {
   text: string
 }
 
-/** `**strong**` / `__strong__`: semibold, not bold (`.stronglyEmphasized`). */
+/** `**strong**` / `__strong__`: medium, not bold (`.stronglyEmphasized`). */
 export interface StrongNode {
   kind: 'strong'
   children: InlineNode[]

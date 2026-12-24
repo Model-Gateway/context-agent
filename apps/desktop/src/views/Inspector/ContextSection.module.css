@@ -1,0 +1,91 @@
+.compacting {
+  display: inline-flex;
+}
+
+.bar {
+  display: flex;
+  gap: 1px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-raised);
+}
+
+.slice {
+  flex: 0 0 auto;
+  transition: opacity var(--duration-hover) ease-out;
+}
+
+.dimmed {
+  opacity: 0.3;
+}
+
+.legend,
+.server {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 16px;
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.swatch {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.legendLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+
+.legendTokens {
+  margin-left: auto;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.chevron {
+  color: var(--text-tertiary);
+  transition: transform 150ms ease-out;
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.servers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.serversToggle {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.server {
+  padding-left: 16px;
+  color: var(--text-tertiary);
+  animation: serverIn 150ms ease-out;
+}
+
+@keyframes serverIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.serverTokens {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}

@@ -57,35 +57,35 @@ function meta(icon: IconName, label: string, category: ToolCategory, verb: strin
 export function toolInfo(toolName: string): ToolMetadata {
   switch (toolName) {
     case 'read_file':
-      return meta('file', 'Read file', 'file', 'Reading', 'Read') // doc.text
+      return meta('file', 'Read file', 'file', 'Reading', 'Read')
     case 'search_code':
-      return meta('search', 'Search code', 'search', 'Searching', 'Searched') // magnifyingglass
+      return meta('search', 'Search code', 'search', 'Searching', 'Searched')
     case 'find_symbol':
-      return meta('code', 'Find symbol', 'search', 'Finding', 'Found') // function
+      return meta('code', 'Find symbol', 'search', 'Finding', 'Found')
     case 'find_references':
-      return meta('branch', 'Find references', 'search', 'Finding', 'Found') // arrow.triangle.branch
+      return meta('branch', 'Find references', 'search', 'Finding', 'Found')
     case 'list_files':
-      return meta('folder', 'List files', 'file', 'Listing', 'Listed') // folder
+      return meta('folder', 'List files', 'file', 'Listing', 'Listed')
     case 'apply_patch':
-      return meta('edit', 'Apply patch', 'file', 'Editing', 'Edited') // pencil.line
+      return meta('edit', 'Apply patch', 'file', 'Editing', 'Edited')
     case 'write_file':
-      return meta('editor', 'Write file', 'file', 'Writing', 'Wrote') // square.and.pencil
+      return meta('writeFile', 'Write file', 'file', 'Writing', 'Wrote')
     case 'execute_command':
-      return meta('terminal', 'Run command', 'shell', 'Running', 'Ran') // terminal
+      return meta('terminal', 'Run command', 'shell', 'Running', 'Ran')
     case 'run_validation':
-      return meta('validationPass', 'Run validation', 'validation', 'Validating', 'Validated') // checkmark.seal
+      return meta('validationPass', 'Run validation', 'validation', 'Validating', 'Validated')
     case 'git_status':
-      return meta('pull', 'Git status', 'git', 'Inspecting', 'Inspected') // arrow.triangle.pull
+      return meta('compare', 'Git status', 'git', 'Inspecting', 'Inspected')
     case 'git_diff':
-      return meta('pull', 'Git diff', 'git', 'Inspecting', 'Inspected') // arrow.triangle.pull
+      return meta('compare', 'Git diff', 'git', 'Inspecting', 'Inspected')
     case 'retrieve_memory':
-      return meta('memory', 'Retrieve memory', 'memory', 'Recalling', 'Recalled') // brain.head.profile
+      return meta('memory', 'Retrieve memory', 'memory', 'Recalling', 'Recalled')
     case 'inspect_context':
-      return meta('context', 'Inspect context', 'context', 'Inspecting', 'Inspected') // text.magnifyingglass
+      return meta('context', 'Inspect context', 'context', 'Inspecting', 'Inspected')
     case 'web_search':
-      return meta('browser', 'Search the web', 'search', 'Searching', 'Searched') // globe
+      return meta('browser', 'Search the web', 'search', 'Searching', 'Searched')
     case 'web_fetch':
-      return meta('externalLink', 'Fetch page', 'search', 'Fetching', 'Fetched') // safari
+      return meta('fetchPage', 'Fetch page', 'search', 'Fetching', 'Fetched')
     case 'spawn_agents':
       return meta('agents', 'Deploy agents', 'agents', 'Deploying', 'Deployed')
     case 'send_input':
@@ -99,13 +99,13 @@ export function toolInfo(toolName: string): ToolMetadata {
     case 'browser':
       return meta('browser', 'Browser', 'browser', 'Browsing', 'Browsed')
     case 'ask_user':
-      return meta('chat', 'Ask you', 'context', 'Asking', 'Asked') // questionmark.bubble
+      return meta('question', 'Ask you', 'context', 'Asking', 'Asked')
     case DISCOUNT_DROP_TOOL:
       return meta('spending', 'Lower discount', 'shell', 'Continuing', 'Continued')
     default: {
       const parts = mcpParts(toolName)
       if (parts) return meta('mcp', `${parts.server} › ${parts.tool}`, 'mcp', 'Calling', 'Called')
-      return meta('fix', humanize(toolName), 'shell', 'Calling', 'Called') // wrench
+      return meta('fix', humanize(toolName), 'shell', 'Calling', 'Called')
     }
   }
 }

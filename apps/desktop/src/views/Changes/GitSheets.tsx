@@ -1,418 +1,432 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { errorText } from '../../backend/errors'
-import { gitFileCode, gitStagedFiles, type GitRemote, type GitStatus } from '../../backend/types'
+import { gitFileCode, type GitFileStatus, type GitStatus } from '../../backend/types'
+import { AppButton, BareButton } from '../../components/AppButton'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
+import { CheckBox } from '../../components/CheckBox'
+import { CopyButton } from '../../components/CopyButton'
+import { LineCounts } from '../../components/LineCounts'
+import { MenuPicker } from '../../components/Menu'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { Sheet } from '../../components/Sheet'
 import { toasts } from '../../components/toasts'
-import { Tooltip } from '../../components/Tooltip'
 import { useProjectValue } from '../../state/app'
-import { checkout, commit, generateCommitMessage, push } from '../../state/git'
+import { checkout, commit, pull, push } from '../../state/git'
 import type { ProjectState } from '../../state/project'
-import { Icon } from '../../theme/icons'
+import { fileType, Icon } from '../../theme/icons'
+import { counted, lastPathComponent } from './changesStatus'
 import styles from './GitSheets.module.css'
 
 // Port of apps/macos/ContextAgent/Views/Changes/GitSheets.swift: the Changes
-// tab's sheets — push (remote, branch, upstream, force-with-lease, git's
-// output inline), a new branch, committing one file — and the Inspector's
-// "Commit…" sheet. Each takes `open` (true by default, so a caller may also
-// mount it only while shown) and `onClose` (`dismiss()`); the content mounts
-// fresh on every open, like a SwiftUI sheet's `@State`.
+// page's windows: push, a new branch, and committing one file.
 
-/** The last path component (`(path as NSString).lastPathComponent`). */
-function lastPathComponent(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '')
-  const slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  return slash < 0 ? trimmed : trimmed.slice(slash + 1)
-}
+const SHEET_WIDTH = 400
 
-/// Return in a single-line field (or on a checkbox / picker) runs the
-/// sheet's default action (`.keyboardShortcut(.defaultAction)`); buttons
-/// and multi-line editors keep their own Return. Attached as
-/// `onKeyDownCapture`: the Sheet's focus trap stops Return from bubbling
-/// past the card (so the composer and global shortcuts never see it), which
-/// also keeps it from React's bubble-phase listener on the portal.
-function defaultActionKeyDown(action: () => void, enabled: boolean) {
-  return (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
-    if (event.nativeEvent.isComposing) return
-    const target = event.target as HTMLElement
-    if (target.tagName === 'BUTTON' || target.tagName === 'TEXTAREA') return
-    event.preventDefault()
-    if (enabled) action()
-  }
-}
-
-/// A multi-line editor that grows with its text between `minHeight` and
-/// `maxHeight` (`TextEditor` with `.frame(minHeight:maxHeight:)`).
-function GrowingTextEditor({
-  value,
-  onChange,
-  minHeight,
-  maxHeight,
-  label,
-}: {
-  value: string
-  onChange: (value: string) => void
-  minHeight: number
-  maxHeight: number
-  label: string
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(maxHeight, Math.max(minHeight, element.scrollHeight))}px`
-  }, [value, minHeight, maxHeight])
-  return (
-    <textarea
-      ref={ref}
-      className={styles.textEditor}
-      style={{ minHeight, maxHeight }}
-      value={value}
-      aria-label={label}
-      spellCheck={false}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  )
-}
-
-// MARK: - PushSheet
-
-export interface PushSheetProps {
+interface GitSheetProps {
   project: ProjectState
-  status: GitStatus
-  open?: boolean
+  open: boolean
   onClose: () => void
 }
 
-/**
- * `PushSheet` (GitSheets.swift): remote picker, branch, "Set as upstream"
- * (on when the branch has none), "Force with lease", git's output or error
- * inline; Push (Return) runs `git/push` and closes on success.
- */
-export function PushSheet({ project, status, open = true, onClose }: PushSheetProps) {
-  return (
-    <Sheet open={open} onClose={onClose} width={480} aria-label="Push">
-      {open ? <PushContent project={project} status={status} onClose={onClose} /> : null}
-    </Sheet>
-  )
+/** Changes each time the sheet opens: as a `key` it starts the sheet's state afresh, and leaves it alone while it closes. */
+function useOpening(open: boolean): number {
+  const [state, setState] = useState({ open, count: 0 })
+  if (state.open !== open) setState({ open, count: open ? state.count + 1 : state.count })
+  return state.count
 }
 
-function PushContent({ project, status, onClose }: { project: ProjectState; status: GitStatus; onClose: () => void }) {
-  const remotes: GitRemote[] = status.remotes ?? []
-  const [remote, setRemote] = useState(() => {
-    const upstreamRemote = status.upstream != null ? status.upstream.split('/')[0] : undefined
-    return upstreamRemote !== undefined && upstreamRemote.length > 0 ? upstreamRemote : (remotes[0]?.name ?? 'origin')
-  })
-  const [branch, setBranch] = useState(status.branch ?? '')
-  const [setUpstream, setSetUpstream] = useState(status.upstream == null)
-  const [force, setForce] = useState(false)
-  const [output, setOutput] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [pushing, setPushing] = useState(false)
+/** `GitWell`: a quiet box: the commits, the remote, git's words. */
+function Well({ children }: { children: ReactNode }) {
+  return <div className={styles.well}>{children}</div>
+}
 
-  const canPush = !pushing && remote.trim().length > 0 && branch.trim().length > 0
+// MARK: - Push
 
-  const summary = (() => {
-    const parts: string[] = []
-    const ahead = status.ahead ?? 0
-    const behind = status.behind ?? 0
-    if (ahead > 0) parts.push(`${ahead} commit${ahead === 1 ? '' : 's'} to push`)
-    if (behind > 0) parts.push(`${behind} behind ${status.upstream ?? 'upstream'}`)
-    if (parts.length === 0) {
-      return status.upstream != null ? `Push ${status.branch ?? 'HEAD'} to ${status.upstream}.` : `Publish ${status.branch ?? 'this branch'} to a remote.`
-    }
-    return `${parts.join(' · ')}.`
+interface Failure {
+  /** `behind`: the remote branch has commits this one lacks. `stale`: overwrite refused, someone pushed since the last fetch. */
+  reason: 'behind' | 'stale' | 'other'
+  output: string
+}
+
+function pushFailure(message: string): Failure {
+  return {
+    output: message.replaceAll('git push failed: ', ''),
+    reason: message.includes('stale info') ? 'stale' : message.includes('fetch first') || message.includes('non-fast-forward') ? 'behind' : 'other',
+  }
+}
+
+/** `origin/feature/x` split at the remote's name. */
+function upstreamTarget(status: GitStatus | null): { remote: string; branch: string } | null {
+  const upstream = status?.upstream
+  if (upstream == null) return null
+  const names = (status?.remotes ?? []).map((remote) => remote.name).sort((a, b) => b.length - a.length)
+  const remote = names.find((name) => upstream.startsWith(`${name}/`))
+  return remote === undefined ? null : { remote, branch: upstream.slice(remote.length + 1) }
+}
+
+/** `https://user@github.com/acme/app.git` → `github.com/acme/app`. */
+function remoteAddress(url: string): string {
+  let text = url
+  const scheme = text.indexOf('://')
+  if (scheme >= 0) {
+    text = text.slice(scheme + 3)
+    const at = text.indexOf('@')
+    const slash = text.indexOf('/')
+    if (at >= 0 && (slash < 0 || at < slash)) text = text.slice(at + 1)
+  } else if (text.startsWith('git@')) {
+    text = text.slice(4).replaceAll(':', '/')
+  }
+  return text.endsWith('.git') ? text.slice(0, -4) : text
+}
+
+/// `PushSheet`: the commits about to go and one button. The remote, the
+/// branch and the rarer settings are under "Options". A push that is behind
+/// the remote offers Pull; a branch without an upstream is published.
+export function PushSheet(props: GitSheetProps) {
+  return <PushWindow key={useOpening(props.open)} {...props} />
+}
+
+function PushWindow({ project, open, onClose }: GitSheetProps) {
+  const status = useProjectValue(project, (p) => p.gitStatus, null)
+  const unpushed = useProjectValue(project, (p) => p.unpushedCommits, [])
+  const remotes = status?.remotes ?? []
+
+  const [remote, setRemote] = useState(() => upstreamTarget(status)?.remote ?? remotes[0]?.name ?? '')
+  const [branchText, setBranchText] = useState(() => upstreamTarget(status)?.branch ?? status?.branch ?? '')
+  const [remember, setRemember] = useState(() => upstreamTarget(status) === null)
+  const [overwrite, setOverwrite] = useState(false)
+  const [showsOptions, setShowsOptions] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const [working, setWorking] = useState<string | null>(null)
+
+  const local = status?.branch ?? 'HEAD'
+  const branch = branchText.trim()
+  const target = `${remote}/${branch}`
+  const targetsUpstream = target === status?.upstream
+  const isPublishing = status?.upstream == null
+  const ahead = status?.ahead ?? 0
+  /** The upstream has everything already. */
+  const nothingToPush = targetsUpstream && ahead === 0 && !overwrite
+  const canPush = working === null && !nothingToPush && remote.length > 0 && branch.length > 0 && status?.branch != null
+
+  const title = (() => {
+    if (remotes.length === 0) return 'No remote to push to'
+    if (failure) return `Couldn’t push to ${target}`
+    if (isPublishing) return `Publish ${local}`
+    if (!targetsUpstream) return `Push to ${target}`
+    if (ahead === 0) return overwrite ? `Overwrite ${target}` : 'Nothing to push'
+    return `Push ${counted(ahead, 'commit')}`
   })()
 
-  const run = () => {
-    setPushing(true)
-    setError(null)
-    setOutput(null)
-    const target = remote.trim()
-    const name = branch.trim()
-    void (async () => {
-      try {
-        const text = await push(project, { remote: target, branch: name, setUpstream, force })
-        toasts.push({ message: `Pushed ${name} to ${target}.`, level: 'success', details: text.length === 0 ? undefined : text })
-        onClose()
-      } catch (failure) {
-        setError(errorText(failure))
-      } finally {
-        setPushing(false)
-      }
-    })()
+  const subtitle = (() => {
+    if (remotes.length === 0) {
+      return `${project.name} isn’t connected to a remote yet. Run this in the Terminal with your repository’s address, then check again.`
+    }
+    switch (failure?.reason) {
+      case 'behind':
+        return 'Someone pushed commits you don’t have yet.' + (targetsUpstream ? ' Pull them first, then push again.' : ` Get them into ${local} first, then push again.`)
+      case 'stale':
+        return 'Someone pushed since your last refresh, so nothing was overwritten. Refresh and look at their commits first.'
+      case 'other':
+        return 'Git said:'
+    }
+    if (isPublishing) return `This branch isn’t on a remote yet. Publishing adds it to ${remote}.`
+    if (nothingToPush) return `${target} already has all your commits.`
+    return `From ${local} to ${target}`
+  })()
+
+  const run = (label: string, body: () => Promise<void>) => {
+    setWorking(label)
+    void body().finally(() => setWorking(null))
   }
 
+  const main = (() => {
+    if (remotes.length === 0) {
+      return { label: 'Check again', enabled: working === null, act: () => run('Checking', () => project.refreshGit()) }
+    }
+    if (failure?.reason === 'behind' && targetsUpstream && !overwrite) {
+      return {
+        label: 'Pull',
+        enabled: working === null,
+        act: () =>
+          run('Pulling', async () => {
+            if (await pull(false, project)) setFailure(null)
+          }),
+      }
+    }
+    return {
+      label: overwrite ? 'Overwrite and push' : isPublishing ? 'Publish branch' : 'Push',
+      enabled: canPush,
+      act: () => {
+        setFailure(null)
+        run('Pushing', async () => {
+          try {
+            // `local:remote` when the two names differ.
+            const text = await push(project, { remote, branch: branch === local ? branch : `${local}:${branch}`, setUpstream: remember, force: overwrite })
+            toasts.push({ message: `Pushed ${local} to ${target}.`, level: 'success', details: text.length === 0 ? undefined : text })
+            onClose()
+          } catch (error) {
+            setFailure(pushFailure(errorText(error)))
+          }
+        })
+      },
+    }
+  })()
+
+  const entry = remotes.find((candidate) => candidate.name === remote)
+  let summary: ReactNode = null
+  if (remotes.length === 0) {
+    summary = (
+      <Well>
+        <div className={styles.command}>
+          <code className="selectable">{'git remote add origin <address>'}</code>
+          <CopyButton text="git remote add origin " label="Copy command" />
+        </div>
+      </Well>
+    )
+  } else if (failure) {
+    summary = (
+      <Well>
+        <pre className={`${styles.output} selectable`}>{failure.output.replaceAll('\t', ' ')}</pre>
+      </Well>
+    )
+  } else if (targetsUpstream) {
+    const commits = unpushed.slice(0, Math.min(ahead, 4))
+    summary = commits.length > 0 && (
+      <Well>
+        {/* The newest four, then how many more. */}
+        <div className={styles.commits}>
+          {commits.map((commit) => (
+            <div key={commit.hash} className={styles.commit}>
+              <Icon name="commitDot" size={10} />
+              <span className={styles.subject}>{commit.subject}</span>
+              <span className={styles.hash}>{commit.short}</span>
+            </div>
+          ))}
+          {ahead > 4 ? <span className={styles.quiet}>{`and ${ahead - 4} more`}</span> : null}
+        </div>
+      </Well>
+    )
+  } else if (entry && !showsOptions) {
+    summary = (
+      <Well>
+        <div className={styles.remote}>
+          <Icon name="browser" size={13} />
+          <span className={styles.remoteName}>{entry.name}</span>
+          <MiddleTruncate text={remoteAddress(entry.url)} className={styles.remoteAddress} />
+        </div>
+      </Well>
+    )
+  }
+  const showsSettings = remotes.length > 0 && showsOptions
+
   return (
-    <div className={styles.content} onKeyDownCapture={defaultActionKeyDown(run, canPush)}>
-      <div className={styles.header}>
-        <span className={styles.headerIcon} aria-hidden>
-          <Icon name="push" size={22} strokeWidth={2} />
-        </span>
-        <div className={styles.headerText}>
-          <div className={styles.title}>Push</div>
-          <div className={styles.secondary}>{summary}</div>
-        </div>
-      </div>
-
-      <div className={styles.grid}>
-        <span className={styles.gridLabel}>Remote</span>
-        {remotes.length === 0 ? (
-          <input className={styles.textField} value={remote} placeholder="origin" aria-label="Remote" onChange={(event) => setRemote(event.target.value)} />
-        ) : (
-          <span className={styles.picker}>
-            <select className={styles.pickerSelect} value={remote} aria-label="Remote" onChange={(event) => setRemote(event.target.value)}>
-              {remotes.map((entry) => (
-                <option key={entry.name} value={entry.name}>{`${entry.name}\u00a0\u00a0·\u00a0\u00a0${entry.url}`}</option>
-              ))}
-            </select>
-            <Icon name="chevronDown" size={11} strokeWidth={2.5} className={styles.pickerChevron} />
-          </span>
-        )}
-        <span className={styles.gridLabel}>Branch</span>
-        <input className={styles.textField} value={branch} placeholder="branch" aria-label="Branch" onChange={(event) => setBranch(event.target.value)} />
-        <span aria-hidden />
-        <div className={styles.toggles}>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={setUpstream} onChange={(event) => setSetUpstream(event.target.checked)} />
-            <span>Set as upstream (git push -u)</span>
-          </label>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={force} onChange={(event) => setForce(event.target.checked)} />
-            <span>Force with lease</span>
-          </label>
-          {force ? <div className={styles.warningCaption}>Overwrites the remote branch unless someone else pushed since you last fetched.</div> : null}
-        </div>
-      </div>
-
-      {remotes.length === 0 ? (
-        <div className={styles.warningCaption}>
-          This repository has no remote yet; add one with <code className={styles.inlineCode}>git remote add origin &lt;url&gt;</code> first, or type its
-          name above.
+    <Sheet
+      open={open}
+      onClose={onClose}
+      onReturn={() => main.enabled && main.act()}
+      width={SHEET_WIDTH}
+      title={title}
+      subtitle={subtitle}
+      initialFocus="sheet"
+      footer={
+        <>
+          {remotes.length > 0 ? (
+            <BareButton className={styles.optionsToggle} aria-expanded={showsOptions} onClick={() => setShowsOptions(!showsOptions)}>
+              <Icon name="chevronRight" size={9} className={showsOptions ? styles.turned : undefined} />
+              Options
+            </BareButton>
+          ) : null}
+          {working !== null ? (
+            <span role="img" aria-label={working}>
+              <BrailleSpinner size={13} tint="var(--text-secondary)" />
+            </span>
+          ) : null}
+          <AppButton onClick={onClose}>Cancel</AppButton>
+          <AppButton kind={overwrite && main.label !== 'Check again' ? 'destructive' : 'primary'} disabled={!main.enabled} onClick={main.act}>
+            {main.label}
+          </AppButton>
+        </>
+      }
+    >
+      {summary || showsSettings ? (
+        <div className={styles.content}>
+          {summary}
+          {showsSettings ? (
+            <fieldset className={styles.options} disabled={working !== null}>
+              <div className={styles.grid}>
+                <span>Remote</span>
+                <MenuPicker
+                  label="Remote"
+                  value={remote}
+                  options={remotes.map((candidate) => ({ value: candidate.name, label: `${candidate.name}\u00a0 ${remoteAddress(candidate.url)}` }))}
+                  onChange={(name) => {
+                    setRemote(name)
+                    setFailure(null)
+                  }}
+                />
+                <span>Branch</span>
+                <input
+                  className={styles.field}
+                  value={branchText}
+                  placeholder="Branch"
+                  aria-label="Branch"
+                  spellCheck={false}
+                  onChange={(event) => {
+                    setBranchText(event.target.value)
+                    setFailure(null)
+                  }}
+                />
+              </div>
+              <div className={styles.checks}>
+                <Option title={`Remember this remote for ${local}`} detail="Pull and Push use it from now on" checked={remember} onChange={setRemember} />
+                <Option
+                  title={`Overwrite ${target}`}
+                  detail={overwrite ? 'Replaces the commits there, unless someone pushed since your last refresh.' : undefined}
+                  warns
+                  checked={overwrite}
+                  onChange={(on) => {
+                    setOverwrite(on)
+                    setFailure(null)
+                  }}
+                />
+              </div>
+            </fieldset>
+          ) : null}
         </div>
       ) : null}
-
-      {error !== null ? <OutputBox text={error} isError /> : output !== null ? <OutputBox text={output} isError={false} /> : null}
-
-      <div className={styles.buttons}>
-        <Button variant="bordered" onClick={onClose}>
-          Cancel
-        </Button>
-        {pushing ? <BrailleSpinner size={13} className={styles.pushSpinner} /> : null}
-        <span className={styles.spacer} />
-        <Button variant="prominent" disabled={!canPush} onClick={run}>
-          {force ? 'Force Push' : 'Push'}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** `outputBox(_:isError:)`: git's output or error, monospace, scrolling past 140 px. */
-function OutputBox({ text, isError }: { text: string; isError: boolean }) {
-  return (
-    <div className={styles.outputBox}>
-      <pre className={`${styles.output} ${isError ? styles.outputError : ''} selectable`}>{text}</pre>
-    </div>
-  )
-}
-
-// MARK: - NewBranchSheet
-
-export interface NewBranchSheetProps {
-  project: ProjectState
-  open?: boolean
-  onClose: () => void
-}
-
-/** `NewBranchSheet` (GitSheets.swift): a name, created from HEAD and switched to. */
-export function NewBranchSheet({ project, open = true, onClose }: NewBranchSheetProps) {
-  return (
-    <Sheet open={open} onClose={onClose} width={400} aria-label="New Branch">
-      {open ? <NewBranchContent project={project} onClose={onClose} /> : null}
     </Sheet>
   )
 }
 
-function NewBranchContent({ project, onClose }: { project: ProjectState; onClose: () => void }) {
+function Option({ title, detail, warns = false, checked, onChange }: { title: string; detail?: string; warns?: boolean; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <div className={styles.option} onClick={() => onChange(!checked)}>
+      <CheckBox checked={checked} onChange={onChange} label={title} />
+      <div>
+        <div className={styles.optionTitle}>{title}</div>
+        {detail ? <div className={warns ? styles.warning : styles.quiet}>{detail}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+// MARK: - New branch
+
+/** `NewBranchSheet`: a name; the branch starts at the current commit and is switched to. */
+export function NewBranchSheet(props: GitSheetProps) {
+  return <NewBranchWindow key={useOpening(props.open)} {...props} />
+}
+
+function NewBranchWindow({ project, open, onClose }: GitSheetProps) {
+  const current = useProjectValue(project, (p) => p.gitStatus?.branch ?? null, null)
   const [name, setName] = useState('')
-  const valid = name.trim().length > 0
+  const fieldRef = useRef<HTMLInputElement>(null)
+  const branch = name.trim()
 
   const create = () => {
-    const branch = name.trim()
     if (branch.length === 0) return
     onClose()
     void checkout(branch, true, project)
   }
 
   return (
-    <div className={styles.content} onKeyDownCapture={defaultActionKeyDown(create, valid)}>
-      <div className={styles.title}>New Branch</div>
-      <div className={styles.secondary}>Created from the current commit and checked out. Uncommitted changes come along.</div>
-      <input className={styles.textField} value={name} placeholder="feature/name" aria-label="Branch name" onChange={(event) => setName(event.target.value)} />
-      <div className={styles.buttons}>
-        <Button variant="bordered" onClick={onClose}>
-          Cancel
-        </Button>
-        <span className={styles.spacer} />
-        <Button variant="prominent" disabled={!valid} onClick={create}>
-          Create and Switch
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-// MARK: - CommitFileSheet
-
-export interface CommitFileSheetProps {
-  project: ProjectState
-  /** The file, relative to the project root. */
-  path: string
-  open?: boolean
-  onClose: () => void
-}
-
-/**
- * `CommitFileSheet` (GitSheets.swift): commits one file (staged first,
- * whatever else is staged) with its own message; the default message names
- * the file.
- */
-export function CommitFileSheet({ project, path, open = true, onClose }: CommitFileSheetProps) {
-  return (
-    <Sheet open={open} onClose={onClose} width={440} aria-label={`Commit ${lastPathComponent(path)}`}>
-      {open ? <CommitFileContent project={project} path={path} onClose={onClose} /> : null}
-    </Sheet>
-  )
-}
-
-function CommitFileContent({ project, path, onClose }: { project: ProjectState; path: string; onClose: () => void }) {
-  const name = lastPathComponent(path)
-  const [message, setMessage] = useState(() => {
-    const file = project.gitStatus?.files.find((candidate) => candidate.path === path)
-    const code = file ? gitFileCode(file) : null
-    const verb = code === 'A' || code === '?' ? 'Add' : code === 'D' ? 'Remove' : 'Update'
-    return `${verb} ${name}`
-  })
-  const [committing, setCommitting] = useState(false)
-  const canCommit = !committing && message.trim().length > 0
-
-  const run = () => {
-    setCommitting(true)
-    const text = message.trim()
-    void (async () => {
-      try {
-        if ((await commit(text, project, { paths: [path] })) !== null) onClose()
-      } finally {
-        setCommitting(false)
+    <Sheet
+      open={open}
+      onClose={onClose}
+      onReturn={create}
+      width={SHEET_WIDTH}
+      title="New branch"
+      subtitle={`Starts from your latest commit${current !== null ? ` on ${current}` : ''}. Uncommitted changes come with you.`}
+      initialFocus={fieldRef}
+      footer={
+        <>
+          <AppButton onClick={onClose}>Cancel</AppButton>
+          <AppButton kind="primary" disabled={branch.length === 0} onClick={create}>
+            Create and switch
+          </AppButton>
+        </>
       }
-    })()
-  }
-
-  return (
-    <div className={styles.content} onKeyDownCapture={defaultActionKeyDown(run, canCommit)}>
-      <div className={styles.title}>{`Commit ${name}`}</div>
-      <MiddleTruncate text={path} className={`${styles.path} selectable`} />
-      <div className={styles.tertiaryCaption}>Only this file is committed; other staged or changed files stay as they are.</div>
-      <GrowingTextEditor value={message} onChange={setMessage} minHeight={72} maxHeight={152} label="Commit message" />
-      <div className={styles.buttons}>
-        <Button variant="bordered" onClick={onClose}>
-          Cancel
-        </Button>
-        {committing ? <BrailleSpinner size={13} /> : null}
-        <span className={styles.spacer} />
-        <Button variant="prominent" disabled={!canCommit} onClick={run}>
-          Commit
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-// MARK: - CommitChangesSheet
-
-export interface CommitChangesSheetProps {
-  project: ProjectState
-  open?: boolean
-  onClose: () => void
-}
-
-/**
- * `CommitChangesSheet` (GitSheets.swift): the Inspector's Changes card
- * "Commit…" — commits what is staged, or every change when nothing is.
- * Edits the Changes tab's draft (`project.commitMessage`), so a message
- * written in either place shows up in the other.
- */
-export function CommitChangesSheet({ project, open = true, onClose }: CommitChangesSheetProps) {
-  return (
-    <Sheet open={open} onClose={onClose} width={440} aria-label="Commit Changes">
-      {open ? <CommitChangesContent project={project} onClose={onClose} /> : null}
-    </Sheet>
-  )
-}
-
-function CommitChangesContent({ project, onClose }: { project: ProjectState; onClose: () => void }) {
-  const [committing, setCommitting] = useState(false)
-  const message = useProjectValue(project, (p) => p.commitMessage, '')
-  const generating = useProjectValue(project, (p) => p.generatingMessage, false)
-  const status = useProjectValue(project, (p) => p.gitStatus, null)
-  const branch = useProjectValue(project, (p) => p.branch, null)
-  const stagedCount = status ? gitStagedFiles(status).length : 0
-  const fileCount = status?.files.length ?? 0
-  /** Nothing staged: stage everything first. */
-  const commitAll = stagedCount === 0
-  const canCommit = !committing && !generating && message.trim().length > 0
-
-  const run = () => {
-    setCommitting(true)
-    const text = project.commitMessage.trim()
-    void (async () => {
-      try {
-        if ((await commit(text, project, { all: commitAll })) !== null) {
-          project.update((p) => (p.commitMessage = ''))
-          onClose()
-        }
-      } finally {
-        setCommitting(false)
-      }
-    })()
-  }
-
-  const onBranch = branch ?? 'the current branch'
-  const explanation: ReactNode = commitAll
-    ? `Nothing is staged: all ${fileCount} changed file${fileCount === 1 ? '' : 's'} are staged and committed on ${onBranch}.`
-    : `The ${stagedCount} staged file${stagedCount === 1 ? '' : 's'} are committed on ${onBranch}; unstaged changes stay as they are.`
-
-  return (
-    <div className={styles.content} onKeyDownCapture={defaultActionKeyDown(run, canCommit)}>
-      <div className={styles.title}>Commit Changes</div>
-      <div className={styles.tertiaryCaption}>{explanation}</div>
-      <GrowingTextEditor
-        value={message}
-        onChange={(text) => project.update((p) => (p.commitMessage = text))}
-        minHeight={72}
-        maxHeight={152}
-        label="Commit message"
+    >
+      <input
+        ref={fieldRef}
+        className={`${styles.field} ${styles.tall}`}
+        value={name}
+        placeholder="Branch name"
+        aria-label="Branch name"
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(event) => setName(event.target.value)}
       />
-      <div className={styles.buttons}>
-        <Button variant="bordered" onClick={onClose}>
-          Cancel
-        </Button>
-        <Tooltip content="Write the message from the changes with the project's model">
-          <Button variant="bordered" icon="generate" disabled={generating || committing} onClick={() => void generateCommitMessage(project)}>
-            Generate
-          </Button>
-        </Tooltip>
-        {committing || generating ? <BrailleSpinner size={13} /> : null}
-        <span className={styles.spacer} />
-        <Button variant="prominent" disabled={!canCommit} onClick={run}>
-          {commitAll ? 'Commit All' : 'Commit'}
-        </Button>
+    </Sheet>
+  )
+}
+
+// MARK: - Commit one file
+
+export interface CommitFileSheetProps extends GitSheetProps {
+  file: GitFileStatus
+}
+
+/** `CommitFileSheet`: commits one file, whatever else is ticked, with a message that starts from its name. */
+export function CommitFileSheet(props: CommitFileSheetProps) {
+  return <CommitFileWindow key={useOpening(props.open)} {...props} />
+}
+
+function defaultMessage(file: GitFileStatus): string {
+  const verbs: Record<string, string> = { A: 'Add', '?': 'Add', D: 'Remove', R: 'Rename' }
+  return `${verbs[gitFileCode(file)] ?? 'Update'} ${lastPathComponent(file.path)}`
+}
+
+function CommitFileWindow({ project, file, open, onClose }: CommitFileSheetProps) {
+  const branch = useProjectValue(project, (p) => p.gitStatus?.branch ?? null, null)
+  const [message, setMessage] = useState(() => defaultMessage(file))
+  const [committing, setCommitting] = useState(false)
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
+  const pathId = useId()
+  const name = lastPathComponent(file.path)
+  const text = message.trim()
+
+  const run = async () => {
+    setCommitting(true)
+    const done = await commit(text, project, { paths: [file.path] })
+    setCommitting(false)
+    if (done !== null) onClose()
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      width={SHEET_WIDTH}
+      title={`Commit only ${name}`}
+      subtitle="Your other changes stay as they are."
+      initialFocus={fieldRef}
+      footer={
+        <>
+          {committing ? <BrailleSpinner size={13} tint="var(--text-secondary)" /> : null}
+          <AppButton onClick={onClose}>Cancel</AppButton>
+          <AppButton kind="primary" disabled={committing || text.length === 0} onClick={() => void run()}>
+            {`Commit 1 file${branch !== null ? ` to ${branch}` : ''}`}
+          </AppButton>
+        </>
+      }
+    >
+      <div className={styles.fileContent}>
+        <Well>
+          <div className={styles.file}>
+            <Icon name={fileType(file.path)} size={13} />
+            <span id={pathId} className={styles.path}>
+              <bdi>
+                {file.path.slice(0, file.path.lastIndexOf(name))}
+                <span className={styles.pathName}>{name}</span>
+              </bdi>
+            </span>
+            <LineCounts added={file.insertions} removed={file.deletions} />
+          </div>
+        </Well>
+        <textarea ref={fieldRef} className={styles.message} value={message} aria-label="Commit message" aria-describedby={pathId} onChange={(event) => setMessage(event.target.value)} />
       </div>
-    </div>
+    </Sheet>
   )
 }

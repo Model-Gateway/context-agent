@@ -1,0 +1,66 @@
+/* The marks beside the line numbers (EditorGutter.swift). */
+
+/* Without a size of its own, held at the left edge like the gutter it lies over. */
+.layer {
+  position: sticky;
+  left: 0;
+  z-index: 201;
+  flex: 0 0 0;
+  align-self: flex-start;
+  width: 0;
+  height: 0;
+}
+
+/* From the numbers to the text; the mark is drawn 10 px in. */
+.mark {
+  position: absolute;
+  left: var(--number-edge);
+  width: 16px;
+  cursor: pointer;
+}
+
+.mark::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.mark:hover::before {
+  width: 4px;
+}
+
+.added::before {
+  background: var(--success);
+}
+
+.edited::before {
+  background: var(--accent);
+}
+
+/* The seam lies over the ends of its neighbours. */
+.deleted {
+  z-index: 1;
+}
+
+.deleted::before,
+.deleted:hover::before {
+  top: 2px;
+  bottom: auto;
+  width: 5px;
+  height: 8px;
+  background: var(--danger);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.deleted:hover::before {
+  top: 1px;
+  width: 6px;
+  height: 10px;
+}
+
+.description {
+  white-space: pre-wrap;
+}

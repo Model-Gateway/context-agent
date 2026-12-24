@@ -14,14 +14,17 @@ import { describe as describeFailure, errorText } from '../../backend/errors'
 import type { DoctorReport, JSONObject, ModelSettings, PermissionSettings } from '../../backend/types'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Button } from '../../components/Button'
+import { CheckBox } from '../../components/CheckBox'
 import { Chip } from '../../components/Chip'
 import { CopyButton } from '../../components/CopyButton'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import { IconButton } from '../../components/IconButton'
 import { InlineMessage, type InlineMessageData } from '../../components/InlineMessage'
+import { MenuPicker, type MenuPickerOption } from '../../components/Menu'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { Skeleton } from '../../components/Skeleton'
 import { isMac, modLabel, revealLabel } from '../../components/platform'
+import { EFFORT_ULTRA, effortLevel, effortLevels } from '../../models/effortLevel'
 import { useModelsDevVersion } from '../../models/modelsDev'
 import { permissionProfileOptions, type PermissionProfileOption } from '../../models/permissions'
 import { APPEARANCES, appearanceLabel, usePrefState, type Appearance } from '../../models/preferences'
@@ -30,8 +33,8 @@ import { useAnyProjectRunning, useConnectionLabel } from '../../state/selectors'
 import { setEditorAutoSave } from '../../state/editor'
 import { useGatewayRoutingActive } from '../../state/gateway'
 import { canCheckForUpdates, checkForUpdates, refreshUpdater, setAutomaticUpdates, useUpdater, type UpdaterStatus } from '../../state/updater'
-import { EFFORT_ULTRA, effortLevel, effortLevels } from '../Composer/EffortPopover'
-import { FormButtons, Help, PopUpButton, SegmentedPicker, TextField, Toggle, type PopUpOption } from './SettingsControls'
+import { Icon } from '../../theme/icons'
+import { FormButtons, Help, SegmentedPicker, TextField, Toggle } from './SettingsControls'
 import { isWindows, systemName } from './settingsPlatform'
 import styles from './SettingsSections.module.css'
 
@@ -349,9 +352,6 @@ interface EditorApp {
   name: string
 }
 
-/** The value of the pop-up's "Choose…" item (`DefaultEditorPicker.chooseTag`). */
-const CHOOSE_TAG = '\u0000choose'
-
 /** `EditorApp.name`: the file name without its extension. */
 function editorName(path: string): string {
   const base = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
@@ -471,16 +471,6 @@ function DefaultEditorPicker() {
     return [...installed, { id: editorPath, name: editorName(editorPath) }]
   }, [installed, editorPath])
 
-  // One divider, not two, while no editor is listed (a browser preview, or a
-  // computer with none of the known editors installed).
-  const items: PopUpOption<string>[] = [
-    { value: '', label: 'System default' },
-    { divider: true },
-    ...options.map((editor) => ({ value: editor.id, label: editor.name })),
-    ...(options.length > 0 ? [{ divider: true } as const] : []),
-    { value: CHOOSE_TAG, label: 'Choose…' },
-  ]
-
   const chooseApp = async () => {
     let picked: string | string[] | null = null
     try {
@@ -499,15 +489,13 @@ function DefaultEditorPicker() {
   }
 
   return (
-    <PopUpButton
-      aria-label="Default editor"
-      small
+    <MenuPicker
+      label="Default editor"
+      className={styles.editorPicker}
       value={editorPath ?? ''}
-      options={items}
-      onChange={(tag) => {
-        if (tag === CHOOSE_TAG) void chooseApp()
-        else setEditorPath(tag.length === 0 ? null : tag)
-      }}
+      options={[{ value: '', label: 'System default' }, ...options.map((editor) => ({ value: editor.id, label: editor.name }))]}
+      more={[{ label: 'Choose…', icon: 'folder', onSelect: () => void chooseApp() }]}
+      onChange={(tag) => setEditorPath(tag.length === 0 ? null : tag)}
     />
   )
 }
@@ -636,7 +624,7 @@ export function ModelSettingsSection() {
 
   const current = config.model.reasoning_effort ?? null
   const offered = effortLevels(useApp.getState().modelInfo(config.model.name)?.effortLevels)
-  const effortOptions: PopUpOption<string>[] = offered.map((level) => ({
+  const effortOptions: MenuPickerOption<string>[] = offered.map((level) => ({
     value: level.value,
     label: level.value.length === 0 ? 'Default (model decides)' : level.value === EFFORT_ULTRA.value ? 'Ultra (deploys agents)' : level.title,
   }))
@@ -672,9 +660,9 @@ export function ModelSettingsSection() {
         </SettingsRow>
         <SettingsRow label="Context window">
           <span className={styles.contextWindow}>
-            {auto !== undefined ? <Toggle label="Match the model" checked={auto} onChange={setAuto} disabled={saving || !ready} /> : null}
+            {auto !== undefined ? <CheckBox label="Match the model" showsLabel className={styles.checkBox} checked={auto} onChange={setAuto} disabled={saving || !ready} /> : null}
             {auto === true && catalogWindow !== null ? (
-              <span className={styles.caption}>
+              <span className={styles.captionSecondary}>
                 {catalogWindow.toLocaleString()} tokens, from models.dev for {config.model.name}
               </span>
             ) : (
@@ -707,7 +695,7 @@ export function ModelSettingsSection() {
         </SettingsRow>
         <SettingsRow label="Reasoning effort">
           <span className={styles.effort}>
-            <PopUpButton aria-label="Reasoning effort" value={current ?? ''} options={effortOptions} onChange={setEffort} disabled={saving || !ready} maxWidth={220} />
+            <MenuPicker label="Reasoning effort" className={styles.effortPicker} value={current ?? ''} options={effortOptions} onChange={setEffort} disabled={saving || !ready} />
             <span className={styles.caption}>
               {current === 'ultra'
                 ? 'Ultra asks the model for its strongest reasoning and lets it deploy sub-agents that explore and implement in parallel.'
@@ -864,7 +852,7 @@ function ProfileOptionRow({ option, isSelected, disabled, onSelect }: { option: 
       className={[styles.profileRow, isSelected ? styles.profileSelected : ''].filter(Boolean).join(' ')}
       onClick={onSelect}
     >
-      <RadioMark on={isSelected} />
+      <Icon name={isSelected ? 'radioOn' : 'radioOff'} size={14} className={`${styles.radioIcon} ${isSelected ? styles.radioOn : styles.radioOff}`} />
       <span className={styles.profileText}>
         <span className={styles.profileTitleLine}>
           <span className={styles.profileTitle}>{option.title}</span>
@@ -873,18 +861,6 @@ function ProfileOptionRow({ option, isSelected, disabled, onSelect }: { option: 
         <span className={styles.profileDescription}>{option.description}</span>
       </span>
     </button>
-  )
-}
-
-/// `Image(systemName: isSelected ? Icons.radioOn : Icons.radioOff)` at 14 pt:
-/// "circle", and "largecircle.fill.circle" (a ring around a large dot, which
-/// lucide's CircleDot is not) drawn at the symbol's size.
-function RadioMark({ on }: { on: boolean }) {
-  return (
-    <svg className={`${styles.radioIcon} ${on ? styles.radioOn : styles.radioOff}`} width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx={8} cy={8} r={6.6} fill="none" stroke="currentColor" strokeWidth={1.3} />
-      {on ? <circle cx={8} cy={8} r={4} fill="currentColor" /> : null}
-    </svg>
   )
 }
 

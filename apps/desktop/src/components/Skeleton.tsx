@@ -85,13 +85,13 @@ export interface SkeletonExchangeProps {
 
 /**
  * `TranscriptSkeleton.Exchange`: a user bubble at the right over a reply of
- * `reply.length` lines; 132 px with four lines.
+ * `reply.length` lines; 140 px with four lines.
  */
 function Exchange({ question, reply, className }: SkeletonExchangeProps) {
   return (
     <div className={[styles.exchange, className ?? ''].filter(Boolean).join(' ')}>
       <div className={styles.bubbleRow}>
-        <Bar width={`${question * 100}%`} height={38} radius={16} />
+        <Bar width={`${question * 100}%`} height={44} radius={16} />
       </div>
       <div className={styles.replyLines}>
         {reply.map((fraction, index) => (
@@ -151,7 +151,8 @@ function ChatLoading({ className }: { className?: string }) {
 
 /**
  * `EmptyChatSkeleton`: the empty chat's shape (logo, title, composer, three
- * starter cards) while the project it belongs to is still opening.
+ * starter cards) while the project it belongs to is still opening, in the
+ * places of the real one, so that nothing moves when it takes over.
  */
 function EmptyChat({ className }: { className?: string }) {
   return (
@@ -159,14 +160,16 @@ function EmptyChat({ className }: { className?: string }) {
       <SkeletonPulse label="Opening project" className={styles.emptyChatColumn}>
         <div className={styles.emptyChatStack}>
           <div className={styles.emptyChatHero}>
-            <Bar width={30} height={30} radius={15} />
-            <Bar width={240} height={20} radius={6} />
+            <Bar width={24} height={24} radius={12} />
+            <div className={styles.emptyChatTitle}>
+              <Bar width={220} height={20} radius={6} />
+            </div>
           </div>
-          <Bar height={112} radius={16} />
+          <Bar height={161} radius={16} />
           <div className={styles.starterRow}>
-            <Bar height={64} radius={12} />
-            <Bar height={64} radius={12} />
-            <Bar height={64} radius={12} />
+            <Bar height={120} radius={14} />
+            <Bar height={120} radius={14} />
+            <Bar height={120} radius={14} />
           </div>
         </div>
       </SkeletonPulse>

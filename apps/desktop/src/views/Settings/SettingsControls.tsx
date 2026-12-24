@@ -1,15 +1,13 @@
 // The SwiftUI controls the Settings forms are built from, as web controls
 // styled like their macOS counterparts: `Toggle` with `.toggleStyle(.switch)`
 // and `.controlSize(.small)`, `TextField` / `SecureField` with
-// `.settingsField()` (rounded border, the secondary font), `Picker` in its
-// menu style (a pop-up button), `Picker` with `.pickerStyle(.radioGroup)`,
-// and the Save · Revert · spinner · "Unsaved changes" row every form ends
+// `.settingsField()` (rounded border, the secondary font), `Picker` with
+// `.pickerStyle(.radioGroup)`, and the Save · Revert · spinner · "Unsaved changes" row every form ends
 // with. Only the Settings views use them (apps/macos/ContextAgent/Views/Settings/*).
 
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Button } from '../../components/Button'
-import { Menu, type MenuItem } from '../../components/Menu'
 import { SegmentedControl } from '../../components/SegmentedControl'
 import { Switch } from '../../components/Switch'
 import { Tooltip } from '../../components/Tooltip'
@@ -88,72 +86,6 @@ export function TextField({ value, onChange, placeholder, onSubmit, width, secur
         }
       }}
     />
-  )
-}
-
-// MARK: - Pop-up button
-
-/** One entry of a `PopUpButton`: a choice or a divider. */
-export type PopUpOption<T extends string> = { value: T; label: string } | { divider: true }
-
-export interface PopUpButtonProps<T extends string> {
-  value: T
-  options: ReadonlyArray<PopUpOption<T>>
-  onChange: (value: T) => void
-  'aria-label': string
-  disabled?: boolean
-  /** `.controlSize(.small)`. */
-  small?: boolean
-  /// `.frame(maxWidth:)`: an AppKit pop-up button fills the width it is
-  /// offered, so the button is this wide unless the row is narrower.
-  maxWidth?: number
-  /** Shown when `value` is not among the options. */
-  fallbackLabel?: string
-}
-
-/**
- * `Picker` in its default (menu) style: a pop-up button showing the current
- * choice; a click opens the choices with a checkmark on the current one.
- */
-export function PopUpButton<T extends string>({ value, options, onChange, disabled = false, small = false, maxWidth, fallbackLabel, ...aria }: PopUpButtonProps<T>) {
-  const anchorRef = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
-  const current = options.find((option): option is { value: T; label: string } => !('divider' in option) && option.value === value)
-  const items: MenuItem[] = options.map((option, index) =>
-    'divider' in option
-      ? { type: 'separator', id: `divider-${index}` }
-      : { id: `option-${option.value}`, label: option.label, checked: option.value === value, onSelect: () => onChange(option.value) },
-  )
-  return (
-    <>
-      <button
-        ref={anchorRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${aria['aria-label']}: ${current?.label ?? fallbackLabel ?? value}`}
-        disabled={disabled}
-        className={[styles.popUp, small ? styles.popUpSmall : '', maxWidth === undefined ? '' : styles.popUpFill].filter(Boolean).join(' ')}
-        style={maxWidth === undefined ? undefined : { width: maxWidth }}
-        onClick={() => setOpen((shown) => !shown)}
-      >
-        <span className={styles.popUpLabel}>{current?.label ?? fallbackLabel ?? value}</span>
-        <PopUpIndicator small={small} />
-      </button>
-      <Menu open={open} onClose={() => setOpen(false)} items={items} anchorRef={anchorRef} aria-label={aria['aria-label']} />
-    </>
-  )
-}
-
-/// The pop-up button's indicator, AppKit's "chevron.up.chevron.down" (a
-/// pull-down menu has a single chevron; a pop-up shows both, since its menu
-/// opens over the button around the current choice).
-function PopUpIndicator({ small }: { small: boolean }) {
-  const height = small ? 10 : 11
-  return (
-    <svg className={styles.popUpChevron} width={7} height={height} viewBox="0 0 7 11" aria-hidden="true">
-      <path d="M1 4 3.5 1.5 6 4M1 7l2.5 2.5L6 7" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   )
 }
 

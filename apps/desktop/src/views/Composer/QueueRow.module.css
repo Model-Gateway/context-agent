@@ -1,9 +1,14 @@
-/* QueueRow / SteeringRow: label, then the chips scrolling sideways; 4 px side padding. */
+/* QueueRow / SteeringRow: a small card of its own over the transcript
+   (`FloatingRow`): the label, then the chips scrolling sideways. */
 .row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 4px;
+  padding: 5px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-floating);
   min-width: 0;
   line-height: 1.25;
 }

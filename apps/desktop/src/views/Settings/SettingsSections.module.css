@@ -364,7 +364,7 @@
   gap: 6px;
 }
 
-/* The context window row: the "Match the model" toggle over the value. */
+/* The context window row: the "Match the model" checkbox over the value. */
 .contextWindow {
   display: flex;
   flex-direction: column;
@@ -378,6 +378,23 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
+}
+
+/* `.frame(maxWidth: 220)` */
+.effortPicker {
+  flex: 0 1 220px;
+}
+
+/* `.fixedSize()`: as wide as its title. */
+.editorPicker {
+  width: auto;
+  max-width: 100%;
+}
+
+/* `Toggle` in its checkbox style: a 13 px label. */
+.checkBox > span:last-child {
+  font-size: var(--font-size-secondary);
+  color: var(--text-primary);
 }
 
 .effort .caption {
@@ -489,7 +506,7 @@
   --swatch-canvas: #ffffff;
   --swatch-sidebar: #ffffff;
   --swatch-surface: #ffffff;
-  --swatch-text: #1a1a1c;
+  --swatch-text: #262629;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -497,10 +514,10 @@
 }
 
 .swatchDark {
-  --swatch-canvas: #1e1e20;
-  --swatch-sidebar: #1e1e20;
-  --swatch-surface: #1e1e20;
-  --swatch-text: #f3f3f5;
+  --swatch-canvas: #1c1c1e;
+  --swatch-sidebar: #1c1c1e;
+  --swatch-surface: #1c1c1e;
+  --swatch-text: #ededef;
 }
 
 .swatchWindow {

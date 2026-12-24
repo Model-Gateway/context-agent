@@ -12,28 +12,35 @@ import {
   setSelectedCompletion,
   type Completion,
 } from '@codemirror/autocomplete'
-import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
-import { indentUnit, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, type StreamParser } from '@codemirror/language'
+import { history, historyKeymap, isolateHistory, standardKeymap } from '@codemirror/commands'
+import { indentUnit, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, type StreamParser, type StringStream } from '@codemirror/language'
 import { setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateField, type Extension } from '@codemirror/state'
-import { Decoration, drawSelection, dropCursor, EditorView, keymap, lineNumbers, ViewPlugin, type Command, type DecorationSet, type KeyBinding, type ViewUpdate } from '@codemirror/view'
+import { Compartment, EditorSelection, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, drawSelection, dropCursor, EditorView, gutterLineClass, GutterMarker, keymap, lineNumbers, ViewPlugin, type Command, type DecorationSet, type KeyBinding, type ViewUpdate } from '@codemirror/view'
 import { tagHighlighter, tags } from '@lezer/highlight'
 import { lspDiagnosticIsError, lspDiagnosticIsWarning, type LspDiagnostic } from '../../backend/types'
+import { Menu } from '../../components/Menu'
 import { isMac, isModKey } from '../../components/platform'
 import { keywordsFor, type Language } from '../../markdown/highlighter'
+import { lineChangesEqual, TextLines, undoLineChange, type LineChange } from '../../models/lineDiff'
+import { useApp, useProjectValue } from '../../state/app'
+import { ChangeTracker } from '../../state/changeTracker'
 import {
   findSymbols,
   jumpToDefinition,
   languageServerCompletions,
   languageServerHover,
   registerEditorFind,
+  registerEditorFocus,
   save,
   scheduleAutoSave,
   scheduleLanguageServerSync,
+  useDocumentValue,
   type EditorDocument,
 } from '../../state/editor'
 import type { ProjectState } from '../../state/project'
+import { changeMarks, ChangeMarksLayer, showChanges, type ChangeMarkSnapshot } from './changeMarks'
 import {
   bufferDefinitionItem,
   CompletionPanel,
@@ -49,16 +56,10 @@ import { createFindPanel } from './EditorFindBar'
 import styles from './CodeEditor.module.css'
 
 // Port of apps/macos/ContextAgent/Views/Editor/CodeEditor.swift with
-// CodeMirror 6 in place of the TextKit 1 `NSTextView`: the line-number
-// ruler (`LineNumberRuler`) is CodeMirror's gutter at the Swift ruler's
-// width and type, the tree-sitter / `SyntaxHighlighter` colouring is the
-// CodeMirror language package for the file type mapped onto the same token
-// colours (`TreeSitterHighlighter.kind(of:in:)`), and the Coordinator's
-// behaviour is `EditorController` below: the file's own indentation on ⏎ /
-// ⇥, undo, the find bar, ⌘S / Ctrl+S, ⌘-click / Ctrl-click to the
-// definition, the completion popup (CompletionPanel.tsx), the server's
-// diagnostics underlined (`@codemirror/lint`), the caret's line and column
-// and the symbol under it for the status bar.
+// CodeMirror 6 in place of the `NSTextView`. The colours are the Lezer
+// grammars' mapped onto the same tokens as `TreeSitterHighlighter`, the
+// Coordinator is `EditorController` below, the marks beside the line numbers
+// are changeMarks.tsx, the completion popup is CompletionPanel.tsx.
 
 export interface CodeEditorProps {
   project: ProjectState
@@ -75,6 +76,21 @@ interface PanelSnapshot {
   from: number
 }
 
+/** The menu of a mark in the gutter. */
+interface ChangeMenu {
+  change: LineChange
+  /** There is another one to go to. */
+  several: boolean
+  position: { x: number; y: number }
+}
+
+/** What the controller hands the view to draw. */
+interface EditorOutput {
+  panel: (snapshot: PanelSnapshot | null) => void
+  marks: (snapshot: ChangeMarkSnapshot | null) => void
+  menu: (menu: ChangeMenu) => void
+}
+
 /**
  * `CodeEditor` (Views/Editor/CodeEditor.swift): the editable text of one
  * `EditorDocument`. Recreated per document (the Editor gives it the
@@ -84,24 +100,48 @@ export function CodeEditor({ project, document }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const controllerRef = useRef<EditorController | null>(null)
   const [panel, setPanel] = useState<PanelSnapshot | null>(null)
+  const [marks, setMarks] = useState<ChangeMarkSnapshot | null>(null)
+  const [menu, setMenu] = useState<ChangeMenu | null>(null)
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const controller = new EditorController(host, project, document, setPanel)
+    const controller = new EditorController(host, project, document, { panel: setPanel, marks: setMarks, menu: setMenu })
     controllerRef.current = controller
     return () => {
       controller.destroy()
       controllerRef.current = null
       setPanel(null)
+      setMarks(null)
+      setMenu(null)
     }
   }, [project, document])
 
+  const gitStatus = useProjectValue(project, (p) => p.gitStatus, null)
+  const hash = useDocumentValue(document, (d) => d.hash, null)
+  useEffect(() => controllerRef.current?.followGit(), [project, document, gitStatus, hash])
+
   const pick = useCallback((index: number) => controllerRef.current?.pick(index), [])
+  const openMenu = useCallback((change: LineChange, position: ChangeMenu['position']) => controllerRef.current?.openMenu(change, position), [])
 
   return (
     <>
       <div ref={hostRef} className={styles.editor} />
+      {marks ? <ChangeMarksLayer snapshot={marks} committed={controllerRef.current?.committed ?? null} onOpen={openMenu} /> : null}
+      {menu ? (
+        <Menu
+          open
+          onClose={() => setMenu(null)}
+          position={menu.position}
+          aria-label="Change"
+          items={[
+            { label: 'Go to next change', icon: 'arrowDown', disabled: !menu.several, onSelect: () => controllerRef.current?.goToChange(menu.change, 1) },
+            { label: 'Go to previous change', icon: 'push', disabled: !menu.several, onSelect: () => controllerRef.current?.goToChange(menu.change, -1) },
+            { type: 'separator' },
+            { label: 'Undo this change', icon: 'discard', onSelect: () => controllerRef.current?.undoChange(menu.change) },
+          ]}
+        />
+      ) : null}
       {panel ? (
         <CompletionPanel view={panel.view} items={panel.items} selectedIndex={panel.selectedIndex} prefix={panel.prefix} from={panel.from} onPick={pick} />
       ) : null}
@@ -237,15 +277,13 @@ interface SwiftState<S> {
 /** Words the legacy mode colours as keywords that tree-sitter-swift leaves alone (or calls types). */
 const SWIFT_PLAIN_WORDS = new Set(['init', 'new', 'left', 'right', 'none', 'assignment', 'associativity', 'precedence', 'dynamicType', '_'])
 const SWIFT_TYPE_WORDS = new Set(['Any', 'AnyObject', 'Type', 'Protocol'])
+/** The name after one of these is a type's. */
+const SWIFT_TYPE_KEYWORDS = new Set(['class', 'struct', 'enum', 'protocol', 'actor', 'extension', 'typealias', 'associatedtype'])
 const SWIFT_KEYWORD_ATTRIBUTES = new Set(['@escaping', '@autoclosure'])
 
-/// The legacy Swift mode re-tokenised the way tree-sitter-swift's highlight
-/// queries colour Swift in the macOS editor (`TreeSitterHighlighter.kind`):
-/// a call is a function (a capitalised one, `Foo(`, a constructor in the
-/// type colour), other capitalised names are types, a member after a dot is
-/// plain unless it is called (the dot itself never coloured), the name after
-/// `func` is a function, the names after `class`, `let` or `import` and an
-/// `init` declaration stay plain.
+/// The legacy Swift mode re-tokenised the way the macOS editor colours
+/// Swift: capitalised names are types unless they are called (`Foo(`), the
+/// name after `func` is a function; other names, members and calls stay plain.
 function treeSitterLikeSwift<S>(base: StreamParser<S>): StreamParser<SwiftState<S>> {
   // StreamLanguage's own default: a copy of the object with its arrays (the token stack) copied.
   const copyBase = (state: S): S => {
@@ -255,11 +293,8 @@ function treeSitterLikeSwift<S>(base: StreamParser<S>): StreamParser<SwiftState<
     for (const [key, value] of Object.entries(state)) copy[key] = Array.isArray(value) ? value.slice() : value
     return copy as S
   }
-  const called = (stream: { match: (pattern: RegExp, consume?: boolean) => unknown }) => Boolean(stream.match(/^[?!]?\s*\(/, false))
-  const callOrName = (name: string, isCalled: boolean, otherwise: string | null): string | null => {
-    if (isCalled) return /^[A-Z][a-z0-9]/.test(name) ? 'typeName' : 'variableName.function'
-    return /^[A-Z]/.test(name) ? 'typeName' : otherwise
-  }
+  const typeOrPlain = (stream: StringStream, name: string): string | null =>
+    /^[A-Z]/.test(name) && !stream.match(/^\s*\(/, false) ? 'typeName' : null
   return {
     name: 'swift',
     startState: (indent) => ({ base: base.startState ? base.startState(indent) : ({} as S), afterDot: false, keyword: null }),
@@ -282,17 +317,19 @@ function treeSitterLikeSwift<S>(base: StreamParser<S>): StreamParser<SwiftState<
         case 'atom':
         case 'type':
         case 'def': {
-          if (afterDot) return callOrName(text.replace(/`/g, ''), called(stream), null)
+          if (afterDot) return typeOrPlain(stream, text.replace(/`/g, ''))
           if (style === 'keyword') {
             state.keyword = text
             if (SWIFT_TYPE_WORDS.has(text)) return 'typeName'
-            if (!SWIFT_PLAIN_WORDS.has(text)) return 'keyword'
-            return called(stream) && text !== 'init' ? 'variableName.function' : null
+            return SWIFT_PLAIN_WORDS.has(text) ? null : 'keyword'
           }
           if (style === 'atom') return text === '_' ? null : 'keyword'
           if (style === 'type') return 'typeName'
-          if (style === 'def') return state.keyword === 'func' ? 'variableName.function' : null
-          return callOrName(text, called(stream), null)
+          if (style === 'def') {
+            if (state.keyword === 'func') return 'variableName.function'
+            return state.keyword !== null && SWIFT_TYPE_KEYWORDS.has(state.keyword) ? 'typeName' : null
+          }
+          return typeOrPlain(stream, text)
         }
         case 'attribute':
           return SWIFT_KEYWORD_ATTRIBUTES.has(text) ? 'keyword' : 'attribute'
@@ -469,10 +506,8 @@ function markdownCodeLanguages(): LanguageDescription[] {
   return codeLanguagesCache
 }
 
-/// The token colours of `SyntaxHighlighter.color(for:)`, by the capture
-/// mapping of `TreeSitterHighlighter.kind(of:in:)`; the classes are styled
-/// in CodeEditor.module.css.
-const codeHighlighter = tagHighlighter([
+/** What every language colours alike; the classes are styled in CodeEditor.module.css. */
+const COMMON_TOKENS = [
   { tag: tags.comment, class: 'ctx-tok-comment' },
   {
     tag: [tags.string, tags.character, tags.escape, tags.regexp, tags.attributeValue, tags.url, tags.link, tags.monospace],
@@ -483,41 +518,89 @@ const codeHighlighter = tagHighlighter([
     class: 'ctx-tok-keyword',
   },
   { tag: tags.number, class: 'ctx-tok-number' },
-  // Not `namespace`: Rust's lower-case path segments (`std::`) stay plain like
-  // tree-sitter-rust's; capitalised ones are coloured by `namingConventions`.
+  // Not `namespace`: Rust's lower-case path segments (`std::`) stay plain.
   { tag: [tags.typeName, tags.className], class: 'ctx-tok-type' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName], class: 'ctx-tok-function' },
-  { tag: [tags.propertyName, tags.attributeName, tags.labelName, tags.meta], class: 'ctx-tok-key' },
   { tag: tags.inserted, class: 'ctx-tok-diff-added' },
   { tag: tags.deleted, class: 'ctx-tok-diff-removed' },
-])
+]
+
+/** The top nodes of the programming languages' grammars. */
+const PROGRAM_NODES = new Set(['Script', 'SourceFile', 'Program'])
+
+/** Markup, data and shell: keys and commands are what there is to tell apart. */
+const markupHighlighter = tagHighlighter(
+  [
+    ...COMMON_TOKENS,
+    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName], class: 'ctx-tok-function' },
+    { tag: [tags.propertyName, tags.attributeName, tags.labelName, tags.meta], class: 'ctx-tok-key' },
+  ],
+  { scope: (node) => !PROGRAM_NODES.has(node.name) },
+)
+
+/// In a programming language colour is for keywords, literals, types and the
+/// names of functions where they are defined. Calls and properties, most of
+/// any code, stay in the text's colour (`TreeSitterHighlighter.codeKind`).
+const programHighlighter = tagHighlighter(
+  [
+    ...COMMON_TOKENS,
+    { tag: [tags.function(tags.definition(tags.variableName)), tags.macroName], class: 'ctx-tok-function' },
+    { tag: [tags.attributeName, tags.meta], class: 'ctx-tok-key' },
+  ],
+  { scope: (node) => PROGRAM_NODES.has(node.name) },
+)
 
 // MARK: - Naming conventions
 
-/// What tree-sitter's queries colour by the name alone and the Lezer
-/// grammars leave plain: in the Python, JavaScript / TypeScript and Rust
-/// grammars a capitalised identifier is a type or constructor (`PRODUCTS`,
-/// `None`, `ExitCode`, `Math`; the all-caps constant capture is unmapped, so
-/// it does not undo that), a call keeps the function colour; JavaScript's
-/// `console` / `window` / `document` / `module` / `arguments` are builtins
-/// (keyword colour); a Rust lifetime is a label (the key colour); a
-/// Markdown heading's `#` marks are punctuation (plain) in its title colour.
+/// What the macOS editor's grammars tell by a name or its place and the
+/// Lezer ones leave plain: a capitalised identifier is a type or constructor
+/// (`PRODUCTS`, `None`, `Math`), also where it is called; JavaScript's
+/// `console` / `window` / `document` / `module` / `arguments` are keywords; a
+/// method's name and a variable that holds a function are function
+/// definitions; an escape has its string's colour; Rust's `!` inside a macro's
+/// arguments, Go's pointer `*` and a Markdown heading's `#` marks are plain.
+const JAVASCRIPT_NAMES = new Set(['VariableName', 'VariableDefinition', 'PropertyDefinition', 'PrivatePropertyDefinition'])
 const CONVENTION_NODES: Partial<Record<LanguageKey, ReadonlySet<string>>> = {
   markdown: new Set(['HeaderMark']),
-  python: new Set(['VariableName']),
-  javascript: new Set(['VariableName', 'VariableDefinition']),
-  jsx: new Set(['VariableName', 'VariableDefinition']),
-  typescript: new Set(['VariableName', 'VariableDefinition']),
-  tsx: new Set(['VariableName', 'VariableDefinition']),
-  rust: new Set(['Identifier', 'ScopeIdentifier', 'BoundIdentifier', 'Lifetime']),
+  python: new Set(['VariableName', 'Escape']),
+  javascript: JAVASCRIPT_NAMES,
+  jsx: JAVASCRIPT_NAMES,
+  typescript: JAVASCRIPT_NAMES,
+  tsx: JAVASCRIPT_NAMES,
+  rust: new Set(['Identifier', 'ScopeIdentifier', 'BoundIdentifier', 'Escape', '!']),
+  go: new Set(['FieldName', '*']),
+  java: new Set(['Identifier', 'Definition']),
 }
 const JAVASCRIPT_BUILTINS = new Set(['arguments', 'module', 'console', 'window', 'document'])
-/** Parents whose identifier child is a name with its own colour (a function, a class, a macro). */
-const DEFINITION_PARENTS = new Set(['FunctionItem', 'FunctionDeclaration', 'FunctionDefinition', 'ClassDeclaration', 'ClassDefinition', 'MacroInvocation'])
+/** Parents whose identifier child is a function's or macro's name, with its own colour. */
+const DEFINITION_PARENTS = new Set(['FunctionItem', 'FunctionDeclaration', 'FunctionDefinition', 'MacroInvocation'])
 const typeMark = Decoration.mark({ class: 'ctx-tok-type' })
 const keywordMark = Decoration.mark({ class: 'ctx-tok-keyword' })
-const keyMark = Decoration.mark({ class: 'ctx-tok-key' })
+const functionMark = Decoration.mark({ class: 'ctx-tok-function' })
+const stringMark = Decoration.mark({ class: 'ctx-tok-string' })
 const plainMark = Decoration.mark({ class: 'ctx-tok-plain' })
+
+type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
+
+/** Whether the name at `node` is that of a method, or of a variable or property a function is put in. */
+function namesFunction(node: SyntaxNode): boolean {
+  const parent = node.parent
+  switch (parent?.name) {
+    case 'MethodDeclaration':
+    case 'MethodDecl':
+      return true
+    case 'Property':
+      if (parent.getChild('ParamList')) return true
+      break
+    case 'VariableDeclaration':
+    case 'PropertyDeclaration':
+      break
+    default:
+      return false
+  }
+  let value = node.nextSibling
+  while (value && (value.name === 'TypeAnnotation' || value.name === 'Equals' || value.name === ':')) value = value.nextSibling
+  return value?.name === 'ArrowFunction' || value?.name === 'FunctionExpression'
+}
 
 function namingConventions(language: () => LanguageKey | null): Extension {
   const build = (view: EditorView): DecorationSet => {
@@ -536,18 +619,26 @@ function namingConventions(language: () => LanguageKey | null): Extension {
           // word and the lines after it, which must keep their own colours.
           if (node.to - node.from > 128) return
           const text = view.state.sliceDoc(node.from, node.to)
-          if (node.name === 'Lifetime' || node.name === 'HeaderMark') {
-            if (/^(?:'[A-Za-z_]\w*|#{1,6})$/.test(text)) builder.add(node.from, node.to, node.name === 'Lifetime' ? keyMark : plainMark)
+          if (node.name === 'HeaderMark') {
+            if (/^#{1,6}$/.test(text)) builder.add(node.from, node.to, plainMark)
             return false
           }
-          if (!/^[A-Za-z_$][\w$]*$/.test(text)) return
+          if (node.name === 'Escape' || node.name === '!' || node.name === '*') {
+            if (node.name === 'Escape') builder.add(node.from, node.to, stringMark)
+            else if (node.node.parent?.name !== 'MacroInvocation') builder.add(node.from, node.to, plainMark)
+            return
+          }
+          if (!/^#?[A-Za-z_$][\w$]*$/.test(text)) return
+          if (namesFunction(node.node)) {
+            builder.add(node.from, node.to, functionMark)
+            return
+          }
+          if (node.name === 'FieldName' || node.name.endsWith('PropertyDefinition')) return
           const parent = node.node.parent
           if (parent && DEFINITION_PARENTS.has(parent.name)) return
-          // The callee keeps the function colour.
-          if (parent && parent.name === 'CallExpression' && parent.from === node.from) return
           const first = text.charCodeAt(0)
           if (first >= 0x41 && first <= 0x5a) builder.add(node.from, node.to, typeMark)
-          else if (key !== 'python' && key !== 'rust' && JAVASCRIPT_BUILTINS.has(text)) builder.add(node.from, node.to, keywordMark)
+          else if (names === JAVASCRIPT_NAMES && JAVASCRIPT_BUILTINS.has(text)) builder.add(node.from, node.to, keywordMark)
         },
       })
     }
@@ -571,6 +662,41 @@ function namingConventions(language: () => LanguageKey | null): Extension {
   )
   return Prec.highest(plugin)
 }
+
+// MARK: - Current line
+
+const currentLine = Decoration.line({ class: 'ctx-current-line' })
+const currentLineNumber = new (class extends GutterMarker {
+  override elementClass = 'ctx-current-line'
+})()
+
+/** The band behind the line the caret is on, across the gutter; none while text is selected. */
+const currentLineBand: Extension = [
+  EditorView.decorations.compute(['selection', 'doc'], (state) => {
+    const { empty, head } = state.selection.main
+    return empty ? Decoration.set(currentLine.range(state.doc.lineAt(head).from)) : Decoration.none
+  }),
+  gutterLineClass.compute(['selection', 'doc'], (state) => {
+    const { empty, head } = state.selection.main
+    return empty ? RangeSet.of(currentLineNumber.range(state.doc.lineAt(head).from)) : RangeSet.empty
+  }),
+]
+
+// MARK: - Find indicator
+
+const flashMark = Decoration.mark({ class: 'ctx-find-flash' })
+const setFlash = StateEffect.define<{ from: number; to: number } | null>()
+
+/** The flash over a match that was just opened. */
+const flashField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    if (tr.docChanged) return Decoration.none
+    for (const effect of tr.effects) if (effect.is(setFlash)) return effect.value ? Decoration.set(flashMark.range(effect.value.from, effect.value.to)) : Decoration.none
+    return value
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
 
 // MARK: - Typed character (shouldChangeTextIn)
 
@@ -626,9 +752,15 @@ const insertNewlineKeepingIndent: Command = (view) => {
 
 // MARK: - Controller (`CodeEditor.Coordinator`)
 
-const MONO_FONT_SIZE = 12.5
-/** `ScrollView` / the gutter follow `Theme.Font.nsMono`. */
 const SYMBOL_LOOKUP_DELAY_MS = 250
+/** The width of a digit of the line numbers: 12.5 px Geist Mono. */
+const DIGIT_WIDTH = 7.5
+/** The numbers' trailing edge; five digits fit before it moves. */
+const NUMBER_EDGE = 44
+/** Longer than `ctx-find-flash` runs. */
+const FLASH_MS = 1000
+/** A commit made in a terminal is looked for at most this often. */
+const GIT_LOOK_MS = 2000
 
 /** `definitionPattern`: `fn name`, `class Name`, `let name`, … with their modifiers. */
 const DEFINITION_PATTERN = new RegExp(
@@ -643,30 +775,33 @@ const DEFINITION_PATTERN = new RegExp(
  * The Coordinator of `CodeEditor`: owns the `EditorView`, takes the
  * document's text over when it is replaced from outside (`revision`),
  * feeds edits back (`document.edited`), schedules `lsp/change` and auto
- * save, underlines diagnostics, tracks the caret for the status bar and
- * drives the completion popup.
+ * save, underlines diagnostics, tracks the caret for the status bar, marks
+ * what changed since the last commit and drives the completion popup.
  */
 class EditorController {
   readonly view: EditorView
   private readonly host: HTMLElement
   private readonly project: ProjectState
   private readonly document: EditorDocument
-  private readonly publishPanel: (snapshot: PanelSnapshot | null) => void
+  private readonly output: EditorOutput
+  private readonly tracker: ChangeTracker
   private readonly session: CompletionSession
   private readonly editable = new Compartment()
   private readonly languageCompartment = new Compartment()
-  private readonly indentCompartment = new Compartment()
-  private unsubscribe: () => void
-  private unregisterFind: () => void
+  private readonly cleanup: (() => void)[]
   private destroyed = false
+  /** The view has its place: a line that was asked for, where it was left, or the start. */
+  private placed = false
 
   private appliedRevision: number
   private appliedDiagnostics: LspDiagnostic[] = []
   private appliedTruncated: boolean
   private appliedLanguage: LanguageKey | null
-  /** "\t", "  " or "    ", from the file's own indentation. */
-  private indent = '    '
-  private rulerDigits = 0
+  private numberEdge = 0
+  /** Where the text is scrolled to; by the time `destroy` runs it is out of the page and says 0. */
+  private scroll = { scrollTop: 0, scrollLeft: 0 }
+  private lastGitLook = 0
+  private flashTimer: ReturnType<typeof setTimeout> | null = null
   private panel: PanelSnapshot | null = null
   private revealQueued = false
 
@@ -680,44 +815,68 @@ class EditorController {
   private bufferScanStamp = 0
   private bufferScanDirty = true
 
-  constructor(host: HTMLElement, project: ProjectState, document: EditorDocument, publishPanel: (snapshot: PanelSnapshot | null) => void) {
+  constructor(host: HTMLElement, project: ProjectState, document: EditorDocument, output: EditorOutput) {
     this.host = host
     this.project = project
     this.document = document
-    this.publishPanel = publishPanel
+    this.output = output
     this.session = new CompletionSession(this.completionHost())
+    this.tracker = new ChangeTracker(document, () => {
+      if (!this.destroyed) showChanges(this.view, this.tracker.changes)
+    })
     this.appliedRevision = document.revision
     this.appliedTruncated = document.truncated
     this.appliedLanguage = languageKey(document.path, document.language)
-    this.indent = detectIndent(document.text)
-    this.view = new EditorView({ parent: host, state: this.createState(document.text, 0) })
-    this.updateRulerWidth()
+    this.updateNumberEdge(document.text.split('\n').length)
+    this.view = new EditorView({ parent: host, state: this.createState(document.text, null) })
     this.applyLanguage()
     this.applyDiagnostics(document.diagnostics)
-    this.updateCursor()
-    this.unsubscribe = document.subscribe(() => this.documentChanged())
-    // ⌘F / Ctrl+F anywhere on the Editor tab: the text takes the focus and
-    // the find bar opens over it (with the selection as its query).
-    this.unregisterFind = registerEditorFind(() => {
-      if (this.destroyed) return
-      this.view.focus()
-      openSearchPanel(this.view)
-    })
+    // Looked up again where the cursor lands.
+    if (document.cursorSymbol !== null || document.cursorHover !== null) {
+      document.update((d) => {
+        d.cursorSymbol = null
+        d.cursorHover = null
+      })
+    }
+    const onWindowFocus = () => this.lookAtGit()
+    window.addEventListener('focus', onWindowFocus)
+    const { scrollDOM } = this.view
+    scrollDOM.addEventListener('scroll', () => (this.scroll = { scrollTop: scrollDOM.scrollTop, scrollLeft: scrollDOM.scrollLeft }), { passive: true })
+    this.cleanup = [
+      () => window.removeEventListener('focus', onWindowFocus),
+      document.subscribe(() => this.documentChanged()),
+      registerEditorFocus(() => this.view.focus()),
+      // ⌘F / Ctrl+F anywhere on the Editor tab: the text takes the focus and
+      // the find bar opens over it (with the selection as its query).
+      registerEditorFind(() => {
+        this.view.focus()
+        openSearchPanel(this.view)
+      }),
+    ]
     requestAnimationFrame(() => {
       if (this.destroyed) return
       this.view.focus()
-      this.revealPendingLine()
+      this.takePlace()
     })
   }
 
   destroy(): void {
+    if (this.placed) {
+      this.document.place = { selection: this.view.state.selection.toJSON(), ...this.scroll }
+    }
     this.destroyed = true
-    this.unsubscribe()
-    this.unregisterFind()
+    for (const undo of this.cleanup) undo()
+    this.tracker.dispose()
     this.session.dismiss()
     this.symbolGeneration += 1
     if (this.symbolTimer !== null) clearTimeout(this.symbolTimer)
+    if (this.flashTimer !== null) clearTimeout(this.flashTimer)
     this.view.destroy()
+  }
+
+  /** The committed text the marks compare with. */
+  get committed(): TextLines | null {
+    return this.tracker.committed?.lines ?? null
   }
 
   /** A click on a popup row: select it and insert it. */
@@ -729,7 +888,7 @@ class EditorController {
 
   // MARK: State
 
-  private createState(text: string, caret: number): EditorState {
+  private createState(text: string, caret: number | null): EditorState {
     const truncated = this.document.truncated
     const state = EditorState.create({
       doc: text,
@@ -738,13 +897,17 @@ class EditorController {
         EditorState.lineSeparator.of(text.includes('\r\n') ? '\r\n' : '\n'),
         EditorView.clipboardInputFilter.of((input, current) => input.replace(/\r\n|\r|\n/g, current.lineBreak)),
         lineNumbers(),
+        changeMarks(this.output.marks),
+        currentLineBand,
+        flashField,
         history(),
         drawSelection(),
         dropCursor(),
         EditorState.tabSize.of(4),
-        this.indentCompartment.of(indentUnit.of(this.indent)),
+        indentUnit.of(this.document.indentUnit),
         this.languageCompartment.of(this.appliedLanguage !== null ? (loadedLanguages.get(this.appliedLanguage) ?? []) : []),
-        syntaxHighlighting(codeHighlighter),
+        syntaxHighlighting(markupHighlighter),
+        syntaxHighlighting(programHighlighter),
         namingConventions(() => this.appliedLanguage),
         this.editable.of(this.editableExtension(truncated)),
         search({ top: true, createPanel: createFindPanel }),
@@ -774,11 +937,14 @@ class EditorController {
         ]),
         lastTypedField,
         EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': this.document.name }),
-        EditorView.domEventHandlers({ mousedown: (event, view) => this.mouseDown(event, view) }),
+        EditorView.domEventHandlers({
+          mousedown: (event, view) => this.mouseDown(event, view),
+          focus: () => this.lookAtGit(),
+        }),
         EditorView.updateListener.of((update) => this.updated(update)),
       ],
     })
-    if (caret === 0) return state
+    if (caret === null) return state
     return state.update({ selection: { anchor: Math.min(caret, state.doc.length) } }).state
   }
 
@@ -820,7 +986,7 @@ class EditorController {
       this.revealQueued = true
       requestAnimationFrame(() => {
         this.revealQueued = false
-        if (!this.destroyed) this.revealPendingLine()
+        if (!this.destroyed && this.placed) this.revealPendingLine()
       })
     }
   }
@@ -830,20 +996,42 @@ class EditorController {
   private replaceText(text: string): void {
     const caret = this.view.state.selection.main.head
     const scroll = this.view.scrollSnapshot()
-    this.indent = detectIndent(text)
     this.view.setState(this.createState(text, caret))
     this.view.dispatch({ effects: scroll })
     this.bufferScanDirty = true
-    this.updateRulerWidth()
+    this.updateNumberEdge(this.view.state.doc.lines)
+    this.tracker.textChanged({ wait: false })
+    showChanges(this.view, this.tracker.changes)
     this.applyDiagnostics(this.document.diagnostics)
     this.updateCursor()
     this.lastSymbolWord = null
     this.scheduleSymbolLookup()
   }
 
+  /** The line that was asked for, else where the document was left, else the start of the text. */
+  private takePlace(): void {
+    this.placed = true
+    const { document, view } = this
+    const place = document.place
+    document.place = null
+    if (document.pendingLine !== null) {
+      this.revealPendingLine()
+      return
+    }
+    if (place) {
+      const selection = restoredSelection(place.selection, view.state.doc.length)
+      if (selection) view.dispatch({ selection })
+      // Asks for a layout: until then the text has no height to scroll in.
+      view.coordsAtPos(0)
+      view.scrollDOM.scrollTo(place.scrollLeft, place.scrollTop)
+    }
+    this.updateCursor()
+    this.scheduleSymbolLookup()
+  }
+
   /// `revealPendingLine()`: the caret to the start of the line, scrolled to
   /// the middle; with a pending selection (a Find in Files match) that range
-  /// of the line is selected instead.
+  /// of the line, as far as the line still holds it, is selected and flashes.
   private revealPendingLine(): void {
     const line = this.document.pendingLine
     if (line === null) return
@@ -852,17 +1040,81 @@ class EditorController {
     this.document.pendingSelection = null
     const doc = this.view.state.doc
     const target = doc.line(Math.max(1, Math.min(line, doc.lines)))
-    const start = target.from
-    // The file may have changed since the search read it: only a range that is still on the line.
-    if (match !== null && target.number === line && match.column >= 1 && match.length > 0 && start + match.column - 1 + match.length <= target.to) {
-      const from = start + match.column - 1
-      const range = EditorSelection.range(from, from + match.length)
-      this.view.dispatch({ selection: EditorSelection.create([range]), effects: EditorView.scrollIntoView(range, { y: 'center', x: 'nearest' }) })
-    } else {
-      this.view.dispatch({ selection: { anchor: start }, effects: EditorView.scrollIntoView(start, { y: 'center', x: 'start' }) })
+    const from = Math.min(target.from + Math.max(0, (match?.column ?? 1) - 1), target.to)
+    const to = Math.min(from + (match?.length ?? 0), target.to)
+    const range = EditorSelection.range(from, to)
+    this.view.scrollDOM.scrollLeft = 0
+    this.view.dispatch({
+      selection: EditorSelection.create([range]),
+      effects: [EditorView.scrollIntoView(range, { y: 'center', x: 'nearest' }), setFlash.of(to > from ? { from, to } : null)],
+    })
+    if (to > from) {
+      if (this.flashTimer !== null) clearTimeout(this.flashTimer)
+      this.flashTimer = setTimeout(() => {
+        this.flashTimer = null
+        this.view.dispatch({ effects: setFlash.of(null) })
+      }, FLASH_MS)
     }
     this.view.focus()
     this.updateCursor()
+  }
+
+  // MARK: Changes since the last commit
+
+  /** The project's git status or the file on disk changed. */
+  followGit(): void {
+    this.tracker.follow(this.project)
+  }
+
+  /// A commit made in a terminal only shows when asked for: when the window
+  /// or the text gets the focus back.
+  private lookAtGit(): void {
+    if (!this.project.isGitRepository || Date.now() - this.lastGitLook <= GIT_LOOK_MS) return
+    this.lastGitLook = Date.now()
+    useApp.getState().scheduleGitRefresh(this.project)
+  }
+
+  openMenu(clicked: LineChange, position: { x: number; y: number }): void {
+    // Right after a keystroke the marks may lag behind the text.
+    this.tracker.compareNow()
+    const changes = this.tracker.changes
+    const change =
+      changes.find((candidate) => lineChangesEqual([candidate], [clicked])) ??
+      changes.find(({ lines }) => lines.start < clicked.lines.end && clicked.lines.start < lines.end)
+    if (change) this.output.menu({ change, several: changes.length > 1, position })
+  }
+
+  /** The next or previous one, around the ends of the file. */
+  goToChange(from: LineChange, step: 1 | -1): void {
+    this.tracker.compareNow()
+    const changes = this.tracker.changes
+    const index = changes.findIndex((candidate) => lineChangesEqual([candidate], [from]))
+    const next = index < 0 ? undefined : changes[(index + step + changes.length) % changes.length]
+    if (!next) return
+    this.document.pendingLine = next.lines.start + 1
+    this.revealPendingLine()
+  }
+
+  /** Puts the committed lines back; undo brings the change back. */
+  undoChange(change: LineChange): void {
+    this.tracker.compareNow()
+    const committed = this.committed
+    const { state } = this.view
+    // The text may have been replaced while the menu was open.
+    if (committed === null || state.readOnly || !this.tracker.changes.some((candidate) => lineChangesEqual([candidate], [change]))) return
+    const text = this.document.text
+    const edit = undoLineChange(change, new TextLines(text), committed)
+    // CodeMirror counts any line break as one character.
+    const position = (offset: number) => (state.lineBreak === '\r\n' ? offset - text.slice(0, offset).split('\r\n').length + 1 : offset)
+    const from = position(edit.from)
+    this.view.dispatch({
+      changes: { from, to: position(edit.to), insert: edit.insert },
+      selection: { anchor: from },
+      annotations: isolateHistory.of('full'),
+      scrollIntoView: true,
+    })
+    this.tracker.compareNow()
+    this.view.focus()
   }
 
   // MARK: Edits (textDidChange / textViewDidChangeSelection)
@@ -871,7 +1123,11 @@ class EditorController {
     if (update.docChanged) {
       this.document.edited(update.state.sliceDoc())
       this.bufferScanDirty = true
-      this.updateRulerWidth()
+      this.updateNumberEdge(update.state.doc.lines)
+      const before = update.startState.doc
+      let start = before.length
+      update.changes.iterChangedRanges((from) => (start = Math.min(start, from)))
+      this.tracker.textChanged({ line: before.lineAt(start).number - 1, inserted: update.state.doc.lines - before.lines })
       scheduleLanguageServerSync(this.document, this.project)
       scheduleAutoSave(this.document, this.project)
     }
@@ -885,7 +1141,7 @@ class EditorController {
   /** ⇥: the file's indent unit in place of the selection. */
   private insertIndent(view: EditorView): boolean {
     if (view.state.readOnly) return false
-    view.dispatch(view.state.replaceSelection(this.indent), { scrollIntoView: true, userEvent: 'input' })
+    view.dispatch(view.state.replaceSelection(this.document.indentUnit), { scrollIntoView: true, userEvent: 'input' })
     return true
   }
 
@@ -912,15 +1168,13 @@ class EditorController {
     return true
   }
 
-  // MARK: Ruler
+  // MARK: Gutter
 
-  /// `LineNumberRuler.invalidateLines()`'s thickness: digits × (font size ×
-  /// 0.62) + 20, at least two digits.
-  private updateRulerWidth(): void {
-    const digits = Math.max(2, String(this.view.state.doc.lines).length)
-    if (digits === this.rulerDigits) return
-    this.rulerDigits = digits
-    this.host.style.setProperty('--ruler-width', `${digits * MONO_FONT_SIZE * 0.62 + 20}px`)
+  private updateNumberEdge(lines: number): void {
+    const edge = Math.max(NUMBER_EDGE, Math.ceil(String(lines).length * DIGIT_WIDTH) + 6)
+    if (edge === this.numberEdge) return
+    this.numberEdge = edge
+    this.host.style.setProperty('--number-edge', `${edge}px`)
   }
 
   // MARK: Diagnostics
@@ -1159,7 +1413,7 @@ class EditorController {
   private setPanel(snapshot: PanelSnapshot | null): void {
     if (snapshot === null && this.panel === null) return
     this.panel = snapshot
-    this.publishPanel(snapshot)
+    this.output.panel(snapshot)
   }
 
   // MARK: Text helpers
@@ -1206,23 +1460,14 @@ function isIdentifier(code: number): boolean {
   return isIdentifierStart(code) || (code >= 0x30 && code <= 0x39)
 }
 
-/** `detectIndent(in:)`: a tab when the first indented line uses one, else its space count (2 or 4). */
-function detectIndent(text: string): string {
-  let lineStart = 0
-  let seen = 0
-  while (lineStart < text.length && seen < 400) {
-    let lineEnd = text.indexOf('\n', lineStart)
-    if (lineEnd < 0) lineEnd = text.length
-    if (lineEnd > lineStart) {
-      seen += 1
-      if (text.charCodeAt(lineStart) === 0x09) return '\t'
-      let spaces = 0
-      while (lineStart + spaces < lineEnd && text.charCodeAt(lineStart + spaces) === 0x20) spaces += 1
-      if (spaces > 0) return spaces === 2 || spaces === 3 ? '  ' : '    '
-    }
-    lineStart = lineEnd + 1
+/** A remembered selection as far as the text still has it; null when it cannot be read. */
+function restoredSelection(json: unknown, length: number): EditorSelection | null {
+  try {
+    const { main } = EditorSelection.fromJSON(json)
+    return EditorSelection.single(Math.min(main.anchor, length), Math.min(main.head, length))
+  } catch {
+    return null
   }
-  return '    '
 }
 
 /** `firstHoverLine(_:)`: the signature line of a hover, the first non-empty line that is not a fence. */

@@ -1,8 +1,9 @@
 /*
  * Global styles: reset, body font, scrollbars, selection, focus ring.
- * Mirrors what the macOS app gets for free from AppKit (system font,
- * overlay scrollers, accent selection) on top of the tokens in tokens.css.
+ * Mirrors what the macOS app gets for free from AppKit (overlay
+ * scrollers, accent selection) on top of the tokens in tokens.css.
  */
+@import "./fonts.css";
 @import "./tokens.css";
 
 *,
@@ -234,7 +235,21 @@ hr {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: var(--space-4);
+  /* With the border, the 16 pt of `.card()`. */
+  padding: calc(var(--space-4) - 1px);
+}
+
+/* `.chatCard()` (ChatCard.swift): a white card on the page, with `-raised`
+   for the soft shadow some of them have. */
+.chat-card,
+.chat-card-raised {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.chat-card-raised {
+  box-shadow: var(--shadow-card);
 }
 
 /* `.hoverHighlight(radius: 8)`: surface-raised rounded background on hover. */

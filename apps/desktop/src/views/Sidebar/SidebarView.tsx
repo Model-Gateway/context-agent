@@ -2,17 +2,18 @@ import { useMemo, useState } from 'react'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Button } from '../../components/Button'
 import { IconButton } from '../../components/IconButton'
-import { MiddleTruncate } from '../../components/MiddleTruncate'
+import { MenuButton, type MenuItem } from '../../components/Menu'
 import { Tooltip } from '../../components/Tooltip'
 import { usePref } from '../../models/preferences'
 import { lastPathComponent, pinnedRecentProjects, RecentProjects } from '../../models/recentProject'
 import type { Unseen } from '../../models/reducer'
-import { restoreRank, useApp, type AppStore } from '../../state/app'
+import { isProjectTab, restoreRank, useApp, type AppStore } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import type { ProjectState } from '../../state/project'
 import { hiddenWorktrees, isCollapsed, parentProject, pendingProjectPaths, pendingProjectPathsOn, selectedProject, topLevelProjects, visibleWorktrees, worktreesOf } from '../../state/selectors'
-import { useGateway } from '../../state/gateway'
+import { useGateway, type GatewayStore } from '../../state/gateway'
 import { Icon } from '../../theme/icons'
+import { SETTINGS_TABS, settingsTabTitle } from '../Settings/SettingsView'
 import { RemoteHostsSection } from './HostRows'
 import { NavRow, OpeningProjectRow, PinnedRecentRow, ProjectRow, SessionRow, SessionRowsSkeleton, SidebarSectionHeader, WorktreeRow, type SessionIndicator } from './SidebarRows'
 import styles from './SidebarView.module.css'
@@ -45,14 +46,16 @@ export function SidebarView() {
 
 // MARK: - Navigation
 
-/** Welcome · New chat · Projects · Apps (Changes and Project live in the top bar's tabs only). */
+/// New chat · Projects · Apps (Changes and Project live in the top bar's tabs
+/// only). The start screen comes first while no project is open; with one it
+/// is in the account row's menu.
 function Navigation() {
   const sidebarItem = useApp((state) => state.sidebarItem)
   const hasProject = useApp((state) => selectedProject(state) !== null)
   const newChatSelected = useApp((state) => state.sidebarItem === 'chat' && state.selectedSessionId === null)
   return (
     <div className={styles.navigation}>
-      <NavRow icon="welcome" title="Welcome" isSelected={sidebarItem === 'welcome'} onSelect={selectWelcome} />
+      {hasProject ? null : <NavRow icon="welcome" title="Welcome" isSelected={sidebarItem === 'welcome'} onSelect={selectWelcome} />}
       <NavRow icon="newChat" title="New chat" isSelected={newChatSelected && hasProject} isEnabled={hasProject} onSelect={newChat} />
       <NavRow icon="projects" title="Projects" isSelected={sidebarItem === 'projects'} onSelect={selectProjects} />
       <NavRow icon="apps" title="Apps" isSelected={sidebarItem === 'apps'} onSelect={selectApps} />
@@ -255,11 +258,17 @@ function indicatorKey(indicator: SessionIndicator): string {
   return `u:${indicator.tint}:${indicator.label}`
 }
 
+/// The chat whose row is lit: also while its project's other tabs are up,
+/// but not on Projects, Apps…
+function shownSessionId(state: AppStore): string | null {
+  return isProjectTab(state.sidebarItem) ? state.selectedSessionId : null
+}
+
 /// Everything the Chats section draws, as one string (see `projectsSignature`).
 function chatsSignature(state: AppStore): string {
   const project = selectedProject(state)
   if (!project) return `none:${pendingProjectPaths(state).length > 0}`
-  const parts = [project.id, state.selectedSessionId ?? '', `${project.sessionsLoading}`, project.sessionsError ?? '']
+  const parts = [project.id, shownSessionId(state) ?? '', `${project.sessionsLoading}`, project.sessionsError ?? '']
   for (const session of project.sessions) {
     const running = project.isRunningSession(session.id)
     parts.push(`${session.id}:${session.title}:${session.updated_at}:${running}:${indicatorKey(sessionIndicator(project.existingChat(session.id), running))}`)
@@ -275,7 +284,7 @@ function ChatsSection() {
   const content = useMemo(() => {
     const state = useApp.getState()
     const project = selectedProject(state)
-    return { project, selectedSessionId: state.selectedSessionId, pending: pendingProjectPaths(state).length > 0 }
+    return { project, selectedSessionId: shownSessionId(state), pending: pendingProjectPaths(state).length > 0 }
   }, [signature])
 
   const { project, selectedSessionId, pending } = content
@@ -355,49 +364,59 @@ function SessionsError({ error, project }: { error: string; project: ProjectStat
 
 // MARK: - Account button
 
-/// `AccountButton`: the bottom-left "Sign in with ModelGateway · Optional"
-/// (ARCHITECTURE.md "Account"): opens the profile page (Account and the
-/// settings tabs) on its last tab; signed out and landing on Account, it
-/// also starts the device sign-in. Signed in it shows the account's
-/// initial, name and balance.
+function accountTitle(gateway: GatewayStore): string {
+  return gateway.name ?? (gateway.isSigningIn ? 'Signing in…' : 'Sign in')
+}
+
+function accountSubtitle(gateway: GatewayStore): string {
+  if (gateway.isSignedIn) return `${gateway.balanceText ?? ''} credit`
+  if (gateway.flow?.kind === 'waiting') return 'Approve in your browser'
+  return gateway.isSigningIn ? 'Contacting ModelGateway…' : 'With ModelGateway'
+}
+
+/// `AccountButton`: the bottom-left "Sign in · With ModelGateway": opens the
+/// profile page (Account and the settings tabs) on its last tab; signed out
+/// and landing on Account, it also starts the device sign-in. Signed in it
+/// shows the account's initial, name and balance. The "…" at its right goes
+/// straight to one of the settings tabs.
 function AccountButton() {
   const selected = useApp((state) => state.sidebarItem === 'account')
-  const title = useGateway((state) => state.title)
-  const subtitle = useGateway((state) => state.subtitle)
-  const help = useGateway((state) => state.help)
+  const title = useGateway(accountTitle)
+  const subtitle = useGateway(accountSubtitle)
+  const signedIn = useGateway((state) => state.isSignedIn)
   const initial = useGateway((state) => state.initial)
   const signingIn = useGateway((state) => state.isSigningIn)
-  const [hovering, setHovering] = useState(false)
   return (
-    <Tooltip content={help}>
-      <button
-        type="button"
-        className={[styles.account, selected || hovering ? styles.accountHighlighted : ''].filter(Boolean).join(' ')}
-        aria-label={`${title}. ${subtitle}`}
-        aria-current={selected ? 'page' : undefined}
-        onClick={() => useGateway.getState().openAccount()}
-        onPointerEnter={() => setHovering(true)}
-        onPointerLeave={() => setHovering(false)}
-      >
-        {initial !== null ? (
-          <span className={styles.avatar} aria-hidden="true">
-            {initial}
+    <div className={[styles.account, selected ? styles.accountSelected : ''].filter(Boolean).join(' ')}>
+      <Tooltip content={signedIn ? 'ModelGateway account, usage and settings' : 'Account and settings'}>
+        <button type="button" className={styles.accountButton} aria-label={`${title}. ${subtitle}`} aria-current={selected ? 'page' : undefined} onClick={() => useGateway.getState().openAccount()}>
+          {initial !== null ? (
+            <span className={styles.avatar} aria-hidden="true">
+              {initial}
+            </span>
+          ) : (
+            <span className={styles.avatarIcon} aria-hidden="true">
+              <Icon name="account" size={18} />
+            </span>
+          )}
+          <span className={styles.accountText}>
+            <span className={styles.accountTitle}>{title}</span>
+            <span className={styles.accountSubtitle}>{subtitle}</span>
           </span>
-        ) : (
-          <span className={styles.avatarIcon} aria-hidden="true">
-            <Icon name="account" size={17.5} strokeWidth={1.6} />
-          </span>
-        )}
-        <span className={styles.accountText}>
-          <span className={styles.accountTitle}>{title}</span>
-          <MiddleTruncate text={subtitle} className={styles.accountSubtitle} />
-        </span>
-        {signingIn ? (
-          <BrailleSpinner size={10} tint="var(--text-secondary)" />
-        ) : (
-          <Icon name="chevronRight" size={11.5} strokeWidth={2.5} className={styles.accountChevron} />
-        )}
-      </button>
-    </Tooltip>
+          {signingIn ? <BrailleSpinner size={10} tint="var(--text-secondary)" /> : null}
+        </button>
+      </Tooltip>
+      <MenuButton className={styles.accountMenu} items={accountMenu} placement="above" align="end" help="Account and settings" aria-label="Account and settings menu">
+        <Icon name="more" size={13} />
+      </MenuButton>
+    </div>
   )
+}
+
+function accountMenu(): MenuItem[] {
+  return [
+    ...SETTINGS_TABS.map((tab): MenuItem => ({ label: settingsTabTitle(tab), onSelect: () => useApp.getState().openSettings(tab) })),
+    { type: 'separator' },
+    { label: 'Welcome screen', onSelect: selectWelcome },
+  ]
 }

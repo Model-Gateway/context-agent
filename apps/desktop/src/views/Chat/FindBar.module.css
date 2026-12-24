@@ -1,32 +1,28 @@
-/* ChatView.swift `FindBar`: HStack(spacing: 8), 16 × 8 padding, sidebar background, hairline below. */
-
 .bar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
   padding: 8px 16px;
-  background: var(--sidebar);
+  background: var(--canvas);
 }
 
-/* The field: HStack(spacing: 6), 10 horizontal padding, 28 tall, at most 320 wide,
-   surface, 8 radius, border (border-strong while focused). */
 .field {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 0 1 320px;
   min-width: 0;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-small);
   background: var(--surface);
   transition: border-color var(--duration-hover) var(--ease-out);
 }
 
-.focused {
-  border-color: var(--border-strong);
+.field:focus-within {
+  border-color: var(--accent);
 }
 
 .searchIcon {
@@ -44,7 +40,7 @@
   color: var(--text-primary);
 }
 
-/* A plain TextField draws no focus ring: the field's border turns border-strong instead. */
+/* A plain TextField draws no focus ring: the field's border turns to the accent colour instead. */
 .input:focus-visible {
   outline: none;
 }
@@ -66,6 +62,10 @@
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.count.compact {
+  min-width: 0;
 }
 
 .spacer {

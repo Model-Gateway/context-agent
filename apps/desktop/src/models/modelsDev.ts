@@ -357,12 +357,20 @@ export class ModelsDevCatalog {
   private index: ModelsDevIndex | null = null
   private fetchedAt: number | null = null
   private loading: Promise<void> | null = null
+  /** The first load ended, with or without a catalogue. */
+  private settled = false
+  private readonly loadedLogos = new Set<string>()
   /** Labs whose logo failed to load (no retry this run). */
-  private failedLogos = new Set<string>()
+  private readonly failedLogos = new Set<string>()
 
   /** True once a catalogue (cached or fetched) is loaded. */
   get isLoaded(): boolean {
     return this.index !== null
+  }
+
+  /** Nothing is known yet, but may be in a moment: views keep room for it. */
+  get isLoading(): boolean {
+    return this.index === null && !this.settled
   }
 
   /// `load(force:)`: reads the cache the first time, then fetches when it is
@@ -378,6 +386,10 @@ export class ModelsDevCatalog {
       await task
     } finally {
       if (this.loading === task) this.loading = null
+      if (!this.settled) {
+        this.settled = true
+        bump()
+      }
     }
   }
 
@@ -431,6 +443,18 @@ export class ModelsDevCatalog {
   logo(labId: string): string | null {
     if (labId.length === 0 || this.failedLogos.has(labId)) return null
     return `https://models.dev/logos/${encodeURIComponent(labId)}.svg`
+  }
+
+  /** The logo is still on its way: views keep room for it. */
+  isLogoLoading(labId: string): boolean {
+    return labId.length > 0 && !this.loadedLogos.has(labId) && !this.failedLogos.has(labId)
+  }
+
+  /** The `<img>` for `logo(labId)` arrived. */
+  markLogoLoaded(labId: string): void {
+    if (this.loadedLogos.has(labId)) return
+    this.loadedLogos.add(labId)
+    bump()
   }
 
   /** The `<img>` for `logo(labId)` failed: no retry this run. */
@@ -508,9 +532,7 @@ export function modelsDevTokens(count: number): string {
   return `${count}`
 }
 
-/** `ModelsDevInfo.costLine`: "$2 in · $8 out per M"; null without a price. */
-export function modelsDevCostLine(info: ModelsDevInfo): string | null {
-  if (info.inputCost === null || info.outputCost === null) return null
-  const money = (value: number) => (Math.round(value) === value ? `$${Math.trunc(value)}` : `$${value.toFixed(2)}`)
-  return `${money(info.inputCost)} in · ${money(info.outputCost)} out per M`
+/** `ModelsDevInfo.money(_:)`: "$2", "$0.20". */
+export function modelsDevMoney(value: number): string {
+  return Math.round(value) === value ? `$${value}` : `$${value.toFixed(2)}`
 }

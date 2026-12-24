@@ -1,0 +1,43 @@
+.busy {
+  display: inline-flex;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* `ViewThatFits`: where the branch does not fit, the full text wraps to the
+   hidden second line and uncovers the count alone. */
+.files {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.short {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.strut {
+  flex: 0 0 0;
+  height: 16px;
+}
+
+.full {
+  position: relative;
+  flex: 0 0 auto;
+  background: var(--canvas);
+}

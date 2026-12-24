@@ -7,7 +7,7 @@ export interface SegmentedOption<T extends string> {
   value: T
   label: string
   icon?: IconName
-  /** A count capsule after the label (dirty files, unsaved documents). */
+  /** A quiet count after the label (changed files). */
   badge?: number
   /** Shown in the tooltip, spelled for the platform ("mod+1"). */
   shortcut?: string
@@ -21,22 +21,20 @@ export interface SegmentedProps<T extends string> {
   /** Shows the title on the selected pill only (narrow top bars). */
   compact?: boolean
   disabled?: boolean
-  /** 28 px pills (default) or 24 px ones for card headers (Usage: 24h · 7d · 30d · All). */
-  size?: 'regular' | 'small'
-  /** Glyph size and stroke of the option icons (default 12 px, 2.25). */
+  /** Glyph size of the option icons; 11.5 px by default. */
   iconSize?: number
+  /** @deprecated Every icon has the same weight; this does nothing. */
   iconStrokeWidth?: number
   'aria-label': string
   className?: string
 }
 
 /**
- * `TabSwitcher` / `TabPill` of the macOS DetailView and the segmented
- * pickers in card headers: pill tabs where the selected one is `surface`
- * with a hairline and a soft shadow, the others plain with a hover
- * highlight. Left / Right / Home / End move the selection.
+ * `TabSwitcher` / `TabPill` of the top bar (Chat · Changes · Project): the
+ * selected one has a grey fill, the others darken under the pointer. Left /
+ * Right / Home / End move the selection.
  */
-export function Segmented<T extends string>({ options, value, onChange, compact = false, disabled = false, size = 'regular', iconSize = 12, iconStrokeWidth = 2.25, className, ...aria }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ options, value, onChange, compact = false, disabled = false, iconSize = 11.5, className, ...aria }: SegmentedProps<T>) {
   const listRef = useRef<HTMLDivElement>(null)
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -76,7 +74,7 @@ export function Segmented<T extends string>({ options, value, onChange, compact 
       role="tablist"
       aria-label={aria['aria-label']}
       aria-disabled={disabled || undefined}
-      className={[styles.list, size === 'small' ? styles.small : '', disabled ? styles.disabled : '', className ?? ''].filter(Boolean).join(' ')}
+      className={[styles.list, disabled ? styles.disabled : '', className ?? ''].filter(Boolean).join(' ')}
       onKeyDown={onKeyDown}
     >
       {options.map((option) => {
@@ -97,8 +95,8 @@ export function Segmented<T extends string>({ options, value, onChange, compact 
             className={[styles.pill, selected ? styles.selected : ''].filter(Boolean).join(' ')}
             onClick={() => onChange(option.value)}
           >
-            {option.icon ? <Icon name={option.icon} size={iconSize} strokeWidth={iconStrokeWidth} className={styles.icon} /> : null}
-            {showTitle ? <span className={styles.title}>{option.label}</span> : null}
+            {option.icon ? <Icon name={option.icon} size={iconSize} className={styles.icon} /> : null}
+            {showTitle ? <span>{option.label}</span> : null}
             {option.badge ? <span className={styles.badge}>{option.badge}</span> : null}
           </button>
         )

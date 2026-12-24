@@ -1,82 +1,58 @@
 // Port of apps/macos/ContextAgent/Views/Chat/OutcomeCardView.swift.
 
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
-import { Chip } from '../../components/Chip'
-import { ContextMenu } from '../../components/ContextMenu'
-import { isModKey, modLabel } from '../../components/platform'
-import { StatusPill } from '../../components/StatusPill'
+import { useEffect, useRef, useState } from 'react'
+import { taskStatusLabel, tokenUsageTotal, type TaskOutcome, type ValidationRecord } from '../../backend/types'
+import { BareButton, type BareButtonProps } from '../../components/AppButton'
+import { copyText } from '../../components/clipboard'
+import { Fade } from '../../components/Fade'
+import { MenuButton, type MenuItems } from '../../components/Menu'
+import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { Tooltip } from '../../components/Tooltip'
-import { taskStatusLabel, tokenUsageTotal } from '../../backend/types'
-import type { FileReferenceContext } from '../../markdown/fileReferences'
 import { MarkdownView } from '../../markdown/MarkdownView'
-import { TranscriptFormat, type OutcomeItem } from '../../models/transcript'
-import { useApp, type PathAction } from '../../state/app'
+import { useModelsDevVersion } from '../../models/modelsDev'
+import { abbreviate } from '../../models/toolMetadata'
+import { TranscriptFormat, userTurnIsRewindable, type OutcomeItem } from '../../models/transcript'
+import type { RunContext } from '../../models/transcriptLayout'
+import { useApp, useChatValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
-import type { ProjectState } from '../../state/project'
-import { projectById, selectedProject } from '../../state/selectors'
+import { useCanRewind } from '../../state/selectors'
 import { Icon, type IconName } from '../../theme/icons'
-import { pathMenuItems } from './ToolTimelineView'
-import { useFileReferences as useChatFileReferences } from './TranscriptItemViews'
+import { ChangesCardView } from './ChangesCardView'
+import { ReportResponsePopover, useReport } from './ReportResponse'
+import { runInTerminal, TranscriptPlainText, useFileReferences } from './TranscriptItemViews'
 import styles from './OutcomeCardView.module.css'
 
 export interface OutcomeCardViewProps {
   item: OutcomeItem
   chat: ChatState
+  run: RunContext | null
+  /** The chat's last run, and nothing is running: it can be retried and its reply reported. */
+  isLatest: boolean
 }
 
 /**
- * `OutcomeCardView` of the macOS app: the task outcome at the end of a
- * run: status pill (only when the run did not complete: a completed one
- * needs no label), markdown summary (left out when it repeats the reply
- * just above), "Modified files" chips (click → Editor tab; mod-click opens
- * the default editor; path context menu), "Unresolved" bullets in
- * `warning`, and a footer "42.1k tokens · 6m 12s" whose hover shows the
- * absolute finish time. No box: it reads as part of the transcript.
+ * `OutcomeCardView` of the macOS app: the end of a run, under its last
+ * reply: how it ended when it did not complete, the summary (left out when
+ * it repeats that reply), the files it changed, what it left open, its
+ * checks, and the footer: Copy, Retry, "Opus 5.6 · 42s · 19.6k tokens" and
+ * "…" for the rest.
  */
-export function OutcomeCardView({ item, chat }: OutcomeCardViewProps) {
+export function OutcomeCardView({ item, chat, run, isLatest }: OutcomeCardViewProps) {
   const outcome = item.outcome
   const summary = outcome.summary.trim()
-  // The stable project object only (not its version): a committed card must
-  // not re-render on every event of the chats in its project.
-  const project = useApp((state) => projectById(state, chat.projectId))
+  const files = useFileReferences()
   const canRunCommands = useApp((state) => state.selectedProjectId !== null)
-  // ChatView's context (its folder listings resolve names the Files tab never
-  // listed); a card rendered outside a ChatView builds its own.
-  const provided = useChatFileReferences()
-  const own = useFileReferences(provided ? null : project)
-  const files = provided ?? own
-
-  const reveal = (path: string, action: PathAction) => {
-    const state = useApp.getState()
-    const target = projectById(state, chat.projectId) ?? selectedProject(state)
-    if (!target) return
-    state.reveal(path, target, action)
-  }
-
   return (
     <div className={styles.outcome} role="group" aria-label={`Task ${taskStatusLabel(outcome.status).toLowerCase()}`}>
-      {outcome.status !== 'completed' ? (
-        <div className={styles.pillRow}>
-          <StatusPill status={outcome.status} />
-        </div>
-      ) : null}
-
-      {summary.length > 0 && !item.summaryRepeatsReply ? (
-        <MarkdownView markdown={summary} files={files} onRunCommand={canRunCommands ? runInTerminal : undefined} />
-      ) : null}
-
-      {outcome.modified_files.length > 0 ? (
-        <Section title="Modified files" count={outcome.modified_files.length}>
-          <div className={styles.flow}>
-            {outcome.modified_files.map((path) => (
-              <FileChip key={path} path={path} perform={(action) => reveal(path, action)} />
-            ))}
-          </div>
-        </Section>
-      ) : null}
-
+      {outcome.status !== 'completed' ? <Ending status={outcome.status} /> : null}
+      {summary.length > 0 && !item.summaryRepeatsReply ? <MarkdownView markdown={summary} files={files} onRunCommand={canRunCommands ? runInTerminal : undefined} /> : null}
+      {outcome.modified_files.length > 0 ? <ChangesCardView paths={outcome.modified_files} run={run} chat={chat} /> : null}
       {outcome.unresolved.length > 0 ? (
-        <Section title="Unresolved" count={outcome.unresolved.length} tint="var(--warning)" icon="warning">
+        <div className={styles.unresolved}>
+          <div className={styles.heading}>
+            <Icon name="warning" size={11.5} style={{ color: 'var(--warning)' }} />
+            <span>Still open</span>
+          </div>
           <ul className={styles.bullets}>
             {outcome.unresolved.map((line, index) => (
               <li key={index} className={styles.bullet}>
@@ -85,68 +61,170 @@ export function OutcomeCardView({ item, chat }: OutcomeCardViewProps) {
               </li>
             ))}
           </ul>
-        </Section>
+        </div>
       ) : null}
-
-      <Footer item={item} />
+      {outcome.validation.length > 0 ? <Checks records={outcome.validation} /> : null}
+      {/* After a failure the row below offers Retry. */}
+      <Footer item={item} chat={chat} run={run} offersRetry={isLatest && outcome.status === 'completed'} reportProject={isLatest ? chat.projectId : null} />
     </div>
   )
 }
 
-function runInTerminal(command: string): void {
-  useApp.getState().runInTerminal(command)
+const ENDINGS: Record<Exclude<TaskOutcome['status'], 'completed'>, { icon: IconName; text: string; tint: string }> = {
+  cancelled: { icon: 'stopped', text: 'Stopped', tint: 'var(--text-tertiary)' },
+  failed: { icon: 'failed', text: 'Failed', tint: 'var(--danger)' },
+  blocked: { icon: 'approval', text: 'Waiting for you', tint: 'var(--warning)' },
 }
 
-/// The file names in the summary resolve against the chat's project (and
-/// its changed files) and open through `reveal`, as ChatView's
-/// `fileReferences` environment does for the transcript in Swift.
-function useFileReferences(project: ProjectState | null): FileReferenceContext | null {
-  return useMemo(() => {
-    if (!project) return null
-    return {
-      root: project.root,
-      changedPaths: () => project.gitStatus?.files.map((file) => file.path) ?? [],
-      perform: (reference, action) => useApp.getState().reveal(reference.path, project, action, reference.line ?? null),
-    }
-  }, [project])
-}
-
-// MARK: - Sections
-
-function Section({ title, count, tint = 'var(--text-tertiary)', icon, children }: { title: string; count: number | null; tint?: string; icon?: IconName; children: ReactNode }) {
+function Ending({ status }: { status: Exclude<TaskOutcome['status'], 'completed'> }) {
+  const { icon, text, tint } = ENDINGS[status]
   return (
-    <div className={styles.section}>
-      <div className={styles.sectionTitle} style={{ color: tint }}>
-        {icon ? <Icon name={icon} size={11} strokeWidth={2.25} /> : null}
-        <span>{count === null ? title : `${title} · ${count}`}</span>
-      </div>
-      {children}
+    <div className={styles.heading}>
+      <Icon name={icon} size={11.5} style={{ color: tint }} />
+      <span>{text}</span>
+    </div>
+  )
+}
+
+// MARK: - Checks
+
+/** "Checked with cargo test, passed ›": the commands the run validated its work with; open, how each one ended. */
+function Checks({ records }: { records: readonly ValidationRecord[] }) {
+  const [isExpanded, setExpanded] = useState(false)
+  const failed = records.filter((record) => !record.passed).length
+  const only = records.length === 1 ? records[0] : undefined
+  const verdict = failed === 0 ? 'passed' : only ? 'failed' : `${failed} failed`
+  const lead = `Checked with ${only ? abbreviate(only.command, 60) : `${records.length} commands`}, `
+  return (
+    <div className={styles.checks}>
+      <button type="button" className={[styles.checksLine, isExpanded ? styles.expanded : ''].filter(Boolean).join(' ')} aria-expanded={isExpanded} onClick={() => setExpanded(!isExpanded)}>
+        <MiddleTruncate natural text={lead + verdict} runs={[{ text: lead }, { text: verdict, className: failed > 0 ? styles.failed : undefined }]} />
+        <Icon name="chevronRight" size={10.5} className={styles.chevron} />
+      </button>
+      <Fade show={isExpanded}>
+        <div className={styles.records}>
+          {records.map((record, index) => (
+            <div key={index} className={styles.record}>
+              <Icon
+                name={record.passed ? 'check' : 'failed'}
+                size={11.5}
+                className={styles.recordIcon}
+                style={{ color: record.passed ? 'var(--success)' : 'var(--danger)' }}
+                aria-label={record.passed ? 'Passed' : 'Failed'}
+              />
+              <span className={`${styles.recordText} selectable`}>
+                <span className={styles.command}>{record.command}</span>
+                {record.summary.length > 0 ? <span className={styles.caption}>{record.summary}</span> : null}
+              </span>
+              <span className={styles.caption}>{TranscriptFormat.durationMs(record.duration_ms)}</span>
+            </div>
+          ))}
+        </div>
+      </Fade>
     </div>
   )
 }
 
 // MARK: - Footer
 
-function Footer({ item }: { item: OutcomeItem }) {
-  const [hovering, setHovering] = useState(false)
+const COPIED_MS = 1200
+
+interface FooterProps {
+  item: OutcomeItem
+  chat: ChatState
+  run: RunContext | null
+  offersRetry: boolean
+  /** Null hides Report. */
+  reportProject: string | null
+}
+
+function Footer({ item, chat, run, offersRetry, reportProject }: FooterProps) {
   const outcome = item.outcome
-  // "42.1k tokens · 6m 12s"
-  const footerText = [`${TranscriptFormat.tokens(tokenUsageTotal(outcome.usage))} tokens`, TranscriptFormat.durationMs(outcome.duration_ms)].join(' · ')
+  const reply = run?.reply ?? null
+  const prompt = run?.prompt ?? null
+  // What Copy copies: the reply, else the summary shown in its place.
+  const text = reply?.text ?? outcome.summary
+  const canRewind = useCanRewind(chat)
+  const report = useReport(reply, reportProject)
+  const moreRef = useRef<HTMLSpanElement>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), COPIED_MS)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+
   const finished = `Finished ${absoluteDate(item.date)}`
+  const facts = useFacts(outcome, chat)
+  const hasIcons = text.length > 0 || offersRetry
+
+  const menu = (): MenuItems => [
+    { type: 'header', label: finished },
+    { type: 'header', label: workDone(outcome) },
+    { type: 'separator' },
+    reply && { label: 'Copy as plain text', icon: 'file', onSelect: () => useApp.getState().copyToPasteboard(TranscriptPlainText.strip(reply.text)) },
+    prompt && { label: 'Undo this turn…', icon: 'undo', disabled: !userTurnIsRewindable(prompt) || !canRewind, onSelect: () => useApp.getState().undo(prompt, chat) },
+    report.entry,
+  ]
+
   return (
-    <Tooltip content={finished}>
-      <div
-        className={styles.footer}
-        aria-label={`${footerText}. ${finished}`}
-        onPointerEnter={() => setHovering(true)}
-        onPointerLeave={() => setHovering(false)}
-      >
-        <span className={styles.footerText}>{footerText}</span>
-        <span className={styles.footerSpacer} />
-        {hovering ? <span className={styles.finished}>{finished}</span> : null}
-      </div>
+    <div className={[styles.footer, hasIcons ? styles.withIcons : ''].filter(Boolean).join(' ')}>
+      {text.length > 0 ? (
+        <FooterButton
+          icon={copied ? 'copied' : 'copy'}
+          label="Copy as Markdown"
+          className={copied ? styles.copied : undefined}
+          onClick={() => {
+            void copyText(text)
+            setCopied(true)
+          }}
+        />
+      ) : null}
+      {offersRetry ? <FooterButton icon="refresh" label="Retry" help="Send the last message again" onClick={() => void useApp.getState().retry(chat)} /> : null}
+      <Tooltip content={finished}>
+        <span className={styles.facts}>{facts}</span>
+      </Tooltip>
+      <span ref={moreRef} className={styles.more}>
+        <MenuButton items={menu} placement="above" minWidth={280} aria-label="More about this reply" className={styles.icon}>
+          <Icon name="more" size={11.5} />
+        </MenuButton>
+      </span>
+      <ReportResponsePopover report={report} turn={reply} projectId={reportProject} anchorRef={moreRef} />
+    </div>
+  )
+}
+
+function FooterButton({ icon, label, help = label, className, ...rest }: BareButtonProps & { icon: IconName; label: string; help?: string }) {
+  return (
+    <Tooltip content={help}>
+      <BareButton {...rest} aria-label={label} className={[styles.icon, className ?? ''].filter(Boolean).join(' ')}>
+        <Icon name={icon} size={11.5} />
+      </BareButton>
     </Tooltip>
   )
+}
+
+/// "Opus 5.6 · 42s · 19.6k tokens"; the model only while the app knows which
+/// one ran (the history does not say).
+function useFacts(outcome: TaskOutcome, chat: ChatState): string {
+  useModelsDevVersion()
+  const model = useChatValue(chat, (c) => c.runModels[outcome.task_id] ?? '', '')
+  // `modelDisplayName` names models after the configured endpoint's catalogue.
+  useApp((state) => state.config?.model.base_url ?? '')
+  const parts: string[] = []
+  if (model.length > 0) parts.push(useApp.getState().modelDisplayName(model))
+  parts.push(TranscriptFormat.durationMs(outcome.duration_ms))
+  const tokens = tokenUsageTotal(outcome.usage)
+  if (tokens > 0) parts.push(`${TranscriptFormat.tokens(tokens)} tokens`)
+  return parts.join(' · ')
+}
+
+/** "12 steps · 6 model calls · 18 tool calls · $0.12" */
+function workDone(outcome: TaskOutcome): string {
+  const count = (value: number, name: string) => `${value} ${name}${value === 1 ? '' : 's'}`
+  const parts = [count(outcome.steps, 'step'), count(outcome.model_calls, 'model call'), count(outcome.tool_calls, 'tool call')]
+  if (outcome.cost_usd != null) parts.push(TranscriptFormat.cost(outcome.cost_usd))
+  return parts.join(' · ')
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -155,47 +233,4 @@ const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute
 /** `date.formatted(date: .abbreviated, time: .shortened)`: "Oct 25, 2026 at 3:42 PM". */
 function absoluteDate(date: Date): string {
   return `${DATE_FORMAT.format(date)} at ${TIME_FORMAT.format(date)}`
-}
-
-// MARK: - File chip
-
-/**
- * A modified-file chip: click opens the file in the Editor tab, mod-click
- * opens it with the default editor, and the context menu offers those plus
- * Show in Changes, Reveal in Finder (Show in Explorer) and Copy Path.
- */
-function FileChip({ path, perform }: { path: string; perform: (action: PathAction) => void }) {
-  return (
-    <ContextMenu items={() => pathMenuItems(perform)}>
-      <Tooltip content={`${path} — click to open in the Editor, ${modLabel}-click to open with the default editor`}>
-        <button
-          type="button"
-          className={styles.fileChip}
-          aria-label={`Modified file ${path}. Opens the file in the Editor tab`}
-          onClick={(event: MouseEvent<HTMLButtonElement>) => perform(isModKey(event) ? 'openWithEditor' : 'openInEditor')}
-        >
-          <Chip icon="file">{displayName(path)}</Chip>
-        </button>
-      </Tooltip>
-    </ContextMenu>
-  )
-}
-
-/** Long paths keep their tail: "…/agent/src/runtime.rs" (`FileChip.displayName`). */
-function displayName(path: string, limit = 48): string {
-  if (Array.from(path).length <= limit) return path
-  const parts = path.split('/').filter((part) => part.length > 0)
-  const tail: string[] = []
-  let length = 0
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const part = parts[index] ?? ''
-    const next = length + Array.from(part).length + (tail.length === 0 ? 0 : 1)
-    if (next > limit - 2 && tail.length > 0) break
-    tail.unshift(part)
-    length = next
-  }
-  const joined = tail.join('/')
-  const chars = Array.from(joined)
-  if (chars.length > limit) return '…' + chars.slice(chars.length - (limit - 1)).join('')
-  return tail.length === parts.length ? joined : '…/' + joined
 }

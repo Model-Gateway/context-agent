@@ -690,8 +690,9 @@ export class BackendClient {
     return jsonString(jsonObject(value)?.branch)
   }
 
-  async gitLog(projectId: string, limit = 20): Promise<GitLogEntry[]> {
-    return this.requestList('git/log', 'commits', object({ project_id: projectId, limit }))
+  /** `unpushed`: only the commits the upstream branch lacks. */
+  async gitLog(projectId: string, limit = 20, unpushed = false): Promise<GitLogEntry[]> {
+    return this.requestList('git/log', 'commits', object({ project_id: projectId, limit, unpushed }))
   }
 
   async gitCommitMessage(projectId: string): Promise<GitCommitMessage> {

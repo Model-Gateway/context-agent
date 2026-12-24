@@ -57,6 +57,10 @@ export interface PreferenceValues {
   inspectorVisible: boolean
   /** Last width the inspector was dragged to (px). */
   inspectorWidth: number
+  /** The editor's panes, as they were dragged (px). */
+  editorPanelWidth: number
+  editorChatWidth: number
+  editorTerminalHeight: number
   /** Project id → `SidebarItem` raw value. */
   lastTab: Record<string, string>
   /** Project id → last selected file in the Changes tab. */
@@ -141,6 +145,9 @@ export const PREFERENCE_DEFAULTS: Readonly<PreferenceValues> = Object.freeze({
   sidebarVisible: true,
   inspectorVisible: false,
   inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+  editorPanelWidth: 228,
+  editorChatWidth: 368,
+  editorTerminalHeight: 176,
   lastTab: {},
   lastChangesPath: {},
   permissionProfiles: {},
@@ -255,6 +262,9 @@ const DECODERS: { [K in PrefKey]: Decoder<PreferenceValues[K]> } = {
   sidebarVisible: bool,
   inspectorVisible: bool,
   inspectorWidth: finiteNumber,
+  editorPanelWidth: finiteNumber,
+  editorChatWidth: finiteNumber,
+  editorTerminalHeight: finiteNumber,
   lastTab: stringMap,
   lastChangesPath: stringMap,
   permissionProfiles: stringMap,

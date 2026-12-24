@@ -138,7 +138,7 @@ function cx(...names: Array<string | false | null | undefined>): string {
 function MessageRow({ tone, children }: { tone: 'warning' | 'danger'; children: ReactNode }) {
   return (
     <div className={styles.messageRow}>
-      <Icon name="warning" size={12} strokeWidth={2} className={cx(styles.messageIcon, tone === 'danger' ? styles.danger : styles.warning)} />
+      <Icon name="warning" size={12} className={cx(styles.messageIcon, tone === 'danger' ? styles.danger : styles.warning)} />
       {children}
     </div>
   )
@@ -148,7 +148,7 @@ function MessageRow({ tone, children }: { tone: 'warning' | 'danger'; children: 
 function CardHeader({ icon, title, children }: { icon: 'plan' | 'usage' | 'settings'; title: string; children?: ReactNode }) {
   return (
     <div className={styles.cardHeader}>
-      <Icon name={icon} size={13} strokeWidth={2} className={styles.headerIcon} />
+      <Icon name={icon} size={13} className={styles.headerIcon} />
       <h3 className={styles.heading}>{title}</h3>
       {children}
     </div>
@@ -487,7 +487,7 @@ function InviteCard() {
   return (
     <section className={cx(styles.card, styles.stack14)} aria-label="Invite a friend">
       <div className={styles.cardHeader}>
-        <Icon name="invite" size={13} strokeWidth={2} className={styles.headerIcon} />
+        <Icon name="invite" size={13} className={styles.headerIcon} />
         <h3 className={styles.heading}>Invite a friend</h3>
         <span className={styles.spacer} />
         {earned > 0 || summary.referee_count > 0 ? (
@@ -973,7 +973,7 @@ function SignOutCard() {
       <span className={styles.spacer} />
       <Button className={styles.dangerButton} disabled={signingOut} onClick={() => void signOutOfGateway()}>
         <span className={styles.inlineLabel}>
-          {signingOut ? <BrailleSpinner size={10} tint="var(--text-secondary)" /> : <Icon name="signOut" size={14} strokeWidth={2} />}
+          {signingOut ? <BrailleSpinner size={10} tint="var(--text-secondary)" /> : <Icon name="signOut" size={14} />}
           <span className={styles.baselineText}>Sign out</span>
         </span>
       </Button>

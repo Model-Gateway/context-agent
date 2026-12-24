@@ -1,0 +1,74 @@
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  /* 12 px (10 in bars) with the border. */
+  padding: 0 11px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.bar {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.block {
+  display: flex;
+  width: 100%;
+}
+
+.outline {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.outline:disabled {
+  opacity: 0.45;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.destructive {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* Filled buttons turn grey: white on a pale tint could not be read. */
+.primary:disabled,
+.destructive:disabled {
+  background: var(--disabled-fill);
+  color: var(--text-secondary);
+}
+
+/* The hover and pressed shade, over the border too. */
+.button::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+}
+
+.button:hover:not(:disabled)::after {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.button:active:not(:disabled)::after {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.bare:active:not(:disabled) {
+  opacity: 0.7;
+}

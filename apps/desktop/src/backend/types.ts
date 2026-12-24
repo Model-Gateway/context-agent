@@ -1619,7 +1619,7 @@ export function modelStatErrorRateLabel(stat: ModelStat): string | null {
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`
 }
 
-/** `ModelStat.costLine`: "$0.20 in · $1 out per M", or "$1 out per M" without an input price. */
+/** @deprecated The right sidebar shows the two prices apart (`modelsDevMoney`). "$0.20 in · $1 out per M". */
 export function modelStatCostLine(stat: ModelStat): string | null {
   if (stat.output_price == null) return null
   // `ModelsDevInfo.money(_:)`: "$2", "$0.20".
@@ -1662,6 +1662,28 @@ export function gitFileCode(file: GitFileStatus): string {
   return file.status.slice(0, 1)
 }
 
+/** `GitFileStatus.isConflicted`: an unresolved merge conflict: cannot be committed until it is staged. */
+export function gitFileIsConflicted(file: GitFileStatus): boolean {
+  return file.status.includes('U') || file.status === 'AA' || file.status === 'DD'
+}
+
+/** `GitFileStatus.inIndex`: (partly) ready to commit. */
+export function gitFileInIndex(file: GitFileStatus): boolean {
+  return file.staged && !gitFileIsConflicted(file)
+}
+
+/** `GitFileStatus.inWorkingTree`: (partly) left out of a commit. */
+export function gitFileInWorkingTree(file: GitFileStatus): boolean {
+  return !file.staged || file.status.length > 1
+}
+
+/** `GitFileStatus.code(staged:)`: the status letter of one half: `AM` is new in the index, edited after. */
+export function gitFileHalfCode(file: GitFileStatus, staged: boolean): string {
+  if (gitFileIsConflicted(file)) return 'U'
+  if (file.status.length <= 1) return gitFileCode(file)
+  return staged ? file.status.slice(0, 1) : file.status.slice(-1)
+}
+
 /** `GitRemote`. */
 export interface GitRemote {
   name: string
@@ -1682,14 +1704,14 @@ export interface GitStatus {
   files: GitFileStatus[]
 }
 
-/** `GitStatus.stagedFiles`. */
+/** `GitStatus.stagedFiles`: ready to commit. */
 export function gitStagedFiles(status: GitStatus): GitFileStatus[] {
-  return status.files.filter((file) => file.staged)
+  return status.files.filter(gitFileInIndex)
 }
 
-/** `GitStatus.unstagedFiles`: unstaged, untracked, and files with both kinds (`MM`). */
+/** `GitStatus.unstagedFiles`: unstaged, untracked, conflicted, and files with both kinds (`MM`). */
 export function gitUnstagedFiles(status: GitStatus): GitFileStatus[] {
-  return status.files.filter((file) => !file.staged || file.status.length > 1)
+  return status.files.filter(gitFileInWorkingTree)
 }
 
 /** `GitCommitResult` (`git/commit`, `git/undo_commit`). */

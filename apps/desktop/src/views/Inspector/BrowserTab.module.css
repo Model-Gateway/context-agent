@@ -6,49 +6,29 @@
   background: var(--canvas);
 }
 
-/* BrowserToolbar: HStack(spacing: 4), padding 8, 36 px, hairline below. */
+/* BrowserToolbar: HStack(spacing: 4), padding 10, 40 px, hairline below. */
 .toolbar {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
-  height: 36px;
+  height: 40px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 10px;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
-/* SF Symbols at 12 pt draw larger glyphs than lucide's at 12 px: chevron.left and xmark
-   ≈ 10 pt (lucide fills half its box), arrow.clockwise ≈ 10.5 pt (three quarters),
-   arrow.up.forward at 11 pt ≈ 8 pt (lucide's arrow fills 40 %). The buttons keep their frame. */
-.wideGlyph svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.75;
-}
-
-.roundGlyph svg {
-  width: 14px;
-  height: 14px;
-}
-
-.arrowGlyph svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.75;
-}
-
-/* The address field: HStack(spacing: 6), padding 8, 24 px, surface-raised, radius 6, accent ring at 60 % when focused. */
+/* The address field: HStack(spacing: 6), padding 8, 26 px, surface-raised, radius 7, accent ring at 60 % when focused. */
 .address {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 24px;
+  height: 26px;
   margin: 0;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px transparent;
   transition: box-shadow var(--duration-hover) var(--ease-out);
@@ -89,14 +69,14 @@
   transition: width 200ms ease-out;
 }
 
-/* AgentActivityLine: HStack(spacing: 6), padding 12 × 5, accent-soft at 50 % while live, hairline below. */
+/* AgentActivityLine: HStack(spacing: 6), padding 16 × 7, accent-soft at 50 % while live, hairline below. */
 .activity {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
-  padding: 5px 12px;
+  padding: 7px 16px;
   box-shadow: inset 0 -1px 0 var(--border);
   animation: activityIn 200ms ease-out;
 }
@@ -128,11 +108,11 @@
   color: var(--text-primary);
 }
 
-/* The load error: two lines at most, padding 12 × 6, hairline below. The clamp sits on the
+/* The load error: two lines at most, padding 16 × 8, hairline below. The clamp sits on the
    inner text so the padding never shows a third line. */
 .loadError {
   flex: 0 0 auto;
-  padding: 6px 12px;
+  padding: 8px 16px;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 

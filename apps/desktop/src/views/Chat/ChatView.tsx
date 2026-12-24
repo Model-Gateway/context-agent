@@ -1,74 +1,53 @@
-// Port of apps/macos/ContextAgent/Views/Chat/ChatView.swift: the Chat tab:
-// the committed transcript (a `TailWindow` with day separators), the live
-// turn, auto-follow with a "Jump to latest" pill, the mod+F find bar, the
+// Port of apps/macos/ContextAgent/Views/Chat/ChatView.swift: one chat: the
+// committed transcript (a `TailWindow` with day separators), the live turn,
+// auto-follow with a "Jump to latest" pill, the mod+F find bar, the
 // model-mismatch notice, the Retry / Continue action row and the composer
-// dock (the question card above the composer) at the bottom.
+// dock (the question card above the composer) floating over the bottom.
 
 import { invoke } from '@tauri-apps/api/core'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { executionStateLabel } from '../../backend/types'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
-import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
+import { AppButton } from '../../components/AppButton'
 import { IconButton } from '../../components/IconButton'
 import { isModKey } from '../../components/platform'
 import { Skeleton } from '../../components/Skeleton'
 import { TailWindow, type TailWindowHandle } from '../../components/TailWindow'
 import { Tooltip } from '../../components/Tooltip'
 import { invalidateFileReferences, type FileReferenceContext } from '../../markdown/fileReferences'
+import { liveAction, waitingAction } from '../../models/activitySummary'
 import { useModelsDevVersion } from '../../models/modelsDev'
 import { chatStatusProgress } from '../../models/reducer'
 import { rowLabel } from '../../models/toolMetadata'
+import { lastReplyId, toolGroupRunningCount, transcriptItemDate, type AssistantTurn, type TranscriptItem } from '../../models/transcript'
 import {
-  agentGroupRunningCount,
-  assistantTurnIsEmpty,
-  toolGroupRunningCount,
-  lastReplyId,
-  transcriptItemDate,
-  type TranscriptItem,
-} from '../../models/transcript'
+  ActivityMemory,
+  activityId,
+  activityStep,
+  isNotes,
+  layoutEntryIndex,
+  runContext,
+  transcriptLayout,
+  type ActivityStep,
+  type RunContext,
+  type TranscriptEntry,
+} from '../../models/transcriptLayout'
 import { relativePath, useApp, useChatValue, useProjectValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import type { ProjectState } from '../../state/project'
 import { onFindInChat } from '../../state/keys'
-import { projectById, selectedChat, selectedProject, useNeedsAPIKey } from '../../state/selectors'
+import { projectById, useNeedsAPIKey } from '../../state/selectors'
 import { Icon } from '../../theme/icons'
 import { ComposerView } from '../Composer/ComposerView'
+import { ActivityView } from './ActivityView'
 import { AgentTimelineView } from './AgentTimelineView'
 import { ApprovalCardView } from './ApprovalCardView'
+import { useIsCompactChat } from './compactChat'
 import { DaySeparator } from './DaySeparator'
-import { EmptyChatView } from './EmptyChatView'
 import { FindBar } from './FindBar'
 import { OutcomeCardView } from './OutcomeCardView'
 import { QuestionCardView } from './QuestionCardView'
-import { ToolTimelineView } from './ToolTimelineView'
-import { AssistantMessageView, FileReferencesContext, NoticeView, TranscriptHighlight, TranscriptTime, UserMessageView } from './TranscriptItemViews'
+import { AssistantMessageView, FileReferencesContext, NoticeView, TranscriptHighlight, TranscriptTime } from './TranscriptItemViews'
+import { UserMessageView } from './UserMessageView'
 import styles from './ChatView.module.css'
-
-// MARK: - Chat tab
-
-/**
- * `ChatTabView` (ChatView.swift): picks the Chat tab's content: the selected
- * chat, the empty state for the selected project, or a placeholder when no
- * project is open.
- */
-export function ChatTabView() {
-  const chat = useApp(selectedChat)
-  const project = useApp(selectedProject)
-  if (chat) return <ChatView key={chat.sessionId} chat={chat} />
-  if (project) return <EmptyChatView key={project.id} project={project} />
-  return (
-    <div className={styles.placeholder}>
-      <EmptyPlaceholder
-        icon="folder"
-        title="No project open"
-        subtitle="Open a repository folder to start a chat."
-        actionTitle="Open a project…"
-        onAction={() => void useApp.getState().chooseProject()}
-      />
-    </div>
-  )
-}
 
 // MARK: - Chat view
 
@@ -78,12 +57,13 @@ export interface ChatViewProps {
 
 /**
  * `ChatView` (ChatView.swift): one chat session: the find bar (when open),
- * the transcript pane, and the composer dock below, with the chat's
- * `FileReferenceContext` for every markdown view inside. The `RewindSheet`
+ * the transcript pane with the composer floating over its end, and the
+ * chat's `FileReferenceContext` for every markdown view inside. The `RewindSheet`
  * is mounted by the window (Shell).
  */
 export function ChatView({ chat }: ChatViewProps) {
   const project = useApp((state) => projectById(state, chat.projectId))
+  const compact = useIsCompactChat()
   const items = useTranscriptItems(chat)
   const files = useFileReferenceContext(project)
 
@@ -139,7 +119,7 @@ export function ChatView({ chat }: ChatViewProps) {
 
   return (
     <FileReferencesContext.Provider value={files}>
-      <div className={styles.chat}>
+      <div className={[styles.chat, compact ? styles.compact : ''].filter(Boolean).join(' ')}>
         {findVisible ? (
           <FindBar
             query={findQuery}
@@ -151,8 +131,7 @@ export function ChatView({ chat }: ChatViewProps) {
             onClose={closeFind}
           />
         ) : null}
-        <TranscriptPane key={chat.sessionId} chat={chat} items={items} findQuery={findVisible ? trimmedQuery : ''} currentMatch={currentMatch} />
-        <ComposerDock chat={chat} />
+        <TranscriptPane key={chat.sessionId} chat={chat} items={items} root={project?.root ?? ''} findQuery={findVisible ? trimmedQuery : ''} currentMatch={currentMatch} />
       </div>
     </FileReferencesContext.Provider>
   )
@@ -334,12 +313,14 @@ interface FindMatch {
 interface TranscriptPaneProps {
   chat: ChatState
   items: readonly TranscriptItem[]
+  /** The project's folder: tool calls may name files by full path. */
+  root: string
   /** Find-in-chat query (empty when the find bar is closed). */
   findQuery: string
   currentMatch: FindMatch | null
 }
 
-/** Unloaded messages, while the user scrolls to them: exchanges of varied shapes, 132 px plus 28 px. */
+/** Unloaded messages, while the user scrolls to them: exchanges of varied shapes, 140 px plus 20 px. */
 const SKELETON_EXCHANGE_HEIGHT = 160
 const SKELETON_SHAPES: ReadonlyArray<{ question: number; reply: number[] }> = [
   { question: 0.42, reply: [1, 0.94, 0.62] },
@@ -358,32 +339,68 @@ function skeletonExchange(index: number): ReactNode {
   )
 }
 
-function itemKey(item: TranscriptItem): string {
-  return item.id
+function entryKey(entry: TranscriptEntry): string {
+  return entry.id
 }
+
+/** `ChatMetrics.spacing`; the same as `--chat-row-gap`. */
+const ROW_GAP = 14
+/** The dock before it is measured: the composer with nothing typed. */
+const INITIAL_DOCK_HEIGHT = 152
 
 /**
  * `TranscriptPane` (ChatView.swift): the scrolling transcript: header
  * (history skeleton, history error, model notice), the committed rows in a
  * `TailWindow` (pages of 20, at most 60, the rest as space at the average
  * row height with skeleton exchanges next to the loaded rows), the live
- * turn, the action row, and the "Jump to latest" pill over the bottom.
+ * turn and the action row. The composer dock floats over its bottom, and
+ * the "Jump to latest" pill above that.
  */
-function TranscriptPane({ chat, items, findQuery, currentMatch }: TranscriptPaneProps) {
+function TranscriptPane({ chat, items, root, findQuery, currentMatch }: TranscriptPaneProps) {
   const handleRef = useRef<TailWindowHandle>(null)
   const [atBottom, setAtBottom] = useState(true)
+  const [dockHeight, setDockHeight] = useState(INITIAL_DOCK_HEIGHT)
+  const [memory] = useState(() => new ActivityMemory())
 
   const running = useChatValue(chat, (c) => c.status.kind === 'running', false)
   const showActionRow = useChatValue(chat, actionRowVisible, false)
 
-  const currentMatchId = currentMatch?.itemId ?? null
+  const layout = useMemo(() => transcriptLayout(items, running), [items, running])
+  const tail = useMemo(() => stepsOf(items, layout.tail), [items, layout])
+  // Read back only for the rows on screen, and once per committed change.
+  const runs = useMemo(() => {
+    const known = new Map<number, RunContext>()
+    return (index: number): RunContext => {
+      const run = known.get(index) ?? runContext(items, index, root, memory)
+      known.set(index, run)
+      return run
+    }
+  }, [items, root, memory])
+
+  const matchIndex = useMemo(() => (currentMatch === null ? -1 : items.findIndex((item) => item.id === currentMatch.itemId)), [items, currentMatch])
+  const matchRow = matchIndex < 0 ? null : layoutEntryIndex(layout, matchIndex)
   const reportableId = useMemo(() => (running ? null : lastReplyId(items)), [running, items])
-  const renderItem = useCallback(
-    (item: TranscriptItem, index: number) => (
-      <TranscriptEntry item={item} separator={separatorAt(items, index)} chat={chat} findQuery={findQuery} isCurrentMatch={item.id === currentMatchId} isReportable={item.id === reportableId} />
-    ),
-    [items, chat, findQuery, currentMatchId, reportableId],
-  )
+
+  const renderEntry = (entry: TranscriptEntry, row: number) => {
+    const first = entry.indices[0] ?? 0
+    const run = items[first]?.kind === 'outcome' ? runs(first) : null
+    const next = layout.entries[row + 1]?.indices[0]
+    return (
+      <TranscriptRow
+        entry={entry}
+        items={entry.indices.flatMap((index) => items[index] ?? [])}
+        separator={separatorAt(items, layout.entries, row)}
+        chat={chat}
+        run={run}
+        findQuery={findQuery}
+        isCurrentMatch={row === matchRow}
+        isReportable={entry.id === reportableId}
+        hasFooter={next !== undefined && items[next]?.kind === 'outcome'}
+        isLatest={run?.isLast === true && !running}
+        memory={memory}
+      />
+    )
+  }
 
   // A new run follows the bottom again (`onChange(of: chat.status.isRunning)`).
   const wasRunning = useRef(running)
@@ -392,25 +409,26 @@ function TranscriptPane({ chat, items, findQuery, currentMatch }: TranscriptPane
     wasRunning.current = running
   }, [running])
 
-  // A find match: stop following and bring the item into view, loading a
-  // page around it when it lies outside the loaded window.
-  const itemsRef = useRef(items)
+  // A find match: stop following and bring its row into view, loading a page
+  // around it when it lies outside the loaded window.
+  const matchRowRef = useRef(matchRow)
   useLayoutEffect(() => {
-    itemsRef.current = items
+    matchRowRef.current = matchRow
   })
   const matchKey = currentMatch ? `${currentMatch.itemId}\u0000${currentMatch.occurrence}` : null
   useEffect(() => {
-    if (matchKey === null || currentMatchId === null) return
     const handle = handleRef.current
-    if (!handle) return
-    const index = itemsRef.current.findIndex((item) => item.id === currentMatchId)
-    if (index < 0) {
+    if (matchKey === null || !handle) return
+    if (matchRowRef.current === null) {
+      // Part of the work still going on, below the rows.
       handle.stopFollowing()
+      const scroller = handle.element
+      scroller?.scrollTo({ top: scroller.scrollHeight })
       return
     }
-    handle.loadAround(index, { block: 'center', animated: true })
+    handle.loadAround(matchRowRef.current, { block: 'center', animated: true })
     // `matchKey` carries the occurrence: stepping within one item scrolls again.
-  }, [matchKey, currentMatchId])
+  }, [matchKey])
 
   const followIfNeeded = useCallback(() => handleRef.current?.followIfNeeded(), [])
   const jumpToLatest = useCallback(() => handleRef.current?.jumpToLatest({ animated: true }), [])
@@ -419,12 +437,13 @@ function TranscriptPane({ chat, items, findQuery, currentMatch }: TranscriptPane
     <div className={styles.pane}>
       <TailWindow
         ref={handleRef}
-        items={items}
-        itemKey={itemKey}
-        renderItem={renderItem}
+        items={layout.entries}
+        itemKey={entryKey}
+        renderItem={renderEntry}
         page={20}
         limit={60}
-        rowGap={20}
+        rowGap={ROW_GAP}
+        bottomInset={dockHeight + 22}
         renderPlaceholder={skeletonExchange}
         placeholderRowHeight={SKELETON_EXCHANGE_HEIGHT}
         contentClassName={styles.content}
@@ -432,15 +451,22 @@ function TranscriptPane({ chat, items, findQuery, currentMatch }: TranscriptPane
         header={<TranscriptHeader chat={chat} />}
         footer={
           <>
-            <LiveTurnView chat={chat} onGrow={followIfNeeded} />
+            {running ? <LiveTurnView chat={chat} tail={tail} memory={memory} onGrow={followIfNeeded} /> : null}
             {showActionRow ? <ActionRow chat={chat} /> : null}
-            <div className={styles.bottomAnchor} aria-hidden="true" />
           </>
         }
       />
-      <JumpToLatestPill visible={!atBottom} onClick={jumpToLatest} />
+      <JumpToLatestPill visible={!atBottom} bottom={dockHeight + 12} onClick={jumpToLatest} />
+      <ComposerDock chat={chat} onHeightChange={setDockHeight} />
     </div>
   )
+}
+
+function stepsOf(items: readonly TranscriptItem[], indices: readonly number[]): ActivityStep[] {
+  return indices.flatMap((index) => {
+    const item = items[index]
+    return (item && activityStep(item)) ?? []
+  })
 }
 
 /** Retry / Continue / Open Settings after a failed, cancelled or blocked run. */
@@ -451,83 +477,103 @@ function actionRowVisible(chat: ChatState): boolean {
   return status.kind === 'finished' && status.status !== 'completed'
 }
 
-/// A centred day label before the first item (unless today) and whenever
-/// the calendar day changes (the item before a window's first row counts).
-function separatorAt(items: readonly TranscriptItem[], index: number): string | null {
-  const item = items[index]
-  if (!item) return null
-  const date = transcriptItemDate(item)
-  const previous = index > 0 ? items[index - 1] : undefined
-  if (previous) return TranscriptTime.sameDay(transcriptItemDate(previous), date) ? null : TranscriptTime.dayLabel(date)
-  return TranscriptTime.isToday(date) ? null : TranscriptTime.dayLabel(date)
+/// A centred day label before the first row (unless today) and whenever the
+/// calendar day changes (the row before a window's first one counts).
+function separatorAt(items: readonly TranscriptItem[], entries: readonly TranscriptEntry[], row: number): string | null {
+  const dateOf = (entry: TranscriptEntry | undefined) => {
+    const item = items[entry?.indices[0] ?? -1]
+    return item ? transcriptItemDate(item) : null
+  }
+  const date = dateOf(entries[row])
+  if (date === null) return null
+  const previous = dateOf(entries[row - 1])
+  const isSameDay = previous ? TranscriptTime.sameDay(previous, date) : TranscriptTime.isToday(date)
+  return isSameDay ? null : TranscriptTime.dayLabel(date)
 }
 
-interface TranscriptEntryProps {
-  item: TranscriptItem
+interface TranscriptRowProps {
+  entry: TranscriptEntry
+  /** What the row stands for: the steps of one activity line, or one item. */
+  items: readonly TranscriptItem[]
   separator: string | null
   chat: ChatState
+  /** The run an outcome ends. */
+  run: RunContext | null
+  /** Find-in-chat query (empty when the find bar is closed). */
   findQuery: string
+  /** The find cursor points into this row. */
   isCurrentMatch: boolean
+  /** The chat's last reply, the only one that offers Report. */
   isReportable: boolean
+  /** The run's footer is the next row. */
+  hasFooter: boolean
+  /** The outcome of the chat's last run, and nothing is running. */
+  isLatest: boolean
+  memory: ActivityMemory
 }
 
-/// One committed item under its day separator (`TranscriptRows`' entry): a
-/// row of its own so that what only the pane reads (follow state, run
-/// status) does not rebuild every row.
-const TranscriptEntry = memo(function TranscriptEntry({ item, separator, chat, findQuery, isCurrentMatch, isReportable }: TranscriptEntryProps) {
+/// One committed row under its day separator; the current find match gets an
+/// accent ring. The pane draws anew with every committed change: a row
+/// compares what it shows, and keeps its output while that is the same.
+const TranscriptRow = memo(function TranscriptRow({ entry, items, separator, chat, run, findQuery, isCurrentMatch, isReportable, hasFooter, isLatest, memory }: TranscriptRowProps) {
+  const highlight = findQuery.length === 0 ? null : findQuery
+  const item = items[0]
+  let content: ReactNode = null
+  if (entry.isActivity) {
+    const steps = items.flatMap((step) => activityStep(step) ?? [])
+    content = <ActivityView id={entry.id} steps={steps} action={waitingAction(steps)} isCurrentMatch={isCurrentMatch} memory={memory} chat={chat} />
+  } else {
+    switch (item?.kind) {
+      case 'user':
+        content = <UserMessageView turn={item} highlight={highlight} chat={chat} />
+        break
+      case 'assistant':
+        content = <AssistantMessageView turn={item} projectId={isReportable ? chat.projectId : null} hasFooter={hasFooter} />
+        break
+      case 'agents':
+        content = <AgentTimelineView group={item} chat={chat} />
+        break
+      case 'approval':
+        content = <ApprovalCardView item={item} chat={chat} />
+        break
+      case 'outcome':
+        content = <OutcomeCardView item={item} chat={chat} run={run} isLatest={isLatest} />
+        break
+      case 'notice':
+        content = <NoticeView item={item} highlight={highlight} />
+        break
+    }
+  }
   return (
     <div className={styles.entry}>
       {separator !== null ? <DaySeparator label={separator} /> : null}
-      <TranscriptRow item={item} chat={chat} findQuery={findQuery} isCurrentMatch={isCurrentMatch} isReportable={isReportable} />
+      <div className={styles.row}>
+        {content}
+        {isCurrentMatch ? <div className={styles.matchRing} aria-hidden="true" /> : null}
+      </div>
     </div>
   )
-})
+}, isSameRow)
 
-export interface TranscriptRowProps {
-  item: TranscriptItem
-  chat: ChatState
-  /** Find-in-chat query (empty when the find bar is closed). */
-  findQuery?: string
-  /** True for the item the find cursor points at. */
-  isCurrentMatch?: boolean
-  /** True for the chat's last reply, the only one that offers Report. */
-  isReportable?: boolean
-}
-
-/** `TranscriptRow` (ChatView.swift): dispatches one committed `TranscriptItem` to its view; the current find match gets an accent ring. */
-export const TranscriptRow = memo(function TranscriptRow({ item, chat, findQuery = '', isCurrentMatch = false, isReportable = false }: TranscriptRowProps) {
-  const highlight = findQuery.length === 0 ? null : findQuery
-  let content: ReactNode
-  switch (item.kind) {
-    case 'user':
-      content = <UserMessageView turn={item} highlight={highlight} chat={chat} />
-      break
-    case 'assistant':
-      content = <AssistantMessageView turn={item} projectId={isReportable ? chat.projectId : null} />
-      break
-    case 'tools':
-      content = <ToolTimelineView group={item} chat={chat} />
-      break
-    case 'agents':
-      content = <AgentTimelineView group={item} chat={chat} />
-      break
-    case 'approval':
-      content = <ApprovalCardView item={item} chat={chat} />
-      break
-    case 'outcome':
-      content = <OutcomeCardView item={item} chat={chat} />
-      break
-    case 'notice':
-      content = <NoticeView item={item} highlight={highlight} />
-      break
-  }
+function isSameRow(previous: TranscriptRowProps, next: TranscriptRowProps): boolean {
   return (
-    <div className={styles.row}>
-      {content}
-      {isCurrentMatch ? <div className={styles.matchRing} aria-hidden="true" /> : null}
-    </div>
+    previous.entry.id === next.entry.id &&
+    previous.entry.isActivity === next.entry.isActivity &&
+    previous.items.length === next.items.length &&
+    previous.items.every((item, index) => item === next.items[index]) &&
+    previous.separator === next.separator &&
+    previous.chat === next.chat &&
+    previous.run?.prompt === next.run?.prompt &&
+    previous.run?.reply === next.run?.reply &&
+    previous.run?.changes === next.run?.changes &&
+    previous.findQuery === next.findQuery &&
+    previous.isCurrentMatch === next.isCurrentMatch &&
+    previous.isReportable === next.isReportable &&
+    previous.hasFooter === next.hasFooter &&
+    previous.isLatest === next.isLatest &&
+    previous.memory === next.memory
   )
-})
+}
 
 // MARK: - Header
 
@@ -542,15 +588,19 @@ function TranscriptHeader({ chat }: { chat: ChatState }) {
   const mismatch = sessionModel.length > 0 && projectModel.length > 0 && projectModel !== sessionModel
   return (
     <>
-      {loading ? <Skeleton.Transcript /> : null}
+      {loading ? (
+        <div className={styles.historySkeleton}>
+          <Skeleton.Transcript />
+        </div>
+      ) : null}
       {historyError !== null ? (
         <div className={styles.historyError}>
-          <Icon name="warning" size={12} strokeWidth={2} className={styles.historyErrorIcon} />
+          <Icon name="warning" size={12} className={styles.historyErrorIcon} />
           <span className={`${styles.historyErrorText} selectable`}>Could not load history: {historyError}</span>
           <span className={styles.flexSpacer} />
-          <Button size="small" onClick={() => void useApp.getState().selectSession(chat.sessionId)}>
+          <AppButton height={28} onClick={() => void useApp.getState().selectSession(chat.sessionId)}>
             Retry
-          </Button>
+          </AppButton>
         </div>
       ) : null}
       {mismatch && !dismissed ? <ModelMismatchNotice sessionModel={sessionModel} projectModel={projectModel} onDismissed={() => setDismissed(true)} /> : null}
@@ -577,7 +627,7 @@ function ModelMismatchNotice({ sessionModel, projectModel, onDismissed }: { sess
   }
   return (
     <div className={[styles.mismatch, leaving ? styles.leaving : ''].filter(Boolean).join(' ')} role="group">
-      <Icon name="info" size={11} strokeWidth={2} className={styles.mismatchIcon} />
+      <Icon name="info" size={11} className={styles.mismatchIcon} />
       <span className={styles.mismatchText}>
         This chat was started with {app.modelDisplayName(sessionModel)}; new messages use {app.modelDisplayName(projectModel)}
       </span>
@@ -589,22 +639,26 @@ function ModelMismatchNotice({ sessionModel, projectModel, onDismissed }: { sess
 
 // MARK: - Live turn
 
-export interface LiveTurnViewProps {
+interface LiveTurnViewProps {
   chat: ChatState
+  /** The committed steps of the activity still going on (`TranscriptLayout.tail`). */
+  tail: readonly ActivityStep[]
+  memory: ActivityMemory
   /** Fires whenever the live content grows, so the pane can keep following. */
-  onGrow?: () => void
+  onGrow: () => void
 }
 
 /**
  * `LiveTurnView` (ChatView.swift): the streaming part of the current run:
- * the open tool group, the live sub-agents, then the streaming assistant
- * turn (or a compact "Investigating…" row while the model is being called).
+ * the activity line with what the agent does now, the message being
+ * written, and the live sub-agents.
  */
-export function LiveTurnView({ chat, onGrow }: LiveTurnViewProps) {
+function LiveTurnView({ chat, tail, memory, onGrow }: LiveTurnViewProps) {
   const live = useChatValue(chat, (c) => c.live, null)
   const liveTools = useChatValue(chat, (c) => c.liveTools, null)
   const liveAgents = useChatValue(chat, (c) => c.liveAgents, null)
-  const label = useChatValue(chat, workingLabel, null)
+  const state = useChatValue(chat, (c) => chatStatusProgress(c.status)?.state ?? null, null)
+  const isWaiting = useChatValue(chat, (c) => c.pendingApproval !== null || c.pendingQuestion !== null, false)
 
   const growth = [
     live?.text.length ?? 0,
@@ -614,38 +668,42 @@ export function LiveTurnView({ chat, onGrow }: LiveTurnViewProps) {
     live?.isThinking ? 1 : 0,
     liveAgents?.agents.reduce((sum, agent) => sum + agent.calls.length, 0) ?? 0,
   ].join(':')
-  const onGrowRef = useRef(onGrow)
-  useLayoutEffect(() => {
-    onGrowRef.current = onGrow
-  })
-  useEffect(() => {
-    onGrowRef.current?.()
-  }, [growth])
+  useEffect(() => onGrow(), [growth, onGrow])
 
+  const tools = liveTools && liveTools.calls.length > 0 ? liveTools : null
+  const thinking = useLiveThinking(live)
+  const writing = live && live.text.length > 0 ? live : null
+  const agents = liveAgents && liveAgents.agents.length > 0 ? liveAgents : null
+  const work = tail.find((step) => !isNotes(step)) ?? tools ?? thinking
+  const action = liveAction({ state, isWaiting, live, liveTools: tools, liveAgents: agents, tail })
+  // Below a message a line of its own says what goes on.
+  const actionBelow = writing !== null
+  const showsActivity = work !== null || (action !== null && !actionBelow)
+  if (!showsActivity && !writing && !agents) return null
+  const id = activityId(work?.id ?? 'next')
   return (
     <div className={styles.live}>
-      {liveTools && liveTools.calls.length > 0 ? <ToolTimelineView group={liveTools} chat={chat} /> : null}
-      {liveAgents && liveAgents.agents.length > 0 ? <AgentTimelineView group={liveAgents} chat={chat} /> : null}
-      {live && !assistantTurnIsEmpty(live) ? (
-        <AssistantMessageView turn={live} />
-      ) : label !== null ? (
-        <div className={styles.working}>
-          <BrailleSpinner size={13} />
-          <span className={styles.workingLabel}>{label}…</span>
-        </div>
-      ) : null}
+      {showsActivity ? <ActivityView key={id} id={id} steps={tail} liveTools={tools} liveThinking={thinking} action={actionBelow ? null : action} memory={memory} chat={chat} /> : null}
+      {writing ? <AssistantMessageView turn={writing} /> : null}
+      {agents ? <AgentTimelineView group={agents} chat={chat} /> : null}
+      {actionBelow && action ? <ActivityView id="activity-writing" steps={NO_STEPS} action={action} chat={chat} /> : null}
     </div>
   )
 }
 
-/** "Preparing" / "Investigating" while nothing streams and no tool or agent runs. */
-function workingLabel(chat: ChatState): string | null {
-  const progress = chatStatusProgress(chat.status)
-  if (!progress) return null
-  if (chat.pendingApproval !== null || chat.pendingQuestion !== null) return null
-  if (chat.liveTools && toolGroupRunningCount(chat.liveTools) > 0) return null
-  if (chat.liveAgents && agentGroupRunningCount(chat.liveAgents) > 0) return null
-  return executionStateLabel(progress.state)
+const NO_STEPS: readonly ActivityStep[] = []
+
+/// The reasoning of the live turn alone, the same object until the reasoning
+/// changes: the text streaming after it is no change of the activity line.
+function useLiveThinking(live: AssistantTurn | null): AssistantTurn | null {
+  const [thinking, setThinking] = useState<AssistantTurn | null>(null)
+  const next = live && live.reasoning.length > 0 ? live : null
+  const isSame =
+    next === null || thinking === null
+      ? next === thinking
+      : next.id === thinking.id && next.reasoning === thinking.reasoning && next.isThinking === thinking.isThinking && next.thinkingDuration === thinking.thinkingDuration
+  if (!isSame) setThinking(next && { ...next, text: '' })
+  return thinking
 }
 
 // MARK: - Action row
@@ -662,21 +720,21 @@ function ActionRow({ chat }: { chat: ChatState }) {
   return (
     <div className={styles.actionRow}>
       <Tooltip content="Send the last message again">
-        <Button size="small" icon="refresh" disabled={!hasLastUserText} onClick={() => void useApp.getState().retry(chat)}>
+        <AppButton height={28} icon="refresh" disabled={!hasLastUserText} onClick={() => void useApp.getState().retry(chat)}>
           Retry
-        </Button>
+        </AppButton>
       </Tooltip>
       {blocked ? (
         <Tooltip content="Ask the agent to continue with the unresolved items">
-          <Button size="small" onClick={() => void useApp.getState().send('Continue with the unresolved items')}>
+          <AppButton height={28} onClick={() => void useApp.getState().send('Continue with the unresolved items')}>
             Continue
-          </Button>
+          </AppButton>
         </Tooltip>
       ) : null}
       {showsModelSettings ? (
-        <Button size="small" onClick={() => useApp.getState().openSettings('model')}>
+        <AppButton height={28} onClick={() => useApp.getState().openSettings('model')}>
           Open Settings → Model
-        </Button>
+        </AppButton>
       ) : null}
     </div>
   )
@@ -684,18 +742,18 @@ function ActionRow({ chat }: { chat: ChatState }) {
 
 // MARK: - Jump to latest
 
-/** `JumpToLatestPill`: a floating capsule over the transcript's bottom while the view is away from it. */
-function JumpToLatestPill({ visible, onClick }: { visible: boolean; onClick: () => void }) {
+/** `JumpToLatestPill`: over the end of the transcript, above the composer, while the view is away from it. */
+function JumpToLatestPill({ visible, bottom, onClick }: { visible: boolean; bottom: number; onClick: () => void }) {
   return (
     <button
       type="button"
       className={[styles.pill, visible ? styles.pillShown : ''].filter(Boolean).join(' ')}
+      style={{ bottom }}
       onClick={onClick}
-      aria-label="Jump to latest"
       aria-hidden={!visible}
       tabIndex={visible ? 0 : -1}
     >
-      <Icon name="arrowDown" size={11} strokeWidth={2.5} />
+      <Icon name="arrowDown" size={11} />
       <span>Jump to latest</span>
     </button>
   )
@@ -703,22 +761,30 @@ function JumpToLatestPill({ visible, onClick }: { visible: boolean; onClick: () 
 
 // MARK: - Composer dock
 
-/// `ComposerDock`: the composer, centred under the transcript, with the
-/// agent's question card above it while one waits. The "Queued · N" and
-/// "Steering · N" rows are part of `ComposerView({ chat })`, as in Swift.
-function ComposerDock({ chat }: { chat: ChatState }) {
-  // Always mounted: the card renders nothing without a pending question and
-  // runs its own enter / exit transition (`.opacity` + `.move(edge: .bottom)`),
-  // the 10 pt VStack spacing included.
+/// `ComposerDock`: the composer floating over the end of the transcript,
+/// with the agent's question card above it while one waits. It lies beside
+/// the transcript's scroller, not in it: the wheel over the composer does not
+/// move the transcript.
+const ComposerDock = memo(function ComposerDock({ chat, onHeightChange }: { chat: ChatState; onHeightChange: (height: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const report = () => onHeightChange(Math.ceil(element.getBoundingClientRect().height))
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [onHeightChange])
   return (
-    <div className={styles.dock}>
+    <div ref={ref} className={styles.dock}>
       <div className={styles.dockColumn}>
         <QuestionCardView chat={chat} />
         <ComposerView chat={chat} />
       </div>
     </div>
   )
-}
+})
 
 // MARK: - Find
 

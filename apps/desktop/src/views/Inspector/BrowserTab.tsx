@@ -5,8 +5,9 @@ import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import { IconButton } from '../../components/IconButton'
 import { Tooltip } from '../../components/Tooltip'
 import { onOverlayStackChange, openOverlayElements } from '../../components/overlays'
-import { useApp, useSelectedProject } from '../../state/app'
+import { useApp } from '../../state/app'
 import { useBrowserWorkspace, type BrowserSnapshot, type BrowserWorkspace } from '../../state/browser'
+import { selectedProject } from '../../state/selectors'
 import { Icon } from '../../theme/icons'
 import { MiddleText } from './MiddleText'
 import { cx, useInspectorPaneActive } from './inspectorShared'
@@ -23,7 +24,7 @@ import styles from './BrowserTab.module.css'
  * this tab on its own.
  */
 export function BrowserTab() {
-  const project = useSelectedProject()
+  const project = useApp(selectedProject)
   if (!project) return <EmptyPlaceholder icon="browser" title="No project open" subtitle="Open a project to browse alongside it." />
   return <BrowserPane key={project.id} workspace={useApp.getState().browser(project)} />
 }
@@ -101,27 +102,26 @@ function coveredByOverlay(element: HTMLElement): boolean {
 
 // MARK: - Toolbar
 
-/** `BrowserToolbar`: 36 px, 4 px apart, hairline below. */
+/** `BrowserToolbar`: 40 px, 4 px apart, hairline below. */
 function BrowserToolbar({ workspace, snapshot }: { workspace: BrowserWorkspace; snapshot: BrowserSnapshot }) {
   return (
     <div className={styles.toolbar} role="toolbar" aria-label="Browser toolbar">
-      <IconButton icon="chevronLeft" label="Back" size={12} className={styles.wideGlyph} disabled={!snapshot.canGoBack} onClick={() => void workspace.goBack()} />
+      <IconButton icon="chevronLeft" label="Back" size={13} disabled={!snapshot.canGoBack} onClick={() => void workspace.goBack()} />
       <IconButton
         icon="chevronRight"
         label="Forward"
-        size={12}
-        className={styles.wideGlyph}
+        size={13}
         disabled={!snapshot.canGoForward}
         onClick={() => void workspace.goForward()}
       />
       {snapshot.isLoading ? (
-        <IconButton icon="close" label="Stop loading" size={12} className={styles.wideGlyph} onClick={() => void workspace.stop()} />
+        <IconButton icon="close" label="Stop loading" size={13} onClick={() => void workspace.stop()} />
       ) : (
-        <IconButton icon="refresh" label="Reload" size={12} className={styles.roundGlyph} disabled={!snapshot.hasPage} onClick={() => void workspace.reload()} />
+        <IconButton icon="refresh" label="Reload" size={11.5} disabled={!snapshot.hasPage} onClick={() => void workspace.reload()} />
       )}
       <AddressField workspace={workspace} snapshot={snapshot} />
       {snapshot.url !== null && snapshot.hasPage ? (
-        <IconButton icon="externalLink" label="Open in default browser" size={11} className={styles.arrowGlyph} onClick={() => openExternally(snapshot.url)} />
+        <IconButton icon="externalLink" label="Open in default browser" size={11.5} onClick={() => openExternally(snapshot.url)} />
       ) : null}
     </div>
   )
@@ -150,7 +150,7 @@ function AddressField({ workspace, snapshot }: { workspace: BrowserWorkspace; sn
   return (
     <Tooltip content={snapshot.title.length === 0 ? 'Address' : snapshot.title}>
       <form className={cx(styles.address, focused && styles.addressFocused)} onSubmit={submit}>
-        <Icon name={secure ? 'lock' : 'browser'} size={10} strokeWidth={2} className={styles.addressIcon} />
+        <Icon name={secure ? 'lock' : 'browser'} size={11} className={styles.addressIcon} />
         <input
           ref={inputRef}
           className={styles.addressInput}
@@ -183,7 +183,7 @@ function ProgressBar({ fraction }: { fraction: number }) {
 function AgentActivityLine({ text, live }: { text: string; live: boolean }) {
   return (
     <div className={cx(styles.activity, live && styles.activityLive)} role="status">
-      {live ? <BrailleSpinner size={10} tint="var(--accent)" /> : <Icon name="check" size={10} strokeWidth={2} className={styles.activityIcon} />}
+      {live ? <BrailleSpinner size={10} tint="var(--accent)" /> : <Icon name="check" size={11} className={styles.activityIcon} />}
       <MiddleText text={`Agent · ${text}`} grow className={styles.activityText} />
     </div>
   )

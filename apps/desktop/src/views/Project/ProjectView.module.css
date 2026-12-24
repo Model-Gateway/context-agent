@@ -1,5 +1,5 @@
 /* Views/Project/ProjectView.swift. Sizes are the Swift points. Text lines
-   are 1.23 of the font size, the height SF Pro gives a SwiftUI Text. */
+   are 1.23 of the font size, the height Inter has in a SwiftUI Text. */
 
 .root {
   display: flex;
@@ -146,7 +146,7 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
+  padding: 15px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

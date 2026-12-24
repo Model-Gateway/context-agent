@@ -28,6 +28,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { fileMatchId, sessionUpdatedDate, type FileMatch, type TaskSummary } from '../../backend/types'
+import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Chip } from '../../components/Chip'
 import { Kbd } from '../../components/Kbd'
 import { useFocusTrap, useOverlay } from '../../components/overlays'
@@ -39,9 +40,9 @@ import { TranscriptFormat } from '../../models/transcript'
 import { useApp, type PaletteMode } from '../../state/app'
 import { ChatState } from '../../state/chat'
 import { openInEditor, setEditorAutoSave } from '../../state/editor'
-import { clearRecentProjects, copyTranscript, exportChatAsMarkdown, findInChat } from '../../state/keys'
+import { clearRecentProjects, copyTranscript, exportChatAsMarkdown, findInChat, findInFiles } from '../../state/keys'
 import type { ProjectState } from '../../state/project'
-import { projectById, selectedChat, selectedProject, useAppVersion } from '../../state/selectors'
+import { isEditorMode, projectById, selectedChat, selectedProject, useAppVersion } from '../../state/selectors'
 import { checkForUpdates, useUpdater } from '../../state/updater'
 import { newWorktreeChat } from '../../state/worktrees'
 import { Icon, type IconName } from '../../theme/icons'
@@ -186,7 +187,8 @@ const SECTION_ORDER: Record<PaletteMode, readonly PaletteSection[]> = {
   files: ['code', 'files', 'chats', 'actions'],
 }
 
-/** `files/search` names shown. */
+/** `files/search` names asked for, and shown once `namedFiles` has picked. */
+const FILE_NAME_REQUEST = 8
 const FILE_NAME_LIMIT = 5
 
 /** `files/grep`'s `limit` and `per_file`: a taste beside chats and actions, a page of them for Find in Files. */
@@ -197,6 +199,15 @@ const GREP_LIMITS: Record<PaletteMode, { limit: number; perFile: number }> = {
 
 /** The files are searched this long after the last keystroke. */
 const SEARCH_DEBOUNCE_MS = 150
+
+/// `files/search` also returns paths that merely hold the query's characters
+/// in order, which suits `@` completion; next to matching code only files
+/// named like the query belong: it is part of the path, or its characters
+/// run through the file name.
+function namedFiles(paths: readonly string[], query: string): string[] {
+  const needle = query.toLowerCase()
+  return paths.filter((path) => path.toLowerCase().includes(needle) || ModelCatalog.fuzzyMatch(query, fileName(path)) !== null).slice(0, FILE_NAME_LIMIT)
+}
 
 /** Whether `needle` (trimmed) is enough to search files with: two characters that are not spaces. */
 function searchesFiles(needle: string): boolean {
@@ -240,10 +251,10 @@ interface PaletteRow {
 // MARK: - Overlay
 
 /// `results.count * 46 + sections * 26 + 16`, up to 420: the list hugs its
-/// rows, then scrolls. A file row has no second line, so it counts 39.
+/// rows, then scrolls. A row without a second line counts 39.
 function listHeight(results: PaletteRow[]): number {
   const sections = new Set(results.map((row) => row.section)).size
-  const rows = results.reduce((sum, row) => sum + (row.section === 'files' ? 39 : 46), 0)
+  const rows = results.reduce((sum, row) => sum + (row.snippet === null ? 39 : 46), 0)
   return Math.min(420, rows + sections * 26 + 16)
 }
 
@@ -276,11 +287,11 @@ function useFileSearch(project: ProjectState | null, needle: string, mode: Palet
     const timer = window.setTimeout(() => {
       const projectId = project.id
       // A failed search (a backend without `files/grep`, a closed project) is an empty one.
-      const names = project.backend.filesSearch(projectId, needle, FILE_NAME_LIMIT).catch((): string[] => [])
+      const names = project.backend.filesSearch(projectId, needle, FILE_NAME_REQUEST).catch((): string[] => [])
       const lines = project.backend.filesGrep(projectId, needle, GREP_LIMITS[mode]).catch(() => ({ matches: [] as FileMatch[], truncated: false }))
       void Promise.all([names, lines]).then(([files, grep]) => {
         if (stale) return
-        setFound({ projectId, files, matches: grep.matches, truncated: grep.truncated })
+        setFound({ projectId, files: namedFiles(files, needle), matches: grep.matches, truncated: grep.truncated })
         setAnswered(question)
       })
     }, SEARCH_DEBOUNCE_MS)
@@ -434,10 +445,11 @@ function PaletteOverlay({ active, leaving }: { active: boolean; leaving: boolean
   }, [])
 
   /// A row's action. "Find in files…" turns this palette into Find in Files
-  /// and keeps it open, with an empty query (what was typed found the action).
+  /// and keeps it open, with an empty query (what was typed found the
+  /// action); the editor has a Search pane for it instead.
   const activateRow = useCallback(
     (row: PaletteRow | null) => {
-      if (row !== null && row.kind.kind === 'action' && row.kind.action === 'findInFiles') {
+      if (row !== null && row.kind.kind === 'action' && row.kind.action === 'findInFiles' && !isEditorMode(useApp.getState())) {
         useApp.getState().setPaletteMode('files')
         updateQuery('')
         inputRef.current?.focus()
@@ -450,7 +462,7 @@ function PaletteOverlay({ active, leaving }: { active: boolean; leaving: boolean
 
   const trimmedForMessage = query.replace(/^[\s]+|[\s]+$/g, '')
   const codeCount = results.reduce((count, row) => count + (row.section === 'code' ? 1 : 0), 0)
-  const status = searching ? 'Searching…' : codeCount > 0 ? matchCountLabel(codeCount, found?.truncated ?? false) : ''
+  const status = mode === 'files' && project === null ? 'Open a project to search its files' : codeCount > 0 ? matchCountLabel(codeCount, found?.truncated ?? false) : null
   const placeholder = mode === 'files' ? 'Find in files…' : 'Search chats, files and actions…'
   const groups = groupBySection(results)
   const activeRow = results[selection]
@@ -460,7 +472,7 @@ function PaletteOverlay({ active, leaving }: { active: boolean; leaving: boolean
       <div className={styles.backdrop} onClick={close} aria-hidden="true" />
       <div ref={panelRef} className={[styles.panel, mode === 'files' ? styles.panelFiles : ''].filter(Boolean).join(' ')} role="dialog" aria-label="Command palette" tabIndex={-1}>
         <div className={styles.searchRow}>
-          <Icon name="search" size={14} strokeWidth={2} className={styles.searchIcon} />
+          <Icon name="search" size={14} className={styles.searchIcon} />
           <input
             ref={inputRef}
             type="text"
@@ -530,7 +542,14 @@ function PaletteOverlay({ active, leaving }: { active: boolean; leaving: boolean
           </span>
           <span className={styles.rowSpacer} />
           <span className={styles.status} role="status">
-            {status}
+            {searching ? (
+              <>
+                <BrailleSpinner size={10} tint="var(--text-tertiary)" />
+                Searching…
+              </>
+            ) : (
+              status
+            )}
           </span>
         </div>
       </div>
@@ -603,7 +622,7 @@ const PaletteRowView = memo(function PaletteRowView({
       onClick={() => onActivate(row)}
     >
       <span className={[styles.rowIcon, isSelected ? styles.rowIconSelected : ''].filter(Boolean).join(' ')} aria-hidden="true">
-        <Icon name={row.icon} size={13} strokeWidth={2} />
+        <Icon name={row.icon} size={13} />
       </span>
       <span className={[styles.rowText, isCode ? styles.rowTextWide : ''].filter(Boolean).join(' ')}>
         <span className={styles.rowTitleLine}>
@@ -759,7 +778,7 @@ function run(action: PaletteAction): void {
       void state.rebuildIndex()
       return
     case 'toggleInspector':
-      state.toggleInspector()
+      state.toggleRightPane()
       return
     case 'runDoctor':
       if (state.projects.some((project) => project.id === state.selectedProjectId)) state.setSidebarItem('project')
@@ -775,8 +794,7 @@ function run(action: PaletteAction): void {
       findInChat()
       return
     case 'findInFiles':
-      // The palette's own row switches it in place (`activateRow`); from anywhere else, open it.
-      state.showPalette('files')
+      findInFiles()
       return
     case 'copyTranscript':
       copyTranscript()
@@ -788,7 +806,7 @@ function run(action: PaletteAction): void {
       setEditorAutoSave(!getPref('editorAutoSave'))
       return
     case 'toggleSidebar':
-      state.toggleSidebar()
+      state.toggleLeftPane()
       return
     case 'goWelcome':
       state.setSidebarItem('welcome')
@@ -834,7 +852,7 @@ function parentDirectory(path: string): string | null {
 
 /** Files: the project's files whose name matches, best first (`files/search`). */
 function fileRows(found: FoundInFiles): PaletteRow[] {
-  return found.files.slice(0, FILE_NAME_LIMIT).map(
+  return found.files.map(
     (path): PaletteRow => ({
       id: `file-${path}`,
       section: 'files',

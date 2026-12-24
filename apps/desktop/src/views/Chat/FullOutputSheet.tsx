@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { errorText } from '../../backend/errors'
-import { Button } from '../../components/Button'
+import { AppButton } from '../../components/AppButton'
 import { CopyButton } from '../../components/CopyButton'
 import { IconButton } from '../../components/IconButton'
 import { isModKey } from '../../components/platform'
@@ -89,12 +89,10 @@ export function FullOutputSheet({ open, onClose, title, text, suggestedFileName 
         </div>
         <div className={styles.footer}>
           <span className={styles.spacer} />
-          <Button variant="bordered" onClick={() => void saveText(text, suggestedFileName)}>
-            Save…
-          </Button>
-          <Button variant="prominent" onClick={onClose}>
+          <AppButton onClick={() => void saveText(text, suggestedFileName)}>Save…</AppButton>
+          <AppButton kind="primary" onClick={onClose}>
             Close
-          </Button>
+          </AppButton>
         </div>
       </div>
     </Sheet>
@@ -229,7 +227,7 @@ function useTextFinder(text: string, preRef: RefObject<HTMLPreElement | null>, s
   return { visible, query, setQuery, matchCount, cursor, show, hide, next, previous, inputRef }
 }
 
-/** The find bar over the text: the field ("2 of 7" / "No matches"), previous / next and Done. */
+/** The find bar over the text: the field ("2 of 7" / "No matches"), previous / next and close. */
 function OutputFindBar({ find }: { find: TextFinder }) {
   const [focused, setFocused] = useState(false)
   // Capture phase: the sheet's focus trap stops Enter from bubbling.
@@ -243,7 +241,7 @@ function OutputFindBar({ find }: { find: TextFinder }) {
   return (
     <div className={styles.findBar}>
       <div className={[styles.findField, focused ? styles.findFocused : ''].filter(Boolean).join(' ')}>
-        <Icon name="search" size={13} strokeWidth={2} className={styles.findIcon} />
+        <Icon name="search" size={12} className={styles.findIcon} />
         <input
           ref={find.inputRef}
           className={styles.findInput}
@@ -265,9 +263,7 @@ function OutputFindBar({ find }: { find: TextFinder }) {
       <IconButton icon="chevronUp" label="Previous match" size={12} disabled={find.matchCount === 0} onClick={find.previous} />
       <IconButton icon="chevronDown" label="Next match" size={12} disabled={find.matchCount === 0} onClick={find.next} />
       <span className={styles.spacer} />
-      <Button size="small" onClick={find.hide}>
-        Done
-      </Button>
+      <IconButton icon="close" label="Close find" size={12} onClick={find.hide} />
     </div>
   )
 }

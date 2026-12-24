@@ -11,13 +11,13 @@
   background: var(--canvas);
 }
 
-/* MARK: Tab strip — horizontal, no scroller, surface with a hairline below. */
+/* MARK: Tab strip */
 
 .strip {
-  flex: 0 0 auto;
+  flex: 0 0 38px;
   overflow-x: auto;
   overflow-y: hidden;
-  background: var(--surface);
+  background: var(--surface-sunken);
   scrollbar-width: none;
 }
 
@@ -27,93 +27,115 @@
 
 .stripContent {
   display: flex;
-  align-items: center;
-  gap: 2px;
   width: max-content;
-  padding: 6px 8px;
+  min-width: 100%;
+  height: 38px;
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 
-/* EditorTabChip: 26 high, 6 px corners, 10 / 6 horizontal padding. */
 .chip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: 0 0 auto;
-  height: 26px;
-  padding: 0 6px 0 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  transition: background-color var(--duration-hover) var(--ease-out);
-}
-
-.chip:hover {
-  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-}
-
-.chipSelected,
-.chipSelected:hover {
-  background: var(--surface-raised);
-  border-color: var(--border);
-}
-
-.chipIcon {
-  color: var(--text-tertiary);
-}
-
-.chipSelected .chipIcon {
-  color: var(--accent);
-}
-
-.chipName {
-  font-size: var(--font-size-mono);
-  font-weight: 500;
+  height: 38px;
+  padding: 0 12px 0 14px;
+  box-shadow:
+    inset -1px 0 0 var(--border),
+    inset 0 -1px 0 var(--border);
+  font-size: 13px;
   white-space: nowrap;
   color: var(--text-secondary);
 }
 
-.chipSelected .chipName {
-  font-weight: 600;
+.chip:hover {
   color: var(--text-primary);
+}
+
+.chip:focus-visible {
+  outline-offset: -2px;
+}
+
+.chipSelected {
+  background: var(--canvas);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.chipIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  color: var(--text-tertiary);
+}
+
+.chipSelected .chipIcon {
+  color: var(--text-secondary);
 }
 
 .chipAccessory {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
 }
 
 .chipClose {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  color: var(--text-secondary);
-  animation: appear var(--duration-hover) var(--ease-out);
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--text-tertiary);
+}
+
+.chipClose:hover {
+  color: var(--text-primary);
+  background: var(--border);
 }
 
 .dirtyDot {
-  display: block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--warning);
-  animation: appear var(--duration-hover) var(--ease-out);
+  background: var(--text-secondary);
 }
 
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* MARK: Breadcrumb */
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 28px;
+  padding: 0 14px;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+
+.partChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 11px;
+}
+
+/* The file and the symbol the cursor is in give way last. */
+.breadcrumb .part,
+.breadcrumb .partParent {
+  flex-shrink: 1000;
+}
+
+.partParent,
+.partSymbol {
+  color: var(--text-secondary);
 }
 
 /* MARK: Document */
@@ -180,91 +202,3 @@
 .spacer {
   flex: 1 0 8px;
 }
-
-/* MARK: Status bar — 28 high, 11.5 pt monospaced, surface, hairline on top. */
-
-.statusBar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 0 0 28px;
-  height: 28px;
-  padding: 0 12px;
-  background: var(--surface);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-mono-small);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.statusSecondary {
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Chip sets its own font (12 pt medium system), not the bar's monospaced one; the Save button keeps the system font too. */
-.statusChip,
-.statusButton {
-  font-family: var(--font-ui);
-}
-
-.statusTertiary {
-  flex: 0 0 auto;
-  color: var(--text-tertiary);
-}
-
-.diagnostics {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
-.errorCount,
-.warningCount {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.errorCount {
-  color: var(--danger);
-}
-
-.warningCount {
-  color: var(--warning);
-}
-
-/* The hover / symbol entry gives way first (.layoutPriority(-1)). */
-.symbol {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-}
-
-.symbolIcon {
-  flex: 0 0 auto;
-  color: var(--accent);
-}
-
-.symbolText {
-  color: var(--text-primary);
-}
-
-/* "path:line", truncated at its head. */
-.symbolPath {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  color: var(--text-tertiary);
-}
-

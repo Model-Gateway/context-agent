@@ -1,14 +1,11 @@
-/* The sheet hangs just under the top bar, as a macOS sheet hangs from the
-   window's title bar and toolbar. */
 .backdrop {
-  --sheet-top: calc(var(--top-bar-height) + 8px);
   position: fixed;
   inset: 0;
   z-index: 980;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: var(--sheet-top) 24px 24px;
+  padding: 24px;
   background: var(--backdrop);
 }
 
@@ -23,9 +20,6 @@
 }
 
 @keyframes fadeAway {
-  from {
-    opacity: 1;
-  }
   to {
     opacity: 0;
   }
@@ -35,63 +29,52 @@
   from {
     opacity: 0;
   }
-  to {
-    opacity: 1;
-  }
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - var(--sheet-top) - 24px);
+  max-width: 100%;
+  max-height: 100%;
   padding: 20px;
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sheet);
+  background: var(--sheet);
+  border-radius: var(--radius-sheet);
   color: var(--text-primary);
   outline: none;
-  transform-origin: top center;
 }
 
-/* Slides down out of the top bar, and back up when it closes. */
 .enter {
-  animation: drop 200ms var(--ease-out);
+  animation: grow 200ms var(--ease-out);
 }
 
 .leave {
-  animation: lift 150ms var(--ease-out) forwards;
+  animation: shrink 150ms var(--ease-out) forwards;
 }
 
-@keyframes lift {
+@keyframes grow {
   from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-24px);
+    transform: scale(0.96);
   }
 }
 
-@keyframes drop {
-  from {
-    opacity: 0;
-    transform: translateY(-24px);
-  }
+@keyframes shrink {
   to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: scale(0.96);
   }
 }
 
 .title {
-  font-size: var(--font-size-heading);
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.3;
-  margin-bottom: 8px;
+  line-height: 17px;
+}
+
+.subtitle {
+  margin-top: 5px;
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
+  color: var(--text-secondary);
 }
 
 .body {
@@ -99,13 +82,23 @@
   min-height: 0;
   overflow: auto;
   font-size: var(--font-size-secondary);
+  line-height: 18px;
   color: var(--text-secondary);
-  line-height: 1.45;
+}
+
+.title + .body {
+  margin-top: 5px;
+}
+
+.subtitle + .body {
+  margin-top: 16px;
 }
 
 .footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  flex: 0 0 auto;
   gap: 8px;
   margin-top: 16px;
 }

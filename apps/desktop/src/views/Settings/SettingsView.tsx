@@ -59,7 +59,7 @@ function settingsTabSubtitle(tab: SettingsTab): string | null {
     case 'billing':
       return 'ModelGateway'
     case 'remoteHosts':
-      return 'Projects over SSH'
+      return 'SSH'
     default:
       return null
   }
@@ -185,7 +185,7 @@ function SettingsTabRow({ tab, isSelected, compact, onSelect }: { tab: SettingsT
       onClick={onSelect}
     >
       <span className={styles.tabIcon} aria-hidden="true">
-        <Icon name={settingsTabIcon(tab)} size={compact ? 14 : 13} strokeWidth={2} />
+        <Icon name={settingsTabIcon(tab)} size={compact ? 14 : 13} />
       </span>
       {compact ? null : (
         <span className={styles.tabText}>

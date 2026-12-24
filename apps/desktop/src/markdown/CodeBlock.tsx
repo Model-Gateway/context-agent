@@ -53,7 +53,7 @@ function RunButton({ onClick }: { onClick: () => void }) {
   return (
     <Tooltip content="Run in a new terminal tab">
       <button type="button" className={styles.run} onClick={onClick} aria-label="Run in terminal">
-        <Icon name="run" size={12} strokeWidth={2.25} />
+        <Icon name="run" size={12} />
       </button>
     </Tooltip>
   )

@@ -70,6 +70,13 @@ export interface TailWindowProps<T> {
   followsBottom?: boolean | null
   /** Space between rows (and between header, rows and footer), px. */
   rowGap?: number
+  /**
+   * Room kept clear under the last row for what floats over the bottom of the
+   * list (the composer): the newest row comes to rest above it, and a row
+   * brought into view is placed in the part that stays visible. It may change
+   * at any time; a followed list stays at its end.
+   */
+  bottomInset?: number
   /** Skeleton rows shown in the space of unloaded items next to the loaded ones. */
   renderPlaceholder?: (index: number) => ReactNode
   /** One placeholder row's height, to know how many fill the space; 160 by default. */
@@ -160,6 +167,7 @@ export function TailWindow<T>({
   threshold = 600,
   followsBottom = null,
   rowGap = 0,
+  bottomInset = 0,
   renderPlaceholder,
   placeholderRowHeight = 160,
   placeholderHeight = 960,
@@ -211,9 +219,9 @@ export function TailWindow<T>({
     liveScroll: false,
     reportedFollowsTail: true,
   })
-  const latest = useRef({ count, followsBottom, threshold, rowGap, onAtBottomChange, onFollowingChange, onFollowsTailChange })
+  const latest = useRef({ count, followsBottom, threshold, rowGap, bottomInset, onAtBottomChange, onFollowingChange, onFollowsTailChange })
   useLayoutEffect(() => {
-    latest.current = { count, followsBottom, threshold, rowGap, onAtBottomChange, onFollowingChange, onFollowsTailChange }
+    latest.current = { count, followsBottom, threshold, rowGap, bottomInset, onAtBottomChange, onFollowingChange, onFollowsTailChange }
   })
 
   // The list changed: removals and bulk loads start over at the tail,
@@ -276,8 +284,11 @@ export function TailWindow<T>({
 
   const keepBottom = useCallback(() => {
     const element = scrollerRef.current
-    if (element) stateRef.current.held = element.scrollHeight - element.scrollTop
-  }, [])
+    if (!element) return
+    // While following, the end is what stays: the content may have grown
+    // since the last scroll to it.
+    stateRef.current.held = following() ? element.clientHeight : element.scrollHeight - element.scrollTop
+  }, [following])
 
   const release = useCallback(() => {
     stateRef.current.held = null
@@ -534,9 +545,10 @@ export function TailWindow<T>({
         const row = rowsRef.current?.querySelector<HTMLElement>(`:scope > [data-tw-index="${pending.index}"]`)
         if (row) {
           const rowTop = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+          const visible = scroller.clientHeight - latest.current.bottomInset
           let target = rowTop
-          if (pending.block === 'center') target = rowTop - (scroller.clientHeight - row.offsetHeight) / 2
-          if (pending.block === 'end') target = rowTop - scroller.clientHeight + row.offsetHeight
+          if (pending.block === 'center') target = rowTop - (visible - row.offsetHeight) / 2
+          if (pending.block === 'end') target = rowTop - visible + row.offsetHeight
           target = Math.max(0, Math.min(target, scroller.scrollHeight - scroller.clientHeight))
           if (smooth) {
             state.quietUntil = performance.now() + SMOOTH_SCROLL_QUIET
@@ -704,7 +716,7 @@ export function TailWindow<T>({
       role={role}
       aria-label={aria['aria-label']}
       className={[styles.scroller, className ?? ''].filter(Boolean).join(' ')}
-      style={style}
+      style={bottomInset > 0 ? { ...style, scrollPaddingBottom: bottomInset } : style}
       onScroll={onScroll}
       onWheel={onWheel}
       onKeyDown={onKeyDown}
@@ -738,6 +750,7 @@ export function TailWindow<T>({
           />
         ) : null}
         {footer}
+        {bottomInset > 0 ? <div className={styles.inset} style={{ height: bottomInset, marginTop: -rowGap }} /> : null}
       </div>
     </div>
   )

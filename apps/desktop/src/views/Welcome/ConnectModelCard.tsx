@@ -66,7 +66,7 @@ export function ConnectModelCard() {
   return (
     <section className={styles.card} aria-label="Connect a model">
       <div className={styles.header}>
-        <Icon name="key" size={14} strokeWidth={2.1} className={styles.keyIcon} />
+        <Icon name="key" size={14} className={styles.keyIcon} />
         <h2 className={styles.title}>Connect a model</h2>
       </div>
       <p className={styles.description}>No API key is set for the configured endpoint. Paste one below; it is stored {CREDENTIAL_STORE.inYour}.</p>
@@ -100,7 +100,7 @@ export function ConnectModelCard() {
       <Tooltip content="Change the base URL, model name or key variable">
         <button type="button" className={styles.link} onClick={() => useApp.getState().openSettings('model')}>
           <span>Open Settings → Model</span>
-          <Icon name="externalLink" size={10} strokeWidth={2.5} />
+          <Icon name="externalLink" size={10} />
         </button>
       </Tooltip>
     </section>

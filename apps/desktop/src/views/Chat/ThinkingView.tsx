@@ -1,94 +1,78 @@
 // Port of apps/macos/ContextAgent/Views/Chat/ThinkingView.swift.
 
-import { useEffect, useRef, useState } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
+import { useState } from 'react'
 import { DisclosureRow } from '../../components/DisclosureRow'
 import { Tooltip } from '../../components/Tooltip'
-import { TranscriptFormat, type AssistantTurn } from '../../models/transcript'
+import { thinkingLabel } from '../../models/activitySummary'
+import type { AssistantTurn } from '../../models/transcript'
 import { Icon } from '../../theme/icons'
+import { ActivitySpinner } from './ActivitySpinner'
 import styles from './ThinkingView.module.css'
 
 export interface ThinkingViewProps {
   turn: AssistantTurn
+  /** The only step of its activity line, which says "Thought for 4s" itself: just the text. */
+  isAlone?: boolean
 }
 
 /**
- * `ThinkingView` (ThinkingView.swift): the collapsible reasoning row above an
- * assistant message: "Thinking ⠋ 1.2s" while reasoning streams, "Thinking ·
- * 1.2s" once the answer has started. It is open while the model thinks and
- * collapses on the first text delta; the user can reopen it at any time,
- * and a click anywhere in the open reasoning closes it again.
+ * `ThinkingView` (ThinkingView.swift): the reasoning behind an activity
+ * line: a "Thought for 4s" row among the other steps that opens on a click,
+ * and closes again on a click anywhere in the text.
  */
-export function ThinkingView({ turn }: ThinkingViewProps) {
-  const [expanded, setExpanded] = useState(turn.isThinking)
-  const wasThinking = useRef(turn.isThinking)
+export function ThinkingView({ turn, isAlone = false }: ThinkingViewProps) {
+  const [expanded, setExpanded] = useState(false)
+  if (isAlone) {
+    return (
+      <div className={styles.alone}>
+        <ReasoningText turn={turn} />
+      </div>
+    )
+  }
 
-  // Auto-collapse once the answer starts; a manual reopen stays open.
-  useEffect(() => {
-    if (wasThinking.current && !turn.isThinking) setExpanded(false)
-    wasThinking.current = turn.isThinking
-  }, [turn.isThinking])
-
-  /// A click anywhere in the reasoning collapses it, so a long one can be
-  /// closed without scrolling back up to the header. A drag that selected
-  /// text is not a click (the Swift tap gesture runs alongside selection).
+  /// A drag that selected text is not a click.
   const collapseOnClick = () => {
     const selection = window.getSelection()
     if (selection && !selection.isCollapsed && selection.toString().length > 0) return
     setExpanded(false)
   }
 
-  let accessibilityText = 'Thinking'
-  if (!turn.isThinking && turn.thinkingDuration !== null) accessibilityText = `Thought for ${thinkingElapsedLabel(turn.thinkingDuration)}`
-
   return (
     <DisclosureRow
       expanded={expanded}
       onToggle={setExpanded}
-      aria-label={accessibilityText}
       label={
         <>
-          <Icon name="thinking" size={12} strokeWidth={2} className={styles.icon} />
-          <span className={styles.title}>Thinking</span>
-          {turn.isThinking ? (
-            <>
-              <BrailleSpinner />
-              {turn.thinkingStarted !== null ? <LiveElapsed started={turn.thinkingStarted} /> : null}
-            </>
-          ) : turn.thinkingDuration !== null ? (
-            <span className={styles.elapsed}>{thinkingElapsedLabel(turn.thinkingDuration)}</span>
-          ) : null}
+          <span className={styles.icon} aria-hidden="true">
+            {turn.isThinking ? <ActivitySpinner /> : <Icon name="thinking" size={11.5} />}
+          </span>
+          <span className={styles.title}>{turn.isThinking ? 'Thinking' : thinkingLabel(turn.thinkingDuration)}</span>
         </>
       }
     >
-      {/* One text block holding the whole reasoning is re-laid out on
-          every 33 ms flush; while streaming only the tail is shown, once
-          finished each paragraph is its own block. */}
       <Tooltip content="Click to collapse">
         <div className={styles.content} onClick={collapseOnClick}>
-          {turn.isThinking ? (
-            <p className={`${styles.reasoning} selectable`}>{thinkingStreamingTail(turn.reasoning)}</p>
-          ) : (
-            thinkingParagraphs(turn.reasoning).map((paragraph, index) => (
-              <p key={index} className={`${styles.reasoning} selectable`}>
-                {paragraph}
-              </p>
-            ))
-          )}
+          <ReasoningText turn={turn} />
         </div>
       </Tooltip>
     </DisclosureRow>
   )
 }
 
-/** `TimelineView(.periodic(from: .now, by: 0.1))` over the elapsed thinking time. */
-function LiveElapsed({ started }: { started: Date }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 100)
-    return () => window.clearInterval(timer)
-  }, [])
-  return <span className={styles.elapsed}>{thinkingElapsedLabel((now - started.getTime()) / 1000)}</span>
+/// One text block holding the whole reasoning is laid out again on every
+/// flush: while it streams only the tail is shown, once finished each
+/// paragraph is its own block.
+function ReasoningText({ turn }: { turn: AssistantTurn }) {
+  const paragraphs = turn.isThinking ? [thinkingStreamingTail(turn.reasoning)] : thinkingParagraphs(turn.reasoning)
+  return (
+    <div className={styles.text}>
+      {paragraphs.map((paragraph, index) => (
+        <p key={index} className={`${styles.reasoning} selectable`}>
+          {paragraph}
+        </p>
+      ))}
+    </div>
+  )
 }
 
 /** `ThinkingView.streamingTailLength`: characters of live reasoning shown while it streams. */
@@ -118,13 +102,6 @@ export function thinkingParagraphs(reasoning: string): string[] {
     .split('\n\n')
     .map((paragraph) => paragraph.trim())
     .filter((paragraph) => paragraph.length > 0)
-}
-
-/** `ThinkingView.elapsedLabel(_:)`: 1.234 → "1.2s"; ≥ 60 s falls back to the shared "1m 05s" style. */
-export function thinkingElapsedLabel(seconds: number): string {
-  const clamped = Math.max(0, seconds)
-  if (clamped < 60) return `${clamped.toFixed(1)}s`
-  return TranscriptFormat.duration(clamped)
 }
 
 /** `String.utf8.count` without allocating (the reasoning can run to tens of KB). */

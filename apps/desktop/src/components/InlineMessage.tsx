@@ -20,7 +20,7 @@ export function InlineMessage({ message }: { message: InlineMessageData }) {
   const style = { ['--tint' as string]: TINTS[message.kind] } as CSSProperties
   return (
     <div className={styles.message} style={style} role={message.kind === 'error' ? 'alert' : 'status'}>
-      <Icon name={ICONS[message.kind]} size={12} strokeWidth={2.25} className={styles.icon} />
+      <Icon name={ICONS[message.kind]} size={12} className={styles.icon} />
       <span className={`selectable ${styles.text}`}>{message.text}</span>
     </div>
   )

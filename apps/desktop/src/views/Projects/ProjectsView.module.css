@@ -1,6 +1,6 @@
 /* Views/Projects/ProjectsView.swift and the RecentCard of
    Views/Welcome/WelcomeView.swift. Sizes are the Swift points; text lines
-   are 1.23 of the font size, the height SF Pro gives a SwiftUI Text. */
+   are 1.23 of the font size, the height Inter has in a SwiftUI Text. */
 
 .root {
   flex: 1 1 auto;

@@ -6,11 +6,10 @@
 
 import { memo, useMemo, useState } from 'react'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
 import { ContextMenu } from '../../components/ContextMenu'
+import { confirm } from '../../components/dialogs'
 import { IconButton } from '../../components/IconButton'
-import type { MenuItem } from '../../components/Menu'
-import { Sheet } from '../../components/Sheet'
+import type { MenuItems } from '../../components/Menu'
 import { toasts } from '../../components/toasts'
 import { Tooltip } from '../../components/Tooltip'
 import { pinnedRecentProjects, recentProjectId, type RecentProject } from '../../models/recentProject'
@@ -22,7 +21,7 @@ import type { ProjectState } from '../../state/project'
 import type { RemoteConnection } from '../../state/remote'
 import { hiddenWorktrees, isCollapsed, parentProject, pendingProjectPathsOn, projectsOn, topLevelProjects, visibleWorktrees, worktreesOf } from '../../state/selectors'
 import { Icon } from '../../theme/icons'
-import { OpeningProjectRow, PinnedRecentRow, ProjectRow, SidebarSectionHeader, WorktreeRow } from './SidebarRows'
+import { OpeningProjectRow, PinnedRecentRow, ProjectRow, RowIcon, SidebarSectionHeader, WorktreeRow } from './SidebarRows'
 import rows from './SidebarRows.module.css'
 import sidebar from './SidebarView.module.css'
 import styles from './HostRows.module.css'
@@ -188,101 +187,75 @@ function statusText(connection: RemoteConnection | null): string {
  */
 export const HostRow = memo(function HostRow({ host, connection, openCount }: { host: SSHHost; connection: RemoteConnection | null; openCount: number; /** The connection's version: the memo key for its state (the object is mutated in place). */ version: number }) {
   const [hovering, setHovering] = useState(false)
-  const [confirmRemove, setConfirmRemove] = useState(false)
   const name = hostDisplayName(host)
   const isConnecting = connection?.state.kind === 'connecting'
   const isReady = connection?.isReady ?? false
   const anyRunning = useApp((state) => projectsOn(state, host.id).some((project) => project.isRunning))
   const choose = () => useApp.getState().chooseRemoteProject(host)
 
-  const menu = (): MenuItem[] => {
-    const items: MenuItem[] = [{ label: `Open Project on ${name}…`, onSelect: choose }]
-    if (isReady) {
-      items.push({ label: 'Disconnect', disabled: anyRunning, help: anyRunning ? 'Finish or cancel the running tasks first' : undefined, onSelect: () => void useApp.getState().disconnectHost(host) })
-    } else {
-      items.push({ label: connection?.failure ? 'Reconnect' : 'Connect', disabled: isConnecting, onSelect: () => void useApp.getState().reconnectHost(host) })
-    }
-    if (connection && (connection.needsCtx || connection.isOutdated)) {
-      items.push({
-        label: connection.isOutdated ? 'Update ctx on Host' : 'Install ctx on Host',
-        disabled: connection.installing || anyRunning,
-        onSelect: () =>
-          void useApp
-            .getState()
-            .installCtx(host)
-            .then((result) => {
-              if (!result.ok) toasts.push({ message: `Could not install ctx on ${name}.`, level: 'error', details: result.message })
-            }),
-      })
-    }
-    items.push(
-      { type: 'separator' },
-      { label: 'Edit in Settings…', onSelect: () => useApp.getState().openSettings(SETTINGS_TAB_REMOTE_HOSTS) },
-      { label: 'Copy ssh Command', onSelect: () => useApp.getState().copyToPasteboard(`ssh ${hostTarget(host)}`) },
-      { type: 'separator' },
-      { label: 'Remove Host…', destructive: true, onSelect: () => setConfirmRemove(true) },
-    )
-    return items
+  const askRemove = async () => {
+    const confirmed = await confirm({
+      title: `Remove “${name}”?`,
+      message:
+        openCount > 0
+          ? `Its ${openCount} open project${openCount === 1 ? '' : 's'} close${openCount === 1 ? 's' : ''} and its recents are forgotten. Nothing on the host is touched.`
+          : 'Its recents are forgotten. Nothing on the host is touched.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    })
+    if (confirmed) await useApp.getState().removeHost(host)
   }
+
+  const install = async () => {
+    const result = await useApp.getState().installCtx(host)
+    if (!result.ok) toasts.push({ message: `Could not install ctx on ${name}.`, level: 'error', details: result.message })
+  }
+
+  const busy = anyRunning ? 'Finish or cancel the running tasks first' : undefined
+  const menu = (): MenuItems => [
+    { label: `Open project on ${name}…`, icon: 'projects', onSelect: choose },
+    isReady
+      ? { label: 'Disconnect', icon: 'disconnect', disabled: anyRunning, help: busy, onSelect: () => void useApp.getState().disconnectHost(host) }
+      : { label: connection?.failure ? 'Reconnect' : 'Connect', icon: 'connect', disabled: isConnecting, onSelect: () => void useApp.getState().reconnectHost(host) },
+    connection !== null &&
+      (connection.needsCtx || connection.isOutdated) && {
+        label: connection.isOutdated ? 'Update ctx on host' : 'Install ctx on host',
+        icon: 'save',
+        disabled: connection.installing || anyRunning,
+        help: busy,
+        onSelect: () => void install(),
+      },
+    { type: 'separator' },
+    { label: 'Edit in Settings…', icon: 'settings', onSelect: () => useApp.getState().openSettings(SETTINGS_TAB_REMOTE_HOSTS) },
+    { label: 'Copy ssh command', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(`ssh ${hostTarget(host)}`) },
+    { type: 'separator' },
+    { label: 'Remove host…', icon: 'trash', destructive: true, onSelect: () => void askRemove() },
+  ]
 
   const tint = statusTint(connection)
   return (
-    <>
-      <ContextMenu items={menu}>
-        <Tooltip content={`${hostTarget(host)}\n${statusText(connection)}`}>
-          <button
-            type="button"
-            className={[rows.row, hovering ? rows.highlighted : ''].filter(Boolean).join(' ')}
-            aria-label={`Remote host ${name}, ${connection?.label ?? 'not connected'}`}
-            onClick={choose}
-            onPointerEnter={() => setHovering(true)}
-            onPointerLeave={() => setHovering(false)}
-          >
-            <span className={[rows.rowIcon, rows.secondary].join(' ')} aria-hidden="true">
-              <Icon name="remoteHost" size={15} strokeWidth={1.85} />
-            </span>
-            <span className={rows.title}>{name}</span>
-            <span className={rows.spacer} />
-            {isConnecting || connection?.installing ? (
-              <BrailleSpinner size={11} tint="var(--text-tertiary)" />
-            ) : hovering ? (
-              <span className={styles.plus} aria-hidden="true">
-                <Icon name="newChat" size={11} strokeWidth={2.25} />
-              </span>
-            ) : (
-              <span className={[styles.statusDot, styles[tint]].join(' ')} aria-hidden="true" />
-            )}
-          </button>
-        </Tooltip>
-      </ContextMenu>
-      <Sheet
-        open={confirmRemove}
-        onClose={() => setConfirmRemove(false)}
-        title={`Remove “${name}”?`}
-        width={440}
-        footer={
-          <>
-            <Button variant="bordered" onClick={() => setConfirmRemove(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                setConfirmRemove(false)
-                void useApp.getState().removeHost(host)
-              }}
-            >
-              Remove
-            </Button>
-          </>
-        }
-      >
-        <p className={rows.sheetMessage}>
-          {openCount > 0
-            ? `Its ${openCount} open project${openCount === 1 ? '' : 's'} close${openCount === 1 ? 's' : ''} and its recents are forgotten. Nothing on the host is touched.`
-            : 'Its recents are forgotten. Nothing on the host is touched.'}
-        </p>
-      </Sheet>
-    </>
+    <ContextMenu items={menu}>
+      <Tooltip content={`${hostTarget(host)}\n${statusText(connection)}`}>
+        <button
+          type="button"
+          className={rows.row}
+          aria-label={`Remote host ${name}, ${connection?.label ?? 'not connected'}`}
+          onClick={choose}
+          onPointerEnter={() => setHovering(true)}
+          onPointerLeave={() => setHovering(false)}
+        >
+          <RowIcon icon="remoteHost" />
+          <span className={[rows.title, rows.primary].join(' ')}>{name}</span>
+          <span className={rows.spacer} />
+          {isConnecting || connection?.installing ? (
+            <BrailleSpinner size={11} tint="var(--text-tertiary)" />
+          ) : hovering ? (
+            <Icon name="newChat" size={11} className={styles.plus} />
+          ) : (
+            <span className={[styles.statusDot, styles[tint]].join(' ')} aria-hidden="true" />
+          )}
+        </button>
+      </Tooltip>
+    </ContextMenu>
   )
 })

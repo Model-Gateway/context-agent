@@ -32,12 +32,6 @@
   display: none;
 }
 
-/* plus at 12 pt ≈ 10 pt; lucide's plus fills 58 % of its box. */
-.newButton svg {
-  width: 17px;
-  height: 17px;
-}
-
 .tabList {
   display: contents;
 }
@@ -159,4 +153,61 @@
 .xterm {
   position: absolute;
   inset: 0;
+}
+
+/* EditorTerminalPanel: 34 px header without a hairline. */
+.panelHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  height: 34px;
+  min-width: 0;
+  padding: 0 7px 0 14px;
+}
+
+.panelTitle {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.names {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.names::-webkit-scrollbar {
+  display: none;
+}
+
+.name {
+  display: flex;
+  flex: 0 0 auto;
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+.name:hover,
+.nameSelected {
+  color: var(--text-primary);
+}
+
+.panelButtons {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.panelHost {
+  padding: 0 4px 6px 14px;
 }

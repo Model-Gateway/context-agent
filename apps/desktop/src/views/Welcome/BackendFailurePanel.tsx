@@ -42,7 +42,7 @@ function FullFailure({ failure }: { failure: BackendFailure }) {
   return (
     <section className={styles.panel} aria-label={description.title}>
       <div className={styles.header}>
-        <Icon name="warning" size={14} strokeWidth={2.1} className={styles.warning} />
+        <Icon name="warning" size={14} className={styles.warning} />
         <h2 className={styles.title}>{description.title}</h2>
       </div>
       <p className={styles.explanation}>{description.explanation}</p>

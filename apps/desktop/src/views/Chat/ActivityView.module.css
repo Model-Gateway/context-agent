@@ -1,0 +1,104 @@
+.activity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
+  text-align: left;
+}
+
+.spinner {
+  margin-right: 2px;
+}
+
+.action {
+  color: var(--text-secondary);
+}
+
+.summary {
+  color: var(--text-tertiary);
+}
+
+.problem {
+  color: var(--danger);
+}
+
+.clock {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+}
+
+.expanded .chevron {
+  transform: rotate(90deg);
+}
+
+/* Beside a running step the chevron shows only while it is of use. */
+.chevronOnHover {
+  visibility: hidden;
+}
+
+.button:hover .chevronOnHover,
+.button:focus-visible .chevronOnHover,
+.expanded .chevronOnHover {
+  visibility: visible;
+}
+
+.button:hover .action {
+  color: var(--text-primary);
+}
+
+.button:hover .summary,
+.button:hover .chevron {
+  color: var(--text-secondary);
+}
+
+.opening {
+  width: 100%;
+  padding-top: 8px;
+}
+
+/* The steps behind the line, along a hairline. */
+.details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  margin-left: 5px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform 180ms ease-in-out;
+  }
+}

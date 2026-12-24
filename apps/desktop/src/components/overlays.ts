@@ -15,6 +15,7 @@ interface OverlayEntry {
   anchors: () => Array<HTMLElement | null | undefined>
   onDismiss: () => void
   modal: boolean
+  menu: boolean
 }
 
 const stack: OverlayEntry[] = []
@@ -40,6 +41,11 @@ export function onOverlayStackChange(listener: () => void): () => void {
 /** The root elements of the open overlays (Popover, Menu, Sheet), bottom first. */
 export function openOverlayElements(): HTMLElement[] {
   return stack.map((entry) => entry.element()).filter((element): element is HTMLElement => element !== null)
+}
+
+/** `MenuPresenter.isOpen`: whether a drawn menu is up (Esc, Return and letters are its own). */
+export function isMenuOpen(): boolean {
+  return stack.some((entry) => entry.menu)
 }
 
 function topmost(): OverlayEntry | undefined {
@@ -81,7 +87,31 @@ function onPointerDown(event: PointerEvent) {
     if (inside) return
     entry.onDismiss()
     if (entry.modal) return
+    if (entry.menu && event.button !== 2) {
+      swallowPress(event)
+      return
+    }
   }
+}
+
+/** Clicking away from a menu only closes it: the rest of the press reaches nothing. */
+function swallowPress(event: PointerEvent) {
+  event.stopPropagation()
+  const swallow = (next: Event) => {
+    next.preventDefault()
+    next.stopPropagation()
+  }
+  const kinds = ['mousedown', 'mouseup', 'click', 'dblclick'] as const
+  for (const kind of kinds) window.addEventListener(kind, swallow, true)
+  const stop = () => {
+    for (const kind of kinds) window.removeEventListener(kind, swallow, true)
+    window.removeEventListener('pointerup', onEnd, true)
+    window.removeEventListener('pointercancel', onEnd, true)
+  }
+  // The click follows the release within the same task.
+  const onEnd = () => window.setTimeout(stop, 0)
+  window.addEventListener('pointerup', onEnd, true)
+  window.addEventListener('pointercancel', onEnd, true)
 }
 
 function installListeners() {
@@ -102,6 +132,8 @@ export interface UseOverlayOptions {
   onDismiss: () => void
   /** A modal overlay (Sheet) stops an outside press from reaching anything beneath. */
   modal?: boolean
+  /** A menu: a press outside closes it and does nothing else, except that a right press may open the next one. */
+  menu?: boolean
 }
 
 /**
@@ -109,7 +141,7 @@ export interface UseOverlayOptions {
  * dismisses the topmost, an outside pointer-down dismisses every overlay it
  * is outside of (top first), and `anchors` are treated as inside.
  */
-export function useOverlay({ open, ref, anchors = [], onDismiss, modal = false }: UseOverlayOptions): void {
+export function useOverlay({ open, ref, anchors = [], onDismiss, modal = false, menu = false }: UseOverlayOptions): void {
   const dismissRef = useRef(onDismiss)
   const anchorsRef = useRef(anchors)
   // The latest callback and anchors, without re-registering the overlay.
@@ -127,6 +159,7 @@ export function useOverlay({ open, ref, anchors = [], onDismiss, modal = false }
       anchors: () => anchorsRef.current.map((anchor) => anchor.current),
       onDismiss: () => dismissRef.current(),
       modal,
+      menu,
     }
     stack.push(entry)
     stackChanged()
@@ -135,7 +168,7 @@ export function useOverlay({ open, ref, anchors = [], onDismiss, modal = false }
       if (index >= 0) stack.splice(index, 1)
       stackChanged()
     }
-  }, [open, ref, modal])
+  }, [open, ref, modal, menu])
 }
 
 const FOCUSABLE =
@@ -296,17 +329,21 @@ export function positionAnchored(
 }
 
 /**
- * Where to put a context menu opened at a point: below-right of it, moved
- * up or left when it would leave the window.
+ * Where to put a menu opened at a point: below and right of it; above, or
+ * left of it, when it would leave the window.
  */
-export function positionAtPoint(point: { x: number; y: number }, size: { width: number; height: number }, margin = 8): AnchoredPosition {
-  const viewportWidth = window.innerWidth
-  const viewportHeight = window.innerHeight
-  let left = point.x
-  let top = point.y
-  if (left + size.width + margin > viewportWidth) left = Math.max(margin, point.x - size.width)
-  if (top + size.height + margin > viewportHeight) top = Math.max(margin, viewportHeight - margin - size.height)
-  return { top, left, placement: 'below', maxHeight: viewportHeight - margin * 2 }
+export function positionAtPoint(point: { x: number; y: number }, size: { width: number; height: number }, margin = 6): AnchoredPosition {
+  const right = window.innerWidth - margin
+  const bottom = window.innerHeight - margin
+  const placement: Placement = point.y + size.height <= bottom ? 'below' : 'above'
+  const top = placement === 'below' ? point.y : point.y - size.height
+  const left = point.x + size.width > right ? point.x - size.width : point.x + 1
+  return {
+    top: Math.max(margin, Math.min(top, bottom - size.height)),
+    left: Math.max(margin, Math.min(left, right - size.width)),
+    placement,
+    maxHeight: bottom - margin,
+  }
 }
 
 /** True when the user prefers reduced motion (the Reduce Motion setting). */

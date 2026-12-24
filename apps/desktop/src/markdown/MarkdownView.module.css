@@ -1,14 +1,12 @@
-/* MarkdownView.swift: blocks 10 px apart in the Theme fonts; all text selectable. */
-
 .root {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
   font-family: var(--font-ui);
-  font-size: var(--font-size-body);
-  line-height: 20px;
+  font-size: var(--chat-font-size);
+  line-height: var(--chat-line-height);
   color: var(--text-primary);
   overflow-wrap: break-word;
   user-select: text;
@@ -21,37 +19,48 @@
 }
 
 .heading {
-  margin: 0;
+  margin: 0 0 -3px;
   font-weight: 600;
-  line-height: 1.3;
+  /* The font's own height and the room the text around it has between lines. */
+  line-height: calc(1.21em + 5px);
 }
 
 .h1 {
-  padding-top: 6px;
-  font-size: var(--font-size-title);
+  padding-top: 14px;
+  font-size: 17px;
 }
 
 .h2 {
-  padding-top: 6px;
-  font-size: 18px;
+  padding-top: 12px;
+  font-size: 15.5px;
 }
 
 .h3 {
-  padding-top: 2px;
-  font-size: var(--font-size-heading);
+  padding-top: 9px;
+  font-size: 14.5px;
 }
 
 .h4 {
-  padding-top: 2px;
-  font-size: var(--font-size-body);
+  padding-top: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.heading:first-child {
+  padding-top: 0;
 }
 
 .paragraph {
   margin: 0;
 }
 
+/* Models mark a phrase in most sentences: heavier runs make the whole answer shout. */
 .strong {
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.heading .strong {
+  font-weight: inherit;
 }
 
 .emphasis {
@@ -63,11 +72,14 @@
 }
 
 .inlineCode {
+  margin: 0 -2px;
   padding: 0 3px;
   border-radius: 4px;
   background: var(--code-background);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
+  /* No taller than the lines around it. */
+  line-height: 1;
 }
 
 .link {
@@ -152,6 +164,7 @@
 
 .table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--font-size-secondary);
@@ -160,14 +173,14 @@
 
 .th,
 .td {
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
 
 .th {
-  font-weight: 600;
+  font-weight: 500;
   background: var(--surface-raised);
 }
 
@@ -187,7 +200,6 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin: 0 1px;
   padding: 1px 5px;
   border: none;
   border-radius: 6px;

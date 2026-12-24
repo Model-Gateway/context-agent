@@ -6,8 +6,8 @@ import styles from './CopyButton.module.css'
 
 export { copyText } from './clipboard'
 
-/** How long the checkmark shows after a copy (1.2 s in the Swift view; 1.5 s per the port's brief). */
-const COPIED_INTERVAL = 1500
+/** How long the checkmark shows after a copy. */
+const COPIED_INTERVAL = 1200
 
 export interface CopyButtonProps {
   /** What a press copies. */
@@ -54,7 +54,7 @@ export function CopyButton({ text, label = 'Copy', size = 13, className }: CopyB
         aria-label={copied ? 'Copied' : label}
         onClick={copy}
       >
-        <Icon name={copied ? 'copied' : 'copy'} size={size} strokeWidth={2} />
+        <Icon name={copied ? 'copied' : 'copy'} size={size} />
       </button>
     </Tooltip>
   )

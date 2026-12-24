@@ -9,25 +9,35 @@
 :root {
   color-scheme: light;
 
-  /* Surfaces (Theme.canvas / surface / surfaceRaised / sidebar / border / borderStrong) */
+  /* Surfaces. Sunken: wells, rails and code strips. Sheet: menus, windows and
+     whatever else floats; its highlight is the row under the pointer there. */
   --canvas: #ffffff;
   --surface: #ffffff;
-  --surface-raised: #f2f2f4;
+  --surface-raised: #f4f4f5;
+  --surface-sunken: #fafafa;
   --sidebar: #ffffff;
-  --border: #e7e7ea;
-  --border-strong: #d8d8dc;
+  --sheet: #ffffff;
+  --sheet-highlight: #f4f4f5;
+  --border: #ededef;
+  --border-strong: #dfdfe2;
+  /* A filled button that cannot be pressed. */
+  --disabled-fill: rgba(var(--text-primary-rgb), 0.07);
 
   /* Text */
-  --text-primary: #1a1a1c;
-  --text-secondary: #6b6f76;
-  --text-tertiary: #9a9ea6;
+  --text-primary: #262629;
+  --text-secondary: #5e6066;
+  --text-tertiary: #85878d;
+
+  /* Lines of a diff */
+  --diff-added: #eaf7f0;
+  --diff-removed: #fdefef;
 
   /* Accent and semantic colours */
   --accent: #2f7bf6;
   --accent-soft: #dcebfd;
   --ultra: #9b5de5;
   --success: #1a9e57;
-  --warning: #d98806;
+  --warning: #b86e00;
   --danger: #d93a3a;
 
   /* Code */
@@ -43,16 +53,28 @@
   --badge-background: #fde7ec;
   --badge-text: #e0245e;
 
+  /* What fills the context window (ContextSection.swift); instructions are `--ultra`. */
+  --context-conversation: #6e76ee;
+  --context-repository: #2e95d3;
+  --context-memory: #1c8c86;
+  --context-system: #3f6f91;
+  --context-tools: #23a266;
+  --context-mcp: #e08a2e;
+  --context-other: #9a9ea6;
+
   /* Derived: text-primary as RGB triplet for alpha mixes (halftone dots, dimming) */
-  --text-primary-rgb: 26, 26, 28;
+  --text-primary-rgb: 38, 38, 41;
   /* Text on accent / danger fills (send button, prominent buttons). */
   --on-accent: #ffffff;
   --shadow-rgb: 0, 0, 0;
-  --backdrop: rgba(0, 0, 0, 0.18);
+  /* What a sheet dims the window with (measured on macOS 26). */
+  --backdrop: rgba(173, 173, 173, 0.62);
 
-  /* Typography (Theme.Font) */
-  --font-ui: -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  /* Typography (Theme.Font, AppFont; the faces are in fonts.css) */
+  --font-ui: "Inter", -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  /* The terminal's programs draw with block characters that Geist Mono lacks. */
+  --font-terminal: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   /* Sizes in px = the macOS points. `--text-secondary` is the colour above,
      so the sizes are `--font-size-*`; the non-colliding `--text-*` names
      from ARCHITECTURE.md are kept as aliases. */
@@ -62,7 +84,7 @@
   --font-size-secondary: 13px;
   --font-size-caption: 12px;
   --font-size-mono: 12.5px;
-  --font-size-sidebar: 13.5px;
+  --font-size-sidebar: 13px;     /* weight 500 when selected */
   --font-size-mono-small: 11.5px;
   --text-title: var(--font-size-title);
   --text-heading: var(--font-size-heading);
@@ -87,6 +109,7 @@
   --radius-small: 8px;
   --radius: 12px;
   --radius-large: 16px;
+  --radius-sheet: 26px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -94,16 +117,27 @@
   --space-5: 24px;
   --space-6: 32px;
   --top-bar-height: 52px;
+  /* The transcript (ChatMetrics): message text, its lines, the space between
+     rows, the column's side margin and a user message's greatest width. */
+  --chat-font-size: 14px;
+  --chat-line-height: 22px;
+  --chat-row-gap: 14px;
+  --chat-margin: 24px;
+  --chat-message-width: 440px;
 
-  /* floatingShadow(): composer, popovers, toasts — black 6 % in both
-     appearances, as in Modifiers.swift. */
-  --shadow-floating: 0 4px 10px rgba(var(--shadow-rgb), 0.06);
-  /* The selected TabPill: black 5 %, radius 3, y 1 (both appearances). */
-  --shadow-pill: 0 1px 3px rgba(var(--shadow-rgb), 0.05);
-  /* Menus and sheets stand in for NSMenu / NSPanel, whose system shadow is
-     deeper (and deeper again in dark mode). */
-  --shadow-menu: 0 8px 24px rgba(var(--shadow-rgb), 0.12), 0 1px 3px rgba(var(--shadow-rgb), 0.06);
-  --shadow-sheet: 0 18px 50px rgba(var(--shadow-rgb), 0.22), 0 2px 8px rgba(var(--shadow-rgb), 0.08);
+  /* Shadows, the same in both appearances. A SwiftUI radius r is a blur of 2r. */
+  /* `.floatingShadow()`: toasts, popovers, pills over the transcript. */
+  --shadow-floating: 0 4px 20px rgba(var(--shadow-rgb), 0.06);
+  /* White cards that lie on the page: `.chatCard()`, the composer on the home screen. */
+  --shadow-card: 0 1px 2px rgba(var(--shadow-rgb), 0.04), 0 3px 10px rgba(var(--shadow-rgb), 0.03);
+  /* The composer floating over a transcript. */
+  --shadow-composer: 0 2px 24px rgba(var(--shadow-rgb), 0.07);
+  /* Menus and the model picker. */
+  --shadow-menu: 0 1px 3px rgba(var(--shadow-rgb), 0.06), 0 12px 32px rgba(var(--shadow-rgb), 0.12);
+  /* The selected half of the Agent | Editor switch. */
+  --shadow-pill: 0 1px 2px rgba(var(--shadow-rgb), 0.06), 0 1px 6px rgba(var(--shadow-rgb), 0.05);
+  /* The effort slider's knob. */
+  --shadow-knob: 0 1px 2px rgba(var(--shadow-rgb), 0.08), 0 3px 10px rgba(var(--shadow-rgb), 0.06);
 
   /* Motion */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -114,15 +148,20 @@
 /* Dark appearance chosen explicitly. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #1e1e20;
-  --surface: #1e1e20;
-  --surface-raised: #2b2b2e;
-  --sidebar: #1e1e20;
-  --border: #343438;
-  --border-strong: #45454a;
-  --text-primary: #f3f3f5;
-  --text-secondary: #a3a6ad;
-  --text-tertiary: #6f7278;
+  --canvas: #1c1c1e;
+  --surface: #1c1c1e;
+  --surface-raised: #2b2b2f;
+  --surface-sunken: #232326;
+  --sidebar: #1c1c1e;
+  --sheet: #29292d;
+  --sheet-highlight: #3a3a40;
+  --border: #2f2f34;
+  --border-strong: #404046;
+  --text-primary: #ededef;
+  --text-secondary: #a8aab0;
+  --text-tertiary: #7c7e85;
+  --diff-added: #1f3329;
+  --diff-removed: #3c2527;
   --accent: #5b9bff;
   --accent-soft: #1e3a5f;
   --ultra: #b98cff;
@@ -138,25 +177,35 @@
   --code-function: #8ab4ff;
   --badge-background: #4a1f2b;
   --badge-text: #ff7a9a;
-  --text-primary-rgb: 243, 243, 245;
-  --backdrop: rgba(0, 0, 0, 0.45);
-  --shadow-menu: 0 8px 24px rgba(var(--shadow-rgb), 0.45), 0 1px 3px rgba(var(--shadow-rgb), 0.3);
-  --shadow-sheet: 0 18px 50px rgba(var(--shadow-rgb), 0.55), 0 2px 8px rgba(var(--shadow-rgb), 0.3);
+  --context-conversation: #8c92ff;
+  --context-repository: #5db6ee;
+  --context-memory: #3db8ae;
+  --context-system: #6f9dc0;
+  --context-tools: #5bd497;
+  --context-mcp: #f2ae62;
+  --context-other: #7a7e86;
+  --text-primary-rgb: 237, 237, 239;
+  --backdrop: rgba(20, 25, 24, 0.61);
 }
 
 /* System appearance resolving to dark (the same values as above). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --canvas: #1e1e20;
-    --surface: #1e1e20;
-    --surface-raised: #2b2b2e;
-    --sidebar: #1e1e20;
-    --border: #343438;
-    --border-strong: #45454a;
-    --text-primary: #f3f3f5;
-    --text-secondary: #a3a6ad;
-    --text-tertiary: #6f7278;
+    --canvas: #1c1c1e;
+    --surface: #1c1c1e;
+    --surface-raised: #2b2b2f;
+    --surface-sunken: #232326;
+    --sidebar: #1c1c1e;
+    --sheet: #29292d;
+    --sheet-highlight: #3a3a40;
+    --border: #2f2f34;
+    --border-strong: #404046;
+    --text-primary: #ededef;
+    --text-secondary: #a8aab0;
+    --text-tertiary: #7c7e85;
+    --diff-added: #1f3329;
+    --diff-removed: #3c2527;
     --accent: #5b9bff;
     --accent-soft: #1e3a5f;
     --ultra: #b98cff;
@@ -172,9 +221,14 @@
     --code-function: #8ab4ff;
     --badge-background: #4a1f2b;
     --badge-text: #ff7a9a;
-    --text-primary-rgb: 243, 243, 245;
-    --backdrop: rgba(0, 0, 0, 0.45);
-    --shadow-menu: 0 8px 24px rgba(var(--shadow-rgb), 0.45), 0 1px 3px rgba(var(--shadow-rgb), 0.3);
-    --shadow-sheet: 0 18px 50px rgba(var(--shadow-rgb), 0.55), 0 2px 8px rgba(var(--shadow-rgb), 0.3);
+    --context-conversation: #8c92ff;
+    --context-repository: #5db6ee;
+    --context-memory: #3db8ae;
+    --context-system: #6f9dc0;
+    --context-tools: #5bd497;
+    --context-mcp: #f2ae62;
+    --context-other: #7a7e86;
+    --text-primary-rgb: 237, 237, 239;
+    --backdrop: rgba(20, 25, 24, 0.61);
   }
 }

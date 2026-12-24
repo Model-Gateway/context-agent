@@ -1,989 +1,314 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { gitFileCode, gitStagedFiles, gitUnstagedFiles, type GitFileStatus, type GitLogEntry, type GitStatus } from '../../backend/types'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { gitFileInIndex, gitFileIsConflicted, type GitFileStatus, type GitStatus } from '../../backend/types'
+import { AppButton } from '../../components/AppButton'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
-import { Chip } from '../../components/Chip'
+import { CheckBox } from '../../components/CheckBox'
 import { ContextMenu } from '../../components/ContextMenu'
-import { CopyButton } from '../../components/CopyButton'
-import { confirm } from '../../components/dialogs'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
-import { IconButton } from '../../components/IconButton'
-import { Menu, type MenuItem } from '../../components/Menu'
+import { LineCounts } from '../../components/LineCounts'
 import { MiddleTruncate } from '../../components/MiddleTruncate'
-import { prefersReducedMotion } from '../../components/overlays'
-import { formatShortcut, revealLabel } from '../../components/platform'
 import { Tooltip } from '../../components/Tooltip'
-import { useApp, useProjectValue, type PathAction } from '../../state/app'
+import { changeCardFile, type ChangeCard, type ChangeScrollRequest } from '../../models/changeCard'
+import { useProjectValue } from '../../state/app'
 import { ChatState } from '../../state/chat'
-import {
-  checkout,
-  commitFromBox,
-  discard,
-  fetch,
-  generateCommitMessage,
-  loadBranches,
-  loadCommitLog,
-  pull,
-  selectChangeInSection,
-  stage,
-  undoLastCommit,
-  unstage,
-} from '../../state/git'
+import { loadCommitLog, pull, refreshChanges, setIncluded, showChangesPage } from '../../state/git'
 import type { ProjectState } from '../../state/project'
-import { selectedProject } from '../../state/selectors'
-import { Icon, type IconName } from '../../theme/icons'
-import { DiffView } from './DiffView'
-import { CommitFileSheet, NewBranchSheet, PushSheet } from './GitSheets'
+import { fileType, Icon, type IconName } from '../../theme/icons'
+import { BranchMenu } from '../Composer/WorkspaceMenus'
+import { ChangeListPane } from './ChangeListPane'
+import { fileMenuItems, useChangesDialogs, type ChangesDialogs } from './changesDialogs'
+import { changesStatusLabel, counted, lastPathComponent } from './changesStatus'
+import { DiffPage } from './DiffPage'
+import { useIsNear, useWidthValue } from './measure'
+import { MoreMenu } from './MoreMenu'
 import styles from './ChangesView.module.css'
 
-// Port of apps/macos/ContextAgent/Views/Changes/ChangesView.swift: the
-// Changes tab (VS Code-style source control). Left, the list pane (300 px,
-// narrower down to 220 px in a small window): header, branch / sync row,
-// commit box, Staged Changes and Changes sections, recent commits. Right,
-// the selected file's diff (`DiffView`). Every action goes through
-// state/git.ts (one backend request under `project.gitBusy`).
+// Port of apps/macos/ContextAgent/Views/Changes/ChangesView.swift: check the
+// files, write a message, commit. The list on the left ticks files in and out
+// of the commit (git's index) with the commit box under it; the page on the
+// right shows every file's diff as a card (`DiffPage`) under the branch bar.
+// The actions are in state/git.ts; the store refreshes the status on
+// `file_changed` / `task/finished`.
 
-// MARK: - ChangesView
-
-/**
- * `ChangesView` (Views/Changes/ChangesView.swift): the Changes tab of the
- * selected project, or "No project open". The store refreshes the status
- * on `file_changed` / `task/finished`.
- */
-export function ChangesView() {
-  const project = useApp(selectedProject)
+/** `ChangesView`: the Changes tab. */
+export function ChangesView({ project }: { project: ProjectState }) {
+  useEffect(() => showChangesPage(project), [project])
+  useCommitLog(project)
   return (
-    <div className={styles.changesView}>
-      {project ? (
-        <ChangesContent key={project.id} project={project} />
-      ) : (
-        <EmptyPlaceholder
-          icon="changes"
-          title="No project open"
-          subtitle="Open a repository to review its working tree changes."
-          actionTitle="Open a project…"
-          onAction={() => void useApp.getState().chooseProject()}
-        />
-      )}
+    <div className={styles.view}>
+      <StatusGate project={project} notGit="Changes shows what is different since your last commit, so it needs a project that uses git.">
+        {(status) => <Split project={project} status={status} />}
+      </StatusGate>
     </div>
   )
 }
 
-// MARK: - Content
+/** The log again whenever the agent or a terminal committed, fetched or switched branches. */
+function useCommitLog(project: ProjectState): void {
+  const place = useProjectValue(project, ({ gitStatus: status }) => JSON.stringify([status?.branch, status?.head, status?.upstream, status?.ahead]), '')
+  useEffect(() => {
+    void loadCommitLog(project)
+  }, [project, place])
+}
 
-/** `ChangesContent`: not a repository, the split, the status error or "Reading git status…". */
-function ChangesContent({ project }: { project: ProjectState }) {
+/** What both panes show around the changes: no repository, an error, or the first load. */
+function StatusGate({ project, notGit, children }: { project: ProjectState; notGit: string; children: (status: GitStatus) => ReactNode }) {
   const isGitRepository = useProjectValue(project, (p) => p.isGitRepository, false)
   const status = useProjectValue(project, (p) => p.gitStatus, null)
-  const gitError = useProjectValue(project, (p) => p.gitError, null)
+  const error = useProjectValue(project, (p) => p.gitError, null)
+  if (!isGitRepository) return <EmptyPlaceholder icon="changes" title="Not a git repository" subtitle={notGit} />
+  if (status) return children(status)
+  if (error !== null) {
+    return <EmptyPlaceholder icon="warning" title="Couldn’t read the changes" subtitle={error} actionTitle="Retry" onAction={() => void project.refreshGit()} />
+  }
+  return <LoadingNote text="Reading changes…" />
+}
 
-  // `.task(id: project.id) { await initialLoad() }`
-  useEffect(() => {
-    const app = useApp.getState()
-    if (project.gitStatus === null && project.gitError === null) {
-      void app.refreshGit(project)
-    } else if (project.selectedChangePath !== null && project.diff === null && project.diffError === null && !project.diffLoading) {
-      void app.selectChange(project.selectedChangePath, project)
-    }
-  }, [project])
-
-  if (!isGitRepository) {
-    return <EmptyPlaceholder icon="changes" title="Not a git repository" subtitle="Open a folder with a .git directory to review changes here." />
-  }
-  if (status) {
-    // A clean tree still shows the branch, sync and commit controls.
-    return <Split project={project} status={status} />
-  }
-  if (gitError !== null) {
-    return (
-      <EmptyPlaceholder
-        icon="warning"
-        title="Could not read git status"
-        subtitle={gitError}
-        actionTitle="Retry"
-        onAction={() => void useApp.getState().refreshGit(project)}
-      />
-    )
-  }
+function LoadingNote({ text }: { text: string }) {
   return (
     <div className={styles.loading}>
       <BrailleSpinner size={16} />
-      <span className={styles.loadingText}>Reading git status…</span>
+      {text}
     </div>
   )
 }
 
-/** The width of an element, kept current with a `ResizeObserver` (`onGeometryChange`). */
-function useElementWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    setWidth(element.getBoundingClientRect().width)
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[entries.length - 1]
-      if (entry) setWidth(entry.contentRect.width)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref])
-  return width
+/// `ChangesSidePane`: the list without the diffs, for the editor's left pane:
+/// a click opens the file in the editor beside it.
+export function ChangesSidePane({ project }: { project: ProjectState }) {
+  const [dialogs, sheets] = useChangesDialogs(project)
+  useEffect(() => void project.refreshGit(), [project])
+  useCommitLog(project)
+  return (
+    <>
+      <StatusGate project={project} notGit="Changes needs a project that uses git.">
+        {(status) => <ChangeListPane project={project} status={status} dialogs={dialogs} isBesideEditor />}
+      </StatusGate>
+      {sheets}
+    </>
+  )
 }
 
-/** `listWidth` / `listMinimum`. */
-const LIST_WIDTH = 300
-const LIST_MINIMUM = 220
+/** The list is 320 px when the pane has room and narrows to 256 px with both sidebars open in a small window. */
+function listWidth(pane: number): number {
+  return pane > 0 ? Math.min(320, Math.max(256, Math.round(pane * 0.4))) : 320
+}
 
-/// `split(_:)`: 300 px list when the pane has room; narrower (down to
-/// 220 px) when it does not, so the list and diff never overflow the pane.
 function Split({ project, status }: { project: ProjectState; status: GitStatus }) {
   const ref = useRef<HTMLDivElement>(null)
-  const paneWidth = useElementWidth(ref)
-  const listWidth = paneWidth > 0 ? Math.min(LIST_WIDTH, Math.max(LIST_MINIMUM, Math.round(paneWidth * 0.45))) : LIST_WIDTH
-  const selectedPath = useProjectValue(project, (p) => p.selectedChangePath, null)
-  const file = status.files.find((candidate) => candidate.path === selectedPath) ?? null
+  const width = useWidthValue(ref, 320, listWidth)
+  const [dialogs, sheets] = useChangesDialogs(project)
   return (
     <div ref={ref} className={styles.split}>
-      <div className={styles.listPane} style={{ width: listWidth }}>
-        <ChangeListPane project={project} status={status} />
+      <div className={styles.list} style={{ width }}>
+        <ChangeListPane project={project} status={status} dialogs={dialogs} />
       </div>
-      <div className={styles.diffPane}>
-        <ChangeDiffPane project={project} file={file} />
+      <div className={styles.page}>
+        <BranchBar project={project} status={status} dialogs={dialogs} />
+        <div className={styles.diffs}>{status.files.length === 0 ? <CleanPage project={project} status={status} dialogs={dialogs} /> : <Diffs project={project} dialogs={dialogs} />}</div>
       </div>
+      {sheets}
     </div>
   )
 }
 
-// MARK: - File list
-
-/// `ChangeSection`: which section a row sits in; a file with both staged
-/// and working-tree changes (`MM`) appears in both, with the diff following
-/// the section.
-type ChangeSection = 'staged' | 'changes'
-
-/** `DiscardTarget`: what a discard confirmation covers. */
-type DiscardTarget = { kind: 'paths'; paths: string[] } | { kind: 'all'; count: number }
-
-/** The last path component (`(path as NSString).lastPathComponent`). */
-function lastPathComponent(path: string): string {
-  const slash = path.lastIndexOf('/')
-  return slash < 0 ? path : path.slice(slash + 1)
-}
-
-/** `(path as NSString).deletingLastPathComponent`, "" for a top-level file. */
-function directoryOf(path: string): string {
-  const slash = path.lastIndexOf('/')
-  if (slash < 0) return ''
-  const dir = path.slice(0, slash)
-  return dir === '.' ? '' : dir
-}
-
-/** `discardTitle`. */
-function discardTitle(target: DiscardTarget): string {
-  if (target.kind === 'all') return `Discard all ${target.count} changes?`
-  const [only] = target.paths
-  if (target.paths.length === 1 && only !== undefined) return `Discard changes to ${lastPathComponent(only)}?`
-  return `Discard changes to ${target.paths.length} files?`
-}
-
-/** The id a row scrolls to by (`.id("\(section)|\(file.path)")`). */
-function rowId(section: ChangeSection, path: string): string {
-  return `${section}|${path}`
-}
-
-/// `ChangeListPane`: header, branch / sync row, the commit box, then the
-/// Staged Changes and Changes sections (hover + / − / discard per row,
-/// Stage all / Unstage all / Discard all per section) and the recent
-/// commits. Sheets: push, new branch, commit one file.
-function ChangeListPane({ project, status }: { project: ProjectState; status: GitStatus }) {
-  const gitError = useProjectValue(project, (p) => p.gitError, null)
-  const gitBusy = useProjectValue(project, (p) => p.gitBusy, null)
-  const commitLog = useProjectValue(project, (p) => p.commitLog, [] as GitLogEntry[])
-  const selectedPath = useProjectValue(project, (p) => p.selectedChangePath, null)
-  const showStaged = useProjectValue(project, (p) => p.showStaged, false)
-  const askCommitAll = useProjectValue(project, (p) => p.askCommitAll, false)
-
-  const listRef = useRef<HTMLDivElement>(null)
-  const [pushSheet, setPushSheet] = useState(false)
-  const [newBranchSheet, setNewBranchSheet] = useState(false)
-  const [commitFile, setCommitFile] = useState<string | null>(null)
-
-  const staged = useMemo(() => gitStagedFiles(status), [status])
-  const unstaged = useMemo(() => gitUnstagedFiles(status), [status])
-  /** Keyboard order: staged rows, then working-tree rows. */
-  const rows = useMemo(
-    () => [
-      ...staged.map((file) => ({ file, section: 'staged' as ChangeSection })),
-      ...unstaged.map((file) => ({ file, section: 'changes' as ChangeSection })),
-    ],
-    [staged, unstaged],
+function Diffs({ project, dialogs }: { project: ProjectState; dialogs: ChangesDialogs }) {
+  const cards = useProjectValue<readonly ChangeCard[] | null>(project, (p) => p.changeCards, null)
+  const error = useProjectValue(project, (p) => p.changeCardsError, null)
+  const scrollRequest = useProjectValue<ChangeScrollRequest | null>(project, (p) => p.changeScroll, null)
+  const onLoad = useCallback((card: ChangeCard) => void project.showChangeCard(card), [project])
+  const header = useCallback(
+    (card: ChangeCard, collapsed: boolean, onToggle: () => void) => <CardHeader project={project} card={card} isCollapsed={collapsed} dialogs={dialogs} onToggle={onToggle} />,
+    [project, dialogs],
   )
-
-  // `.task(id: project.id)`: the log and the branches.
-  useEffect(() => {
-    void (async () => {
-      await loadCommitLog(project)
-      await loadBranches(project)
-    })()
-  }, [project])
-
-  /** The discard `confirmationDialog`. */
-  const requestDiscard = useCallback(
-    (target: DiscardTarget) => {
-      void (async () => {
-        const ok = await confirm({
-          title: discardTitle(target),
-          message: 'Modified files go back to their last staged or committed contents; untracked files are deleted. This cannot be undone.',
-          confirmLabel: 'Discard Changes',
-          destructive: true,
-        })
-        if (!ok) return
-        await discard(target.kind === 'paths' ? target.paths : [], project)
-      })()
-    },
-    [project],
-  )
-
-  /** The "Undo the last commit?" `confirmationDialog`. */
-  const requestUndoCommit = useCallback(() => {
-    void (async () => {
-      const subject = ChatState.clip(project.gitStatus?.head_subject ?? '', 60)
-      const ok = await confirm({
-        title: 'Undo the last commit?',
-        message: `“${subject}” is removed from the branch; its changes stay staged. Already pushed commits are not undone on the remote.`,
-        confirmLabel: 'Undo Last Commit',
-      })
-      if (ok) await undoLastCommit(project)
-    })()
-  }, [project])
-
-  // `.confirmationDialog("Nothing is staged.", isPresented: $project.askCommitAll)`.
-  useEffect(() => {
-    if (!askCommitAll || !project.askCommitAll) return
-    project.update((p) => (p.askCommitAll = false))
-    const count = project.gitStatus ? gitUnstagedFiles(project.gitStatus).length : 0
-    void (async () => {
-      const ok = await confirm({
-        title: 'Nothing is staged.',
-        message: `Stage all ${count} changed file${count === 1 ? '' : 's'} and commit them?`,
-        confirmLabel: 'Stage All and Commit',
-      })
-      if (ok) await commitFromBox(project, { all: true })
-    })()
-  }, [askCommitAll, project])
-
-  /** `select(_:section:)`: focuses the list and shows the row's diff. */
-  const select = useCallback(
-    (path: string, section: ChangeSection) => {
-      listRef.current?.focus({ preventScroll: true })
-      void selectChangeInSection(path, section === 'staged', project)
-    },
-    [project],
-  )
-
-  const rowAction = useCallback(
-    (action: 'stage' | 'unstage' | 'discard', path: string) => {
-      if (action === 'stage') void stage([path], project)
-      else if (action === 'unstage') void unstage([path], project)
-      else requestDiscard({ kind: 'paths', paths: [path] })
-    },
-    [project, requestDiscard],
-  )
-
-  const contextAction = useCallback(
-    (path: string, action: PathAction) => {
-      useApp.getState().reveal(path, project, action)
-    },
-    [project],
-  )
-
-  /** `onMoveCommand`: up / down move the selection through the rows. */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-    event.preventDefault()
-    if (rows.length === 0) return
-    const current = rows.findIndex((row) => row.file.path === selectedPath && showStaged === (row.section === 'staged'))
-    const next =
-      event.key === 'ArrowDown' ? (current < 0 ? 0 : Math.min(current + 1, rows.length - 1)) : current < 0 ? 0 : Math.max(current - 1, 0)
-    if (next === current) return
-    const target = rows[next]
-    if (!target) return
-    const element = listRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rowId(target.section, target.file.path))}"]`)
-    element?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    select(target.file.path, target.section)
+  if (cards && cards.length > 0) return <DiffPage cards={cards} scrollRequest={scrollRequest} onLoad={onLoad} header={header} />
+  if (error !== null) {
+    return <EmptyPlaceholder icon="warning" title="Couldn’t load the changes" subtitle={error} actionTitle="Retry" onAction={() => void project.loadChangeCards()} />
   }
-
-  const busy = gitBusy !== null
-
-  return (
-    <div className={styles.listColumn} role="group" aria-label="Changed files">
-      <ListHeader project={project} count={status.files.length} busy={gitBusy} />
-      <BranchRow project={project} status={status} busy={busy} onPush={() => setPushSheet(true)} onNewBranch={() => setNewBranchSheet(true)} />
-      <CommitBox project={project} status={status} busy={busy} onUndo={requestUndoCommit} />
-      {gitError !== null ? <ErrorBanner error={gitError} onRetry={() => void useApp.getState().refreshGit(project)} /> : null}
-      <div ref={listRef} className={styles.list} tabIndex={0} onKeyDown={onKeyDown}>
-        <div className={styles.listContent}>
-          {status.files.length === 0 ? <CleanRow /> : null}
-          {staged.length > 0 ? (
-            <>
-              <SectionHeader title="Staged Changes" count={staged.length}>
-                <Tooltip content="Unstage all">
-                  <IconButton icon="unstage" label="Unstage all changes" size={11} noTooltip onClick={() => void unstage([], project)} />
-                </Tooltip>
-              </SectionHeader>
-              {staged.map((file) => (
-                <ChangeRow
-                  key={rowId('staged', file.path)}
-                  file={file}
-                  section="staged"
-                  isSelected={file.path === selectedPath && showStaged}
-                  hasActions={!busy}
-                  onSelect={select}
-                  onAction={rowAction}
-                  onContextAction={contextAction}
-                  onCommitFile={setCommitFile}
-                />
-              ))}
-            </>
-          ) : null}
-          {unstaged.length > 0 ? (
-            <>
-              <SectionHeader title="Changes" count={unstaged.length}>
-                <Tooltip content="Discard all changes…">
-                  <IconButton
-                    icon="discard"
-                    label="Discard all changes"
-                    size={11}
-                    noTooltip
-                    onClick={() => requestDiscard({ kind: 'all', count: unstaged.length })}
-                  />
-                </Tooltip>
-                <Tooltip content="Stage all">
-                  <IconButton icon="stage" label="Stage all changes" size={11} noTooltip onClick={() => void stage([], project)} />
-                </Tooltip>
-              </SectionHeader>
-              {unstaged.map((file) => (
-                <ChangeRow
-                  key={rowId('changes', file.path)}
-                  file={file}
-                  section="changes"
-                  isSelected={file.path === selectedPath && !showStaged}
-                  hasActions={!busy}
-                  onSelect={select}
-                  onAction={rowAction}
-                  onContextAction={contextAction}
-                  onCommitFile={setCommitFile}
-                />
-              ))}
-            </>
-          ) : null}
-          {commitLog.length > 0 ? (
-            <>
-              <SectionHeader title="Recent Commits" count={null}>
-                <IconButton icon="push" label="Push…" size={11} onClick={() => setPushSheet(true)} />
-              </SectionHeader>
-              {commitLog.slice(0, 8).map((entry, index) => (
-                <CommitRow key={entry.hash} entry={entry} isHead={index === 0} onUndo={requestUndoCommit} />
-              ))}
-            </>
-          ) : null}
-        </div>
-      </div>
-      <PushSheet project={project} status={status} open={pushSheet} onClose={() => setPushSheet(false)} />
-      <NewBranchSheet project={project} open={newBranchSheet} onClose={() => setNewBranchSheet(false)} />
-      <CommitFileSheet project={project} path={commitFile ?? ''} open={commitFile !== null} onClose={() => setCommitFile(null)} />
-    </div>
-  )
+  return <LoadingNote text="Loading changes…" />
 }
 
-/** `header`: "Changes", the file count, the action in flight, Refresh. */
-function ListHeader({ project, count, busy }: { project: ProjectState; count: number; busy: string | null }) {
-  return (
-    <div className={styles.header}>
-      <span className={styles.headerTitle}>Changes</span>
-      <Chip>{`${count}`}</Chip>
-      {busy !== null ? (
-        <Tooltip content={busy}>
-          <span className={styles.busy} role="img" aria-label={busy}>
-            <BrailleSpinner size={11} tint="var(--text-secondary)" />
-          </span>
-        </Tooltip>
-      ) : null}
-      <span className={styles.flexSpacer} />
-      <IconButton
-        icon="refresh"
-        label="Refresh"
-        size={14}
-        onClick={() => {
-          void (async () => {
-            await useApp.getState().refreshGit(project)
-            await loadCommitLog(project)
-            await loadBranches(project)
-          })()
-        }}
-      />
-    </div>
-  )
-}
+// MARK: - Branch bar
 
-/// `branchRow`: the branch menu (switch / create), the ahead-behind chip,
-/// fetch / pull / push; everything disabled while an action runs.
-function BranchRow({
-  project,
-  status,
-  busy,
-  onPush,
-  onNewBranch,
-}: {
-  project: ProjectState
-  status: GitStatus
-  busy: boolean
-  onPush: () => void
-  onNewBranch: () => void
-}) {
-  const branches = useProjectValue(project, (p) => p.branches, null)
-  const menuAnchor = useRef<HTMLButtonElement>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  const menuItems = (): MenuItem[] => {
-    const items: MenuItem[] = []
-    if (branches) {
-      items.push({ type: 'header', label: 'Branches' })
-      for (const branch of branches.local) {
-        const current = branch.name === branches.current
-        items.push({
-          id: `local-${branch.name}`,
-          label: branch.name,
-          checked: current,
-          disabled: current,
-          onSelect: () => void checkout(branch.name, false, project),
-        })
-      }
-      // A remote branch is always "<remote>/<branch>": the backend lets
-      // `origin/HEAD` through as a bare "origin" (`%(refname:short)` of
-      // refs/remotes/origin/HEAD), which is not a branch to switch to.
-      const remoteOnly = branches.remote.filter(
-        (remote) => remote.name.includes('/') && !branches.local.some((local) => local.name === remote.short),
-      )
-      if (remoteOnly.length > 0) {
-        items.push({ type: 'header', label: 'Remote' })
-        for (const remote of remoteOnly) {
-          items.push({ id: `remote-${remote.name}`, label: remote.name, onSelect: () => void checkout(remote.short, false, project) })
-        }
-      }
-      items.push({ type: 'separator' })
-    }
-    items.push({ label: 'New Branch…', onSelect: onNewBranch })
-    items.push({ label: 'Refresh Branches', onSelect: () => void loadBranches(project) })
-    return items
-  }
-
-  const branchHelp = `${status.branch ?? 'detached HEAD'} · ${status.upstream != null ? `tracks ${status.upstream}` : 'no upstream branch'}`
+/** "Up to date with origin", "1 commit to push"… */
+function syncText(status: GitStatus): string {
+  if (status.branch == null) return 'Not on a branch'
+  if ((status.remotes ?? []).length === 0) return 'No remote'
+  if (status.upstream == null) return 'Not published yet'
   const ahead = status.ahead ?? 0
   const behind = status.behind ?? 0
+  if (ahead > 0 && behind > 0) return `${ahead} to push, ${behind} to pull`
+  if (ahead > 0) return `${counted(ahead, 'commit')} to push`
+  if (behind > 0) return `${counted(behind, 'commit')} to pull`
+  return `Up to date with ${remoteOf(status.upstream)}`
+}
+
+/** `origin` of `origin/main`. */
+function remoteOf(upstream: string): string {
+  return upstream.split('/').find((part) => part.length > 0) ?? upstream
+}
+
+function BranchBar({ project, status, dialogs }: { project: ProjectState; status: GitStatus; dialogs: ChangesDialogs }) {
+  const busy = useProjectValue(project, (p) => p.gitBusy !== null, false)
+  const ref = useRef<HTMLDivElement>(null)
+  // A narrow bar keeps the branch and drops the rest's words.
+  const room = useWidthValue(ref, 'all', (width) => (width > 520 ? 'all' : width > 400 ? 'sync' : 'none'))
+  const labels = room === 'all'
+  const hasRemote = (status.remotes ?? []).length > 0
+  const upstream = status.upstream ?? null
+  const sync = <span className={styles.sync}>{syncText(status)}</span>
+
+  const button = (title: string, icon: IconName, help: string, disabled: boolean, onClick: () => void) => (
+    <Tooltip content={labels ? help : `${title}: ${help}`}>
+      <AppButton height={28} icon={icon} disabled={disabled} aria-label={title} className={styles.barButton} onClick={onClick}>
+        {labels ? title : null}
+      </AppButton>
+    </Tooltip>
+  )
 
   return (
-    <div className={styles.branchRow}>
-      {/* `BranchLeadLayout`: the name truncates so the buttons always fit. */}
-      <span className={styles.branchLead}>
-        <Tooltip content={branchHelp}>
-          <button
-            ref={menuAnchor}
-            type="button"
-            className={styles.branchMenu}
-            disabled={busy}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <Icon name="branch" size={12} strokeWidth={2} />
-            <span className={styles.branchName}>{status.branch ?? 'detached HEAD'}</span>
-            <Icon name="chevronDown" size={9} strokeWidth={2.5} className={styles.branchChevron} />
-          </button>
-        </Tooltip>
-        {status.upstream != null ? (
-          <Tooltip content={`${ahead} to push, ${behind} to pull (${status.upstream})`}>
-            <Chip className={styles.aheadChip}>{`↑${ahead} ↓${behind}`}</Chip>
-          </Tooltip>
-        ) : null}
-      </span>
-      <Menu open={menuOpen} onClose={() => setMenuOpen(false)} items={menuOpen ? menuItems() : []} anchorRef={menuAnchor} aria-label="Branches" />
-      <Tooltip content="Fetch all remotes">
-        <IconButton icon="fetch" label="Fetch" size={13} noTooltip disabled={busy} onClick={() => void fetch(project)} />
-      </Tooltip>
+    <div ref={ref} className={styles.bar}>
+      <BranchMenu
+        project={project}
+        minWidth={250}
+        help="Switch branches"
+        aria-label={`Switch branches, now on ${status.branch ?? 'no branch'}`}
+        className={styles.branch}
+      >
+        <Icon name="branch" size={12} className={styles.branchIcon} />
+        <MiddleTruncate natural text={status.branch ?? 'No branch'} />
+        <Icon name="chevronDown" size={9} className={styles.branchChevron} />
+      </BranchMenu>
+      {room === 'none' ? null : upstream === null ? sync : <Tooltip content={`Compared with ${upstream}, as of the last refresh`}>{sync}</Tooltip>}
+      <span className={styles.spacer} />
+      {button('Refresh', 'refresh', hasRemote ? 'Check for new commits and reload the changes' : 'Reload the changes', busy, () => void refreshChanges(project))}
       <ContextMenu
-        disabled={busy}
+        disabled={busy || upstream === null}
         items={[
-          { label: 'Pull', onSelect: () => void pull(false, project) },
-          { label: 'Pull (Rebase)', onSelect: () => void pull(true, project) },
+          { label: 'Pull', icon: 'arrowDown', onSelect: () => void pull(false, project) },
+          { label: 'Pull and rebase', icon: 'arrowDown', onSelect: () => void pull(true, project) },
         ]}
       >
-        <Tooltip content="Pull (right-click: rebase)">
-          <IconButton icon="pull" label="Pull" size={13} noTooltip disabled={busy} onClick={() => void pull(false, project)} />
-        </Tooltip>
+        {button('Pull', 'arrowDown', upstream === null ? 'This branch isn’t on a remote yet' : `Get new commits from ${upstream} (right-click to rebase)`, busy || upstream === null, () => void pull(false, project))}
       </ContextMenu>
-      <IconButton icon="push" label="Push…" size={13} disabled={busy} onClick={onPush} />
+      {button('Push', 'send', 'Send your commits to the remote', busy || status.branch == null || status.head == null, dialogs.push)}
     </div>
   )
 }
 
-/// `CommitBox`: the message editor (placeholder names the branch), ✨ model
-/// generation, and Commit with a menu for Commit All / Amend / Undo.
-function CommitBox({ project, status, busy, onUndo }: { project: ProjectState; status: GitStatus; busy: boolean; onUndo: () => void }) {
-  const message = useProjectValue(project, (p) => p.commitMessage, '')
-  const generating = useProjectValue(project, (p) => p.generatingMessage, false)
-  const menuAnchor = useRef<HTMLButtonElement>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
+// MARK: - Cards
 
-  const messageEmpty = message.trim().length === 0
-  const noChanges = status.files.length === 0
-  /** Enabled with a message and any change (nothing staged asks "stage all?"). */
-  const canCommit = !messageEmpty && !noChanges
-  const hasHead = status.head_subject != null
-  const shortcut = formatShortcut('mod+Enter')
-
-  const items: MenuItem[] = [
-    { label: 'Commit', disabled: !canCommit, onSelect: () => void commitFromBox(project) },
-    { label: 'Commit All (Stage Everything)', disabled: messageEmpty || noChanges, onSelect: () => void commitFromBox(project, { all: true }) },
-    { label: 'Commit (Amend Last)', disabled: messageEmpty || !hasHead, onSelect: () => void commitFromBox(project, { amend: true }) },
-    { type: 'separator' },
-    { label: 'Undo Last Commit…', disabled: !hasHead, onSelect: onUndo },
-  ]
-
-  return (
-    <div className={styles.commitBox}>
-      <textarea
-        className={styles.commitEditor}
-        value={message}
-        placeholder={`Message (${shortcut} to commit on ${status.branch ?? 'HEAD'})`}
-        aria-label="Commit message"
-        spellCheck={false}
-        onChange={(event) => {
-          const text = event.target.value
-          project.update((p) => (p.commitMessage = text))
-        }}
-      />
-      <div className={styles.commitActions}>
-        <Tooltip content={noChanges ? 'No changes to describe' : 'Write the message from the staged changes with the model'}>
-          <IconButton
-            icon="generate"
-            label="Generate commit message"
-            size={13}
-            noTooltip
-            disabled={busy || generating || noChanges}
-            onClick={() => void generateCommitMessage(project)}
-          />
-        </Tooltip>
-        {generating ? <BrailleSpinner size={11} tint="var(--text-secondary)" /> : null}
-        <span className={styles.flexSpacer} />
-        <Tooltip content={canCommit ? `Commit the staged changes (${shortcut})` : 'Type a message and stage changes to commit'}>
-          <Button variant="prominent" size="small" className={styles.commitButton} disabled={busy || !canCommit} onClick={() => void commitFromBox(project)}>
-            Commit
-          </Button>
-        </Tooltip>
-        <Tooltip content="More commit options">
-          <button
-            ref={menuAnchor}
-            type="button"
-            className={styles.commitChevron}
-            disabled={busy}
-            aria-label="Commit options"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <Icon name="chevronDown" size={10} strokeWidth={2.5} />
-          </button>
-        </Tooltip>
-        <Menu open={menuOpen} onClose={() => setMenuOpen(false)} items={items} anchorRef={menuAnchor} aria-label="Commit options" />
-      </div>
-    </div>
-  )
-}
-
-/** `errorBanner(_:)`: the status error above the list, with Retry. */
-function ErrorBanner({ error, onRetry }: { error: string; onRetry: () => void }) {
-  return (
-    <div className={styles.errorBanner} role="alert">
-      <Icon name="warning" size={11} strokeWidth={2.25} className={styles.errorIcon} />
-      <span className={styles.errorText}>{error}</span>
-      <button type="button" className={styles.retry} onClick={onRetry}>
-        Retry
-      </button>
-    </div>
-  )
-}
-
-/** `cleanRow`: "Working tree clean" inside the list, so the controls stay. */
-function CleanRow() {
-  return (
-    <div className={styles.cleanRow}>
-      <Icon name="check" size={14} className={styles.cleanIcon} />
-      <span className={styles.cleanText}>Working tree clean</span>
-    </div>
-  )
-}
-
-/** `SectionHeader`: "STAGED CHANGES 3" with the section's actions at the right. */
-function SectionHeader({ title, count, children }: { title: string; count: number | null; children?: ReactNode }) {
-  return (
-    <div className={styles.sectionHeader} role="group" aria-label={count !== null ? `${title}, ${count}` : title}>
-      <span className={styles.sectionTitle}>{title.toUpperCase()}</span>
-      {count !== null ? <span className={styles.sectionCount}>{count}</span> : null}
-      <span className={styles.flexSpacer} />
-      {children}
-    </div>
-  )
-}
-
-/** `CommitRow`: short hash and subject; the HEAD row can be undone. */
-const CommitRow = memo(function CommitRow({ entry, isHead, onUndo }: { entry: GitLogEntry; isHead: boolean; onUndo: () => void }) {
-  const items = (): MenuItem[] => {
-    const list: MenuItem[] = [
-      { label: 'Copy Hash', onSelect: () => useApp.getState().copyToPasteboard(entry.hash) },
-      { label: 'Copy Subject', onSelect: () => useApp.getState().copyToPasteboard(entry.subject) },
-    ]
-    if (isHead) {
-      list.push({ type: 'separator' })
-      list.push({ label: 'Undo Last Commit…', onSelect: onUndo })
-    }
-    return list
-  }
-  return (
-    <ContextMenu items={items}>
-      <Tooltip content={`${entry.author} · ${entry.date}`}>
-        <div className={styles.commitRow} role="group" aria-label={`Commit ${entry.short}, ${entry.subject}`}>
-          <span className={styles.commitHash}>{entry.short}</span>
-          <span className={styles.commitSubject}>{entry.subject}</span>
-        </div>
-      </Tooltip>
-    </ContextMenu>
-  )
-})
-
-interface ChangeRowProps {
-  file: GitFileStatus
-  section: ChangeSection
-  isSelected: boolean
-  /// Shows the hover actions (stage / unstage / discard) instead of the line
-  /// counts while hovered; false while a git action runs.
-  hasActions: boolean
-  onSelect: (path: string, section: ChangeSection) => void
-  onAction: (action: 'stage' | 'unstage' | 'discard', path: string) => void
-  onContextAction: (path: string, action: PathAction) => void
-  onCommitFile: (path: string) => void
-}
-
-/** A hover action on a changed-file row (`RowAction`). */
-interface RowAction {
-  id: 'stage' | 'unstage' | 'discard'
-  icon: IconName
-  label: string
-}
-
-const STAGED_ACTIONS: RowAction[] = [{ id: 'unstage', icon: 'unstage', label: 'Unstage' }]
-const CHANGES_ACTIONS: RowAction[] = [
-  { id: 'discard', icon: 'discard', label: 'Discard changes' },
-  { id: 'stage', icon: 'stage', label: 'Stage' },
-]
-
-/// `ChangeRow`: status letter, file name over its folder, the line counts at
-/// the right edge (replaced by the row actions on hover), the staged dot.
-/// One background for selection and hover; the path is in the row itself,
-/// so no tooltip either.
-const ChangeRow = memo(function ChangeRow({ file, section, isSelected, hasActions, onSelect, onAction, onContextAction, onCommitFile }: ChangeRowProps) {
-  const code = gitFileCode(file)
-  const name = lastPathComponent(file.path)
-  const directory = directoryOf(file.path)
-  const actions = section === 'staged' ? STAGED_ACTIONS : CHANGES_ACTIONS
-  const added = file.insertions ?? null
-  const removed = file.deletions ?? null
-  const changes = lineChangesLabel(file)
-
-  const menuItems = (): MenuItem[] => {
-    const items: MenuItem[] = []
-    if (section === 'changes') {
-      items.push({ label: 'Stage', onSelect: () => onAction('stage', file.path) })
-      items.push({ label: 'Discard Changes…', onSelect: () => onAction('discard', file.path) })
-    } else {
-      items.push({ label: 'Unstage', onSelect: () => onAction('unstage', file.path) })
-    }
-    items.push({ label: 'Commit This File…', onSelect: () => onCommitFile(file.path) })
-    items.push({ type: 'separator' })
-    items.push({ label: 'Open in Editor', onSelect: () => onContextAction(file.path, 'openInEditor') })
-    items.push({ label: revealLabel, onSelect: () => onContextAction(file.path, 'revealInFileManager') })
-    items.push({ label: 'Open with Default Editor', onSelect: () => onContextAction(file.path, 'openWithEditor') })
-    items.push({ label: 'Copy Path', onSelect: () => onContextAction(file.path, 'copyPath') })
-    return items
-  }
-
-  return (
-    <ContextMenu items={menuItems}>
-      <div
-        className={[styles.row, isSelected ? styles.rowSelected : '', hasActions ? styles.rowHasActions : ''].filter(Boolean).join(' ')}
-        role="button"
-        tabIndex={-1}
-        data-row-id={rowId(section, file.path)}
-        aria-current={isSelected || undefined}
-        aria-label={`${changesStatusLabel(code)} ${file.path}${file.staged ? ', staged' : ''}${changes.length === 0 ? '' : `, ${changes}`}`}
-        onClick={() => onSelect(file.path, section)}
-      >
-        <StatusLetter code={code} />
-        <span className={styles.rowText}>
-          <MiddleTruncate natural text={name} className={styles.rowName} />
-          {directory.length > 0 ? <span className={styles.rowDirectory}>{`‎${directory}‎`}</span> : null}
-        </span>
-        <span className={styles.flexSpacer} />
-        {hasActions ? (
-          <span className={styles.rowActions}>
-            {actions.map((action) => (
-              <IconButton
-                key={action.id}
-                icon={action.icon}
-                label={action.label}
-                size={11}
-                // Like an AppKit borderless button, a click does not take
-                // focus: the list keeps it, so ↑ / ↓ go on working after a
-                // row's button (and its row) went away.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onAction(action.id, file.path)
-                }}
-              />
-            ))}
-          </span>
-        ) : null}
-        {added !== null || removed !== null ? (
-          <span className={styles.rowCounts} aria-label={changes}>
-            {added !== null && (added > 0 || removed === 0) ? <span className={styles.added}>{`+${added}`}</span> : null}
-            {removed !== null && removed > 0 ? <span className={styles.removed}>{`−${removed}`}</span> : null}
-          </span>
-        ) : null}
-        {file.staged ? (
-          <Tooltip content="Staged">
-            <span className={styles.stagedDot} role="img" aria-label="staged" />
-          </Tooltip>
-        ) : null}
-      </div>
-    </ContextMenu>
-  )
-})
-
-/** `lineChangesLabel`: "12 lines added, 3 removed" for screen readers; empty when unknown. */
-function lineChangesLabel(file: GitFileStatus): string {
-  const parts: string[] = []
-  const added = file.insertions ?? null
-  const removed = file.deletions ?? null
-  if (added !== null) parts.push(`${added} line${added === 1 ? '' : 's'} added`)
-  if (removed !== null && removed > 0) parts.push(`${removed} removed`)
-  return parts.join(', ')
-}
-
-/** `StatusLetter`: the git status letter in a small tinted square. */
-function StatusLetter({ code }: { code: string }) {
-  return (
-    <span className={styles.statusLetter} style={{ ['--tint' as string]: changesStatusTint(code) }} aria-hidden>
-      {code}
-    </span>
-  )
-}
-
-/** `ChangesStatus.label(for:)`: status-letter wording shared by the list, the diff header and the Inspector Files tab. */
-export function changesStatusLabel(code: string): string {
-  switch (code) {
-    case 'M':
-      return 'Modified'
-    case 'A':
-      return 'Added'
-    case 'D':
-      return 'Deleted'
-    case 'R':
-      return 'Renamed'
-    case 'C':
-      return 'Copied'
-    case 'T':
-      return 'Type changed'
-    case 'U':
-      return 'Unmerged'
-    case '?':
-      return 'Untracked'
-    case '!':
-      return 'Ignored'
-    default:
-      return 'Changed'
-  }
-}
-
-/** `ChangesStatus.tint(for:)`: the status letter's colour as a CSS value. */
-export function changesStatusTint(code: string): string {
-  switch (code) {
-    case 'M':
-    case 'T':
-      return 'var(--warning)'
-    case 'A':
-      return 'var(--success)'
-    case 'D':
-    case 'U':
-      return 'var(--danger)'
-    case 'R':
-    case 'C':
-      return 'var(--accent)'
-    default:
-      return 'var(--text-tertiary)'
-  }
-}
-
-/** `ChangesStatus` (ChangesView.swift) under its Swift name. */
-export const ChangesStatus = { label: changesStatusLabel, tint: changesStatusTint }
-
-// MARK: - Diff pane
-
-/** `DiffCounts.count(_:)`: +N / −N of a single-file diff for the pane header. */
-function diffCounts(diff: string): { added: number; removed: number } {
-  let added = 0
-  let removed = 0
-  for (const line of diff.split('\n')) {
-    if (line.length === 0) continue
-    const first = line.charCodeAt(0)
-    if (first === 0x2b) {
-      if (line.startsWith('+++')) continue
-      added += 1
-    } else if (first === 0x2d) {
-      if (line.startsWith('---')) continue
-      removed += 1
-    }
-  }
-  return { added, removed }
-}
-
-/// `ChangeDiffPane`: the file header (path, status / counts / mode chips by
-/// pane width, Copy path, Reveal) over the diff, or "Select a file".
-function ChangeDiffPane({ project, file }: { project: ProjectState; file: GitFileStatus | null }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const width = useElementWidth(ref)
-  const diff = useProjectValue(project, (p) => p.diff, null)
-  const diffError = useProjectValue(project, (p) => p.diffError, null)
-  const diffLoading = useProjectValue(project, (p) => p.diffLoading, false)
-  const showStaged = useProjectValue(project, (p) => p.showStaged, false)
-  const diffText = diff?.diff ?? ''
-  const counts = useMemo(() => (diffText.length === 0 ? null : diffCounts(diffText)), [diffText])
-
-  return (
-    <div ref={ref} className={styles.diffColumn}>
-      {file ? (
-        <>
-          <DiffHeader project={project} file={file} width={width} counts={counts} loading={diffLoading} showStaged={showStaged} />
-          {diff ? (
-            diff.diff.length === 0 ? (
-              <EmptyDiff file={file} showStaged={showStaged} />
-            ) : (
-              // The pane header names the file: no second file header inside the diff.
-              <DiffView diff={diff.diff} truncated={diff.truncated} showFileHeaders={false} />
-            )
-          ) : diffError !== null ? (
-            <EmptyPlaceholder
-              icon="warning"
-              title="Could not load the diff"
-              subtitle={diffError}
-              actionTitle="Retry"
-              onAction={() => void useApp.getState().selectChange(file.path, project)}
-            />
-          ) : (
-            <div className={styles.loading}>
-              <BrailleSpinner size={16} />
-              <span className={styles.loadingText}>Loading diff…</span>
-            </div>
-          )}
-        </>
-      ) : (
-        <EmptyPlaceholder icon="file" title="Select a file" subtitle="Pick a changed file to see its diff." />
-      )}
-    </div>
-  )
-}
-
-/** `header(_:)` of the diff pane. */
-function DiffHeader({
-  project,
-  file,
-  width,
-  counts,
-  loading,
-  showStaged,
-}: {
+interface CardHeaderProps {
   project: ProjectState
-  file: GitFileStatus
-  width: number
-  counts: { added: number; removed: number } | null
-  loading: boolean
-  showStaged: boolean
-}) {
-  const code = gitFileCode(file)
-  const reveal = (action: PathAction) => useApp.getState().reveal(file.path, project, action)
-  const items: MenuItem[] = [
-    { label: 'Open in Editor', onSelect: () => reveal('openInEditor') },
-    { label: revealLabel, onSelect: () => reveal('revealInFileManager') },
-    { label: 'Open with Default Editor', onSelect: () => reveal('openWithEditor') },
-    { label: 'Copy Path', onSelect: () => reveal('copyPath') },
-  ]
-  const showCounts = counts !== null && (counts.added > 0 || counts.removed > 0)
+  card: ChangeCard
+  isCollapsed: boolean
+  dialogs: ChangesDialogs
+  onToggle: () => void
+}
 
+/** `CardHeader`: fold, path, counts, Include and "…". What does not fit goes by the card's width, in the stylesheet. */
+function CardHeader({ project, card, isCollapsed, dialogs, onToggle }: CardHeaderProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const near = useIsNear(ref, false)
+  const diff = changeCardFile(card)
+  const name = lastPathComponent(card.path)
+  const cut = card.path.lastIndexOf(name)
   return (
-    <ContextMenu items={items}>
-      <div className={styles.diffHeader}>
-        {width >= 220 ? <Icon name="file" size={13} strokeWidth={2} className={styles.diffHeaderIcon} /> : null}
-        {/* Takes what the fixed-size chips and buttons leave; the chips drop
-            out by pane width so there is always room for some path. */}
-        <MiddleTruncate natural text={file.path} className={`${styles.diffPath} selectable`} />
-        {/* By pane width: the diff mode chip goes first, then the status chip, then the line counts. */}
-        {width >= 300 ? (
-          <span className={styles.headerChips}>
-            {width >= 380 ? (
-              <Chip variant="tinted" tint={changesStatusTint(code)}>
-                {changesStatusLabel(code)}
-              </Chip>
-            ) : null}
-            {showCounts && counts ? (
-              <span className={styles.diffCounts} aria-label={`${counts.added} additions, ${counts.removed} deletions`}>
-                <span className={styles.added}>{`+${counts.added}`}</span>
-                <span className={styles.removed}>{`−${counts.removed}`}</span>
-              </span>
-            ) : null}
-            {width >= 480 ? (
-              <Tooltip content={showStaged ? 'git diff --cached' : 'git diff'}>
-                <Chip>{showStaged ? 'staged diff' : 'working tree'}</Chip>
-              </Tooltip>
-            ) : null}
+    <div ref={ref} className={styles.cardHeader}>
+      <Tooltip
+        content={
+          diff?.renamedFrom != null ? (
+            <>
+              {card.path}
+              <br />
+              {`Renamed from ${diff.renamedFrom}`}
+            </>
+          ) : (
+            card.path
+          )
+        }
+      >
+        <button type="button" className={styles.fold} aria-expanded={!isCollapsed} aria-label={`${card.path}, ${changesStatusLabel(card.code)}`} onClick={onToggle}>
+          <Icon name="chevronDown" size={10} className={[styles.foldChevron, isCollapsed ? styles.folded : ''].filter(Boolean).join(' ')} />
+          <Icon name={fileType(card.path)} size={13} className={styles.fileIcon} />
+          <span className={styles.path}>
+            <bdi data-row="">
+              {card.path.slice(0, cut)}
+              <span className={styles.fileName}>{card.path.slice(cut)}</span>
+            </bdi>
           </span>
-        ) : null}
-        {loading ? <BrailleSpinner /> : null}
-        <span className={styles.diffHeaderSpacer} />
-        <CopyButton text={file.path} label="Copy path" />
-        <IconButton icon="folder" label={revealLabel} size={14} onClick={() => reveal('revealInFileManager')} />
-      </div>
-    </ContextMenu>
+          <LineCounts added={diff?.additions} removed={diff?.deletions} className={styles.counts} />
+          {near ? <EditedAgain project={project} card={card} /> : null}
+        </button>
+      </Tooltip>
+      {near ? <CardActions project={project} card={card} dialogs={dialogs} /> : null}
+    </div>
   )
 }
 
-/** `emptyDiff(_:)`: why an empty diff is empty. */
-function EmptyDiff({ file, showStaged }: { file: GitFileStatus; showStaged: boolean }) {
-  if (gitFileCode(file) === '?') {
-    return (
-      <EmptyPlaceholder
-        icon="file"
-        title="Untracked file"
-        subtitle="git diff has nothing to show for untracked files. Stage it (git add) and switch on Staged to review its contents."
-      />
-    )
+function useCardFile(project: ProjectState, card: ChangeCard): GitFileStatus | null {
+  const files = useProjectValue(project, (p) => p.gitStatus?.files ?? null, null)
+  return useMemo(() => files?.find((file) => file.path === card.path) ?? null, [files, card.path])
+}
+
+function EditedAgain({ project, card }: { project: ProjectState; card: ChangeCard }) {
+  const file = useCardFile(project, card)
+  if (card.staged || !file || !gitFileInIndex(file) || gitFileIsConflicted(file)) return null
+  return <span className={styles.editedAgain}>Edited again after you included it</span>
+}
+
+function CardActions({ project, card, dialogs }: { project: ProjectState; card: ChangeCard; dialogs: ChangesDialogs }) {
+  const file = useCardFile(project, card)
+  const isIncluded = useProjectValue(project, (p) => p.pendingInclude[card.id] ?? card.staged, card.staged)
+  return (
+    <>
+      <CheckBox checked={isIncluded} label="Include" showsLabel className={styles.include} onChange={(included) => file && setIncluded(included, [file], project, card.staged)} />
+      {file ? <MoreMenu label="More for this file" items={() => fileMenuItems(file, card.staged, project, dialogs)} /> : null}
+    </>
+  )
+}
+
+// MARK: - Clean
+
+/** `CleanPage`: nothing to commit: what is left to do is push. */
+function CleanPage({ project, status, dialogs }: { project: ProjectState; status: GitStatus; dialogs: ChangesDialogs }) {
+  const busy = useProjectValue(project, (p) => p.gitBusy !== null, false)
+  const commits = useProjectValue(project, (p) => p.commitLog.length, 0)
+  const ahead = status.ahead ?? 0
+  const hasHead = status.head != null
+  const canPublish = hasHead && status.branch != null && status.upstream == null && (status.remotes ?? []).length > 0
+  return (
+    <div className={styles.clean}>
+      <Icon name={hasHead ? 'check' : 'file'} size={24} className={hasHead ? styles.done : styles.nothing} />
+      <div className={styles.cleanTitle}>{hasHead ? 'Everything is committed' : 'No changes yet'}</div>
+      <div className={styles.cleanDetail}>{cleanDetail(status)}</div>
+      {ahead > 0 || canPublish ? (
+        <div className={styles.cleanButtons}>
+          {ahead > 0 && commits > 1 ? (
+            <AppButton disabled={busy} onClick={dialogs.undoCommit}>
+              Undo commit
+            </AppButton>
+          ) : null}
+          <AppButton kind="primary" disabled={busy} onClick={dialogs.push}>
+            {ahead > 0 ? `Push ${counted(ahead, 'commit')}` : 'Publish branch'}
+          </AppButton>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function cleanDetail(status: GitStatus): string {
+  const ahead = status.ahead ?? 0
+  const behind = status.behind ?? 0
+  const branch = status.branch ?? 'this commit'
+  const remote = status.upstream != null ? remoteOf(status.upstream) : 'the remote'
+  if (status.head == null) return 'Files you or the agent add show up here.'
+  if (ahead === 1) return `“${ChatState.clip(status.head_subject ?? '', 60)}” is on ${branch}, but not on ${remote} yet.`
+  if (ahead > 1) return `${ahead} commits are on ${branch}, but not on ${remote} yet.`
+  if (status.upstream == null) {
+    return (status.remotes ?? []).length > 0 && status.branch != null ? `${branch} is only on this computer so far.` : `Your work is saved on ${branch}.`
   }
-  if (showStaged && !file.staged) {
-    return <EmptyPlaceholder icon="changes" title="Nothing staged" subtitle="This file has no staged changes. Switch off Staged to see the working tree diff." />
-  }
-  if (!showStaged && file.staged && file.status.length === 1) {
-    return <EmptyPlaceholder icon="changes" title="All changes are staged" subtitle="Switch on Staged to review them." />
-  }
-  return <EmptyPlaceholder icon="changes" title="No differences" subtitle="The diff is empty." />
+  if (behind > 0) return `${remote} has ${counted(behind, 'newer commit')}. Pull to get ${behind === 1 ? 'it' : 'them'}.`
+  return `${branch} is up to date with ${remote}.`
 }

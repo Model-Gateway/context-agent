@@ -1,20 +1,22 @@
 // Port of apps/macos/ContextAgent/Views/Composer/ComposerView.swift: the chat
 // composer (apps/macos/ARCHITECTURE.md "Composer"; apps/desktop/ARCHITECTURE.md
 // "Composer text view"). `ComposerTextView` (an NSTextView) becomes a
-// textarea that grows 1 → 8 lines (measured with a hidden clone), with
+// textarea that grows up to 8 lines (measured with a hidden clone), with
 // IME-safe Return-to-send, Shift+Return newline, → to take the ghost
 // suggestion, Esc collapsing the selection, and `@` mentions tinted through
 // a mirror drawn behind the (then transparent) text. Files dropped on the
 // card (Tauri's drag-and-drop events, hit-tested against the card) and
 // images / PDFs pasted into it become attachment chips.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { errorText } from '../../backend/errors'
 import { modelStatSavingsLabel } from '../../backend/types'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Kbd } from '../../components/Kbd'
+import { MiddleTruncate } from '../../components/MiddleTruncate'
+import { ModelLogo } from '../../components/ModelLogo'
 import { formatShortcut, isMac, isModKey } from '../../components/platform'
 import { toasts } from '../../components/toasts'
 import { Tooltip } from '../../components/Tooltip'
@@ -26,34 +28,33 @@ import {
   savePastedPDF,
   type ComposerAttachment,
 } from '../../models/attachments'
+import { EFFORT_ULTRA, effortLevel } from '../../models/effortLevel'
 import { useModelsDevVersion } from '../../models/modelsDev'
-import { permissionProfileIcon } from '../../models/permissions'
-import { approvalModeLabel, selectedProject, useApp, useChatValue, useProjectValue } from '../../state/app'
+import { selectedProject, useApp, useChatValue, useProjectValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import type { ProjectState } from '../../state/project'
 import { projectById } from '../../state/selectors'
 import { sendInNewWorktree } from '../../state/worktrees'
 import { Icon, type IconName } from '../../theme/icons'
+import { useIsCompactChat } from '../Chat/compactChat'
 import { AttachmentDropHighlight, AttachmentRow } from './AttachmentViews'
-import { EffortPopover, effortIsUltra, effortLevel, effortLevels, effortTint } from './EffortPopover'
+import { ComposerStrip, keepFocus } from './ComposerStrip'
+import { EffortSelection, useEffort } from './effortSelection'
 import { MentionBridge, MentionMenu, mentionRanges } from './MentionMenu'
-import { ModelLogo } from './ModelHoverCard'
-import { ModelPickerPopover } from './ModelPickerPopover'
-import { PermissionsPopover } from './PermissionsPopover'
+import { ModelPicker } from './ModelPicker'
 import { QueueRow, SteeringRow } from './QueueRow'
 import styles from './ComposerView.module.css'
 
 /** `ComposerView(chat:)` or `ComposerView(draftFor:)`. */
 export type ComposerViewProps = { chat: ChatState; draftFor?: undefined } | { draftFor: ProjectState; chat?: undefined }
 
-/// `ComposerView` (ComposerView.swift): a floating `surface` card with the
-/// attachment chips (files dropped on the card, pasted, or picked from the +
-/// button), a growing text area, the + button, the permissions chip
-/// (`PermissionsPopover`), the reasoning-effort chip (`EffortPopover`), the
-/// model chip (`ModelPickerPopover`) and the send / stop / queue button.
-/// `{ chat }` edits a live chat's draft and shows its steering and queue
-/// rows; `{ draftFor }` edits `pendingDraft` / `pendingAttachments` of the
-/// project for the empty state.
+/// `ComposerView` (ComposerView.swift): a `surface` card with the attachment
+/// chips (files dropped on the card, pasted, or picked from the + button), a
+/// growing text area, the + button, the model chip (model and effort, opens
+/// `ModelPicker`) and the send / stop / queue button, and attached under it
+/// the `ComposerStrip` (project, branch, permissions). `{ chat }` edits a live
+/// chat's draft and shows its steering and queue rows; `{ draftFor }` edits
+/// `pendingDraft` / `pendingAttachments` of the project for the home screen.
 export function ComposerView(props: ComposerViewProps) {
   if (props.chat) return <ChatComposer chat={props.chat} />
   if (props.draftFor) return <DraftComposer project={props.draftFor} />
@@ -116,12 +117,8 @@ const LINE_HEIGHT = 17
 /** `ComposerTextView.verticalInset` (`textContainerInset.height`). */
 const VERTICAL_INSET = 6
 
-// The bottom row's glyphs, measured against docs/images/new-chat.png and
-// running.png (sizes are the Icon's optical size, which already reads like
-// the SF point size): the + (13 pt) is 14, the chip glyphs (11 pt) 11, the
-// chevrons (9 pt) 11, since SF chevrons are large for their point size.
-/** The send arrow (14 pt semibold), the filled stop square, the queue clock. */
-const PRIMARY_GLYPH: Record<'send' | 'stop' | 'queue', number> = { send: 16, stop: 12.5, queue: 13.5 }
+/** The bottom row's 30 px and the 11 px under it, up to the model chip's top. */
+const CONTROLS_HEIGHT = 40
 
 type PrimaryAction = 'send' | 'stop' | 'queue'
 
@@ -165,16 +162,15 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
   // Store values this card shows; each re-renders it only when it changes.
   const focusToken = useApp((state) => state.composerFocusToken)
   const ready = useApp((state) => state.connection.kind === 'ready')
-  const effort = useApp((state) => state.config?.model.reasoning_effort ?? null)
   const pickerVisible = useApp((state) => state.modelPickerVisible)
   const mcpServers = useApp((state) => state.mcpServers)
   useApp((state) => state.config?.model.base_url ?? '')
   useModelsDevVersion()
   const info = useProjectValue(project, (p) => p.info, project.info)
-  const switchingModel = useProjectValue(project, (p) => p.switchingModel, null)
+  const switching = useProjectValue(project, (p) => p.switchingModel !== null, false)
   const runningIds = useProjectValue(project, (p) => p.runningSessionIds, project.runningSessionIds)
   const creatingWorktree = useProjectValue(project, (p) => p.creatingWorktree, false)
-  useProjectValue(project, (p) => p.models.stats, null)
+  const isCompact = useIsCompactChat()
   const hint = useApp(() => concurrentHint(project, chat))
   const chatRunning = useChatValue(chat, (c) => c.isRunning, false)
   const cancelRequested = useChatValue(chat, (c) => c.cancelRequested, false)
@@ -185,26 +181,21 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
   const [scrollbarWidth, setScrollbarWidth] = useState(0)
   /** A file drag is over the card. */
   const [dropTargeted, setDropTargeted] = useState(false)
-  const [permissionsPresented, setPermissionsPresented] = useState(false)
-  const [effortSaving, setEffortSaving] = useState(false)
-  const [effortPresented, setEffortPresented] = useState(false)
   /** An IME composition is in progress (no tinting, Return commits it). */
   const [composing, setComposing] = useState(false)
   const [mentions] = useState(() => new MentionBridge())
+  const [effort] = useState(() => new EffortSelection())
 
   const cardRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const mirrorRef = useRef<HTMLDivElement>(null)
-  const permissionsRef = useRef<HTMLButtonElement>(null)
-  const effortRef = useRef<HTMLButtonElement>(null)
-  const modelRef = useRef<HTMLButtonElement>(null)
 
   // MARK: Derived
 
   const trimmedText = text.trim()
-  const canSubmit = (trimmedText.length > 0 || attachments.length > 0) && switchingModel === null
+  const canSubmit = (trimmedText.length > 0 || attachments.length > 0) && !switching
   // Other chats of the project run alongside; only this chat's own run
   // (still settling) makes a prompt wait.
   const primaryAction: PrimaryAction = chat && chatRunning ? 'stop' : chat && runningIds.has(chat.sessionId) ? 'queue' : 'send'
@@ -213,7 +204,8 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
   const installed = mcpServers.map((server) => server.name)
   const ranges = mentionRanges(text, installed)
   const tinted = !composing && ranges.length > 0
-  const editorHeight = Math.min(Math.max(measuredHeight, LINE_HEIGHT + VERTICAL_INSET * 2), LINE_HEIGHT * 8 + VERTICAL_INSET * 2)
+  // Up to 8 lines, from about three on the home screen and two in a chat.
+  const editorHeight = Math.min(Math.max(measuredHeight, chat ? 50 : 74), LINE_HEIGHT * 8 + VERTICAL_INSET * 2)
 
   // MARK: Effects
 
@@ -223,20 +215,19 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
 
   /** The next focus-token change comes from this card and keeps the selection. */
   const keepSelectionRef = useRef(false)
-  /** `composerFocusToken += 1` from the card itself (a popover, the picker or a drop closing). */
+  /** `composerFocusToken += 1` from the card itself (the picker closing, or a drop). */
   const refocusKeepingSelection = useCallback(() => {
     keepSelectionRef.current = true
     useApp.getState().focusComposer()
   }, [])
 
-  // A popover closing hands focus back to the composer (`composerFocusToken += 1`).
-  const wasPresented = useRef({ effort: false, permissions: false, picker: false })
+  // However the picker closed: a choice, Esc, a click elsewhere, mod+Shift+M.
+  const pickerWasVisible = useRef(false)
   useEffect(() => {
-    const previous = wasPresented.current
-    const closed = (previous.effort && !effortPresented) || (previous.permissions && !permissionsPresented) || (previous.picker && !pickerVisible)
-    wasPresented.current = { effort: effortPresented, permissions: permissionsPresented, picker: pickerVisible }
-    if (closed) refocusKeepingSelection()
-  }, [effortPresented, permissionsPresented, pickerVisible])
+    if (pickerWasVisible.current && !pickerVisible) refocusKeepingSelection()
+    pickerWasVisible.current = pickerVisible
+  }, [pickerVisible, refocusKeepingSelection])
+  const closePicker = useCallback(() => useApp.getState().setModelPickerVisible(false), [])
 
   // The `@` menu needs the apps' state and catalog titles and logos.
   useEffect(() => {
@@ -253,7 +244,7 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
   // The caret goes to the end of the text, as NSTextView's does when the
   // text is set from outside (starter cards, Edit, Resend, editing a queued
   // prompt), even when the text did not change; only the card's own
-  // refocus (a popover, the file picker or a drop closing) keeps the
+  // refocus (the model or file picker closing, or a drop) keeps the
   // selection where it was.
   useEffect(() => {
     let attempts = 0
@@ -389,21 +380,6 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
     const root = project.root
     void (async () => {
       await useApp.getState().send(await prepareAttachmentPrompt(prompt, list, root))
-    })()
-  }
-
-  const setEffort = (value: string) => {
-    if (value === (useApp.getState().config?.model.reasoning_effort ?? '') || effortSaving) return
-    setEffortSaving(true)
-    void (async () => {
-      try {
-        await useApp.getState().patchConfig({ 'model.reasoning_effort': value.length === 0 ? null : value })
-      } catch (error) {
-        const message = errorText(error)
-        toasts.push({ message: `Could not change the reasoning effort: ${message}`, level: 'error', details: message })
-      } finally {
-        setEffortSaving(false)
-      }
     })()
   }
 
@@ -553,139 +529,125 @@ function ComposerCard({ project, chat, text, setText, attachments, getAttachment
 
   // MARK: Render
 
-  const placeholder = suggestion ?? (hasQuestion ? 'Answer in your own words…' : chatRunning ? `Steer the running task · ${QUEUE_KEY} to queue` : 'Ask anything…')
+  const placeholder =
+    suggestion ??
+    (!chat ? 'Ask anything…' : hasQuestion ? 'Answer in your own words…' : chatRunning ? `Steer the running task · ${QUEUE_KEY} to queue` : 'Ask for a follow-up…')
   const modelInfo = useApp.getState().modelInfo(info.model)
   const visionWarning = attachments.some(attachmentIsImage) && modelInfo && !modelInfo.vision ? `${modelInfo.name} may not accept images` : null
 
   return (
     <div className={styles.composer}>
       {hint !== null ? (
-        <div className={styles.hint}>
-          <BrailleSpinner size={10} tint="var(--text-tertiary)" />
-          <span className={styles.hintText}>{hint}</span>
-          {project.isGitRepository ? (
-            <>
-              <span className={styles.hintText}>·</span>
-              <Tooltip content={`Run this prompt in a second checkout of the repository, apart from the other chats (${WORKTREE_KEY})`}>
-                <button type="button" className={styles.hintAction} disabled={!canSubmit || creatingWorktree} onClick={() => void sendInNewWorktree()}>
-                  {creatingWorktree ? 'Creating a worktree…' : 'Start in a new worktree instead'}
-                </button>
-              </Tooltip>
-            </>
-          ) : null}
+        <div className={[styles.hint, chat ? styles.hintFloating : ''].filter(Boolean).join(' ')}>
+          <BrailleSpinner size={10} tint="var(--text-tertiary)" className={styles.hintSpinner} />
+          <div className={isCompact ? styles.hintLines : styles.hintLine}>
+            <span className={styles.hintText}>{hint}</span>
+            {project.isGitRepository ? (
+              <>
+                {isCompact ? null : <span className={styles.hintText}>·</span>}
+                <Tooltip content={`Run this prompt in a second checkout of the repository, apart from the other chats (${WORKTREE_KEY})`}>
+                  <button
+                    type="button"
+                    className={styles.hintAction}
+                    disabled={!canSubmit || creatingWorktree}
+                    onMouseDown={keepFocus}
+                    onClick={() => void sendInNewWorktree()}
+                  >
+                    {creatingWorktree ? 'Creating a worktree…' : 'Start in a new worktree instead'}
+                  </button>
+                </Tooltip>
+              </>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
-      <div ref={cardRef} className={styles.card}>
-        {attachments.length > 0 ? (
-          <>
-            {visionWarning !== null ? (
-              <div className={styles.visionWarning}>
-                <Icon name="warning" size={13} strokeWidth={2} />
-                <span>{visionWarning}</span>
+      <div className={[styles.base, chat ? styles.baseFloating : ''].filter(Boolean).join(' ')}>
+        <div ref={cardRef} className={styles.card}>
+          {attachments.length > 0 ? (
+            <>
+              {visionWarning !== null ? (
+                <div className={styles.visionWarning}>
+                  <Icon name="warning" size={12} />
+                  <span>{visionWarning}</span>
+                </div>
+              ) : null}
+              <div className={styles.attachments}>
+                <AttachmentRow attachments={attachments} onRemove={removeAttachment} />
               </div>
-            ) : null}
-            <div className={styles.attachments}>
-              <AttachmentRow attachments={attachments} onRemove={removeAttachment} />
-            </div>
-          </>
-        ) : null}
+            </>
+          ) : null}
 
-        <div ref={editorRef} className={styles.editor}>
-          <div className={styles.editorBox} style={{ height: editorHeight }}>
-            {tinted ? (
-              <div ref={mirrorRef} className={styles.mirror} style={{ paddingRight: 5 + scrollbarWidth }} aria-hidden="true">
-                {renderTinted(text, ranges)}
-              </div>
-            ) : null}
-            <textarea
-              ref={textareaRef}
-              className={[styles.textarea, tinted ? styles.textareaTinted : ''].filter(Boolean).join(' ')}
-              style={{ height: editorHeight }}
-              value={text}
-              rows={1}
-              aria-label="Message"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="off"
-              autoComplete="off"
-              onChange={onChange}
-              onKeyDown={onKeyDown}
-              onSelect={onSelectionChange}
-              onClick={onSelectionChange}
-              onPaste={onPaste}
-              onScroll={(event) => {
-                const mirror = mirrorRef.current
-                if (mirror) mirror.scrollTop = event.currentTarget.scrollTop
-              }}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={(event) => {
-                setComposing(false)
-                mentions.update(event.currentTarget, false)
-              }}
-            />
-            {text.length === 0 ? (
-              // The suggested next message (→ accepts it), else the placeholder.
-              <div className={styles.placeholder} aria-hidden="true">
-                <span className={styles.placeholderText}>{placeholder}</span>
-                {suggestion !== null ? <Kbd>→</Kbd> : null}
-              </div>
-            ) : null}
-            <div className={styles.measureBox} aria-hidden="true">
-              <div ref={measureRef} className={styles.measure}>
-                {text + '\u200b'}
+          <div ref={editorRef} className={styles.editor}>
+            <div className={styles.editorBox} style={{ height: editorHeight }}>
+              {tinted ? (
+                <div ref={mirrorRef} className={styles.mirror} style={{ paddingRight: 5 + scrollbarWidth }} aria-hidden="true">
+                  {renderTinted(text, ranges)}
+                </div>
+              ) : null}
+              <textarea
+                ref={textareaRef}
+                className={[styles.textarea, tinted ? styles.textareaTinted : ''].filter(Boolean).join(' ')}
+                style={{ height: editorHeight }}
+                value={text}
+                rows={1}
+                aria-label="Message"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                autoComplete="off"
+                onChange={onChange}
+                onKeyDown={onKeyDown}
+                onSelect={onSelectionChange}
+                onClick={onSelectionChange}
+                onPaste={onPaste}
+                onScroll={(event) => {
+                  const mirror = mirrorRef.current
+                  if (mirror) mirror.scrollTop = event.currentTarget.scrollTop
+                }}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={(event) => {
+                  setComposing(false)
+                  mentions.update(event.currentTarget, false)
+                }}
+              />
+              {text.length === 0 ? (
+                // The suggested next message (→ accepts it), else the placeholder.
+                <div className={styles.placeholder} aria-hidden="true">
+                  <span className={styles.placeholderText}>{placeholder}</span>
+                  {suggestion !== null ? <Kbd>→</Kbd> : null}
+                </div>
+              ) : null}
+              <div className={styles.measureBox} aria-hidden="true">
+                <div ref={measureRef} className={styles.measure}>
+                  {text + '\u200b'}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div className={styles.controls}>
-          <Tooltip content="Attach files · you can also drop or paste files and images on the composer">
-            <button type="button" className={styles.attachButton} aria-label="Attach files" onClick={chooseAttachments}>
-              <Icon name="attach" size={14} strokeWidth={1.75} />
-            </button>
-          </Tooltip>
-          <PermissionsChip
-            buttonRef={permissionsRef}
-            profile={info.permission_profile}
-            onClick={() => setPermissionsPresented((shown) => !shown)}
-          />
-          <span className={styles.spacer} />
-          <EffortChip
-            buttonRef={effortRef}
-            effort={effort}
-            saving={effortSaving}
-            disabled={!ready || effortSaving}
-            onClick={() => setEffortPresented((shown) => !shown)}
-          />
-          <ModelChip buttonRef={modelRef} project={project} model={info.model} switching={switchingModel !== null} />
-          <PrimaryButton
-            action={primaryAction}
-            cancelling={cancelRequested}
-            canSubmit={canSubmit}
-            switching={switchingModel !== null}
-            onSubmit={submit}
-          />
-        </div>
+          <div className={styles.controls} onMouseDown={keepFocus}>
+            <Tooltip content="Attach files · you can also drop or paste files and images on the composer">
+              <button type="button" className={styles.attachButton} aria-label="Attach files" onClick={chooseAttachments}>
+                <Icon name="attach" size={12.5} />
+              </button>
+            </Tooltip>
+            <span className={styles.spacer} />
+            <ModelChip project={project} model={info.model} switching={switching} effort={effort} open={pickerVisible} />
+            <PrimaryButton action={primaryAction} cancelling={cancelRequested} canSubmit={canSubmit} switching={switching} onSubmit={submit} />
+          </div>
 
-        <AttachmentDropHighlight visible={dropTargeted} />
+          <AttachmentDropHighlight visible={dropTargeted} />
 
-        {/* The `@` menu floats just above the card's top-left corner. */}
-        <div className={styles.mentionAnchor}>
-          <MentionMenu bridge={mentions} projectId={project.id} />
+          {/* The `@` menu floats just above the card's top-left corner. */}
+          <div className={styles.mentionAnchor}>
+            <MentionMenu bridge={mentions} projectId={project.id} />
+          </div>
         </div>
+        <ComposerStrip project={project} isHome={chat === null} />
       </div>
 
-      <PermissionsPopover open={permissionsPresented} onClose={() => setPermissionsPresented(false)} anchorRef={permissionsRef} />
-      <EffortPopover
-        open={effortPresented}
-        onClose={() => setEffortPresented(false)}
-        anchorRef={effortRef}
-        current={effort}
-        offered={effortLevels(modelInfo?.effortLevels)}
-        onSelect={setEffort}
-      />
-      <ModelPickerPopover open={pickerVisible} onClose={() => useApp.getState().setModelPickerVisible(false)} anchorRef={modelRef} />
+      <ModelPicker open={pickerVisible} onClose={closePicker} cardRef={cardRef} chipTop={CONTROLS_HEIGHT} project={project} effort={effort} />
     </div>
   )
 }
@@ -709,87 +671,51 @@ function renderTinted(text: string, ranges: readonly { start: number; end: numbe
 
 // MARK: - Bottom row
 
-interface ChipButtonProps {
-  buttonRef: RefObject<HTMLButtonElement | null>
+interface ModelChipProps {
+  project: ProjectState
+  model: string
+  switching: boolean
+  effort: EffortSelection
+  /** The picker is up. */
+  open: boolean
 }
 
-/** The permissions chip: opens `PermissionsPopover`; Bypass is tinted as a warning. */
-function PermissionsChip({ buttonRef, profile, onClick }: ChipButtonProps & { profile: string; onClick: () => void }) {
-  const label = approvalModeLabel(profile)
-  const tint = profile === 'bypass_permissions' ? 'var(--warning)' : 'var(--text-secondary)'
-  return (
-    <Tooltip content={`Permissions: ${label} · click to change`}>
-      <button ref={buttonRef} type="button" className={styles.permissionsChip} style={{ color: tint }} aria-label={`Permissions ${label}`} onClick={onClick}>
-        <Icon name={permissionProfileIcon(profile)} size={11} strokeWidth={2} />
-        <span className={styles.permissionsLabel}>{label}</span>
-        <Chevron />
-      </button>
-    </Tooltip>
-  )
-}
-
-/// Reasoning effort (`model.reasoning_effort`, all projects; idle projects
-/// pick it up at once, a running task keeps its own). Opens `EffortPopover`;
-/// Ultra (which also deploys sub-agents) shows in `--ultra` purple.
-function EffortChip({ buttonRef, effort, saving, disabled, onClick }: ChipButtonProps & { effort: string | null; saving: boolean; disabled: boolean; onClick: () => void }) {
-  const level = effortLevel(effort)
-  const ultra = effortIsUltra(level)
-  const icon: IconName = ultra ? 'agents' : 'effort'
-  return (
-    <Tooltip content="Reasoning effort for every project · Ultra also lets the model deploy sub-agents that explore and implement in parallel">
-      <button ref={buttonRef} type="button" className={styles.plainChip} disabled={disabled} aria-label={`Reasoning effort ${level.title}`} onClick={onClick}>
-        {saving ? (
-          <BrailleSpinner size={11} tint="var(--text-secondary)" />
-        ) : (
-          <span className={styles.chipIcon} style={{ color: ultra ? 'var(--ultra)' : 'var(--text-secondary)' }}>
-            <Icon name={icon} size={11} strokeWidth={2} />
-          </span>
-        )}
-        <span className={styles.chipTitle} style={{ color: effortTint(level), fontWeight: ultra ? 600 : 500 }}>
-          {level.title}
-        </span>
-        <Chevron />
-      </button>
-    </Tooltip>
-  )
-}
-
-/// The model chip: the project's model with its lab logo and the gateway's
-/// savings; "Switching…" with a spinner while `models/switch` runs. Opens
-/// `ModelPickerPopover` through `modelPickerVisible`, so mod+Shift+M and the
-/// palette open the same popover.
-function ModelChip({ buttonRef, project, model, switching }: ChipButtonProps & { project: ProjectState; model: string; switching: boolean }) {
+/// Model and effort in one control: "Opus 5.6 High". It opens the picker
+/// through `modelPickerVisible`, as mod+Shift+M does. The model's name gives
+/// way first where the card is narrow.
+function ModelChip({ project, model, switching, effort, open }: ModelChipProps) {
+  useProjectValue(project, (p) => p.models.stats, null)
   const app = useApp.getState()
   const name = app.modelDisplayName(model)
+  const level = effortLevel(useEffort(effort))
   const stat = app.modelStat(model, project)
   const savings = stat ? modelStatSavingsLabel(stat) : null
   return (
-    <Tooltip content="Project model">
+    <Tooltip content={`Model and effort (${formatShortcut('mod+shift+M')})`} disabled={open}>
       <button
-        ref={buttonRef}
         type="button"
-        className={styles.plainChip}
-        aria-label={`Model ${name}` + (savings !== null ? `, ${savings}` : '')}
-        onClick={() => {
-          const state = useApp.getState()
-          state.setModelPickerVisible(!state.modelPickerVisible)
-        }}
+        className={[styles.modelChip, open ? styles.modelChipOpen : ''].filter(Boolean).join(' ')}
+        aria-label={`Model ${name}, effort ${level.title}` + (savings !== null ? `, ${savings}` : '')}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => app.setModelPickerVisible(true)}
       >
-        {switching ? <BrailleSpinner size={11} tint="var(--text-secondary)" /> : <ModelLogo modelId={model} size={13} />}
-        <span className={styles.modelName}>{switching ? 'Switching…' : name}</span>
-        {!switching && savings !== null ? <span className={styles.savings}>{savings}</span> : null}
-        <Chevron />
+        {switching ? <BrailleSpinner size={11} tint="var(--text-secondary)" /> : <ModelLogo modelId={model} size={14} tint="var(--text-primary)" />}
+        <MiddleTruncate text={switching ? 'Switching…' : shortName(name)} natural className={styles.modelName} />
+        {switching ? null : (
+          <span className={styles.effort} style={level.value === EFFORT_ULTRA.value ? { color: 'var(--ultra)' } : undefined}>
+            {level.title}
+          </span>
+        )}
+        <Icon name="chevronDown" size={10} className={styles.chevron} />
       </button>
     </Tooltip>
   )
 }
 
-function Chevron() {
-  return (
-    <span className={styles.chevron} aria-hidden="true">
-      <Icon name="chevronDown" size={11} strokeWidth={2.25} />
-    </span>
-  )
+/** "Opus 5.6" for "Claude Opus 5.6": the logo says the rest. */
+function shortName(name: string): string {
+  return /^Claude ./.test(name) ? name.slice('Claude '.length) : name
 }
 
 interface PrimaryButtonProps {
@@ -800,9 +726,8 @@ interface PrimaryButtonProps {
   onSubmit: () => void
 }
 
-/// Send (32 px `accentSoft` circle with the accent arrow), a stop square
-/// while this chat runs, a clock while its run is still settling. The circle
-/// stays solid; only the glyph dims while inert.
+/// Send, a stop square while this chat runs, a clock while its run is still
+/// settling: a white glyph on an accent circle, which pales while inert.
 function PrimaryButton({ action, cancelling, canSubmit, switching, onSubmit }: PrimaryButtonProps) {
   const isCancelling = action === 'stop' && cancelling
   const disabled = action === 'stop' ? cancelling : !canSubmit
@@ -830,9 +755,9 @@ function PrimaryButton({ action, cancelling, canSubmit, switching, onSubmit }: P
         }}
       >
         {isCancelling ? (
-          <BrailleSpinner size={12} tint="var(--accent)" />
+          <BrailleSpinner size={12} tint="var(--on-accent)" />
         ) : (
-          <Icon name={icon} size={PRIMARY_GLYPH[action]} strokeWidth={action === 'send' ? 2.5 : 2.25} style={{ opacity: disabled ? 0.45 : 1 }} />
+          <Icon name={icon} size={13} />
         )}
       </button>
     </Tooltip>

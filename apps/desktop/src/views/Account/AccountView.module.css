@@ -359,6 +359,7 @@
   font-family: ui-rounded, var(--font-ui);
   font-size: 18px;
   font-weight: var(--font-weight-semibold);
+  line-height: 21px;
   color: var(--text-primary);
 }
 

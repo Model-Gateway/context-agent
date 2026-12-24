@@ -123,13 +123,6 @@ export interface GatewayDerived {
   initial: string | null
   /** The balance ("$24.69", or raw units when the gateway does not show currency); null when signed out. */
   balanceText: string | null
-  /** The account button's title: the name, "Signing in to ModelGateway…" or "Sign in with ModelGateway". */
-  title: string
-  /// The account button's subtitle: "ModelGateway · $X left", "Approve the code
-  /// in your browser", "Contacting ModelGateway…" or "Optional · usage and billing".
-  subtitle: string
-  /** The account button's tooltip. */
-  help: string
 }
 
 /** `useGateway`'s intents (the same functions as the module's exports). */
@@ -203,20 +196,12 @@ function derive(fields: Pick<GatewayFields, 'account' | 'flow'>): GatewayDerived
   const signingIn = flowIsSigningIn(flow)
   const name = account ? accountName(account) : null
   const balance = account ? accountBalanceText(account) : null
-  let subtitle: string
-  if (account) subtitle = `ModelGateway · ${balance ?? ''} left`
-  else if (flow?.kind === 'waiting') subtitle = 'Approve the code in your browser'
-  else if (signingIn) subtitle = 'Contacting ModelGateway…'
-  else subtitle = 'Optional · usage and billing'
   return {
     isSignedIn: account !== null,
     isSigningIn: signingIn,
     name,
     initial: account ? accountInitial(account) : null,
     balanceText: balance,
-    title: name ?? (signingIn ? 'Signing in to ModelGateway…' : 'Sign in with ModelGateway'),
-    subtitle,
-    help: account ? 'ModelGateway account, usage and settings' : 'Account and settings',
   }
 }
 
@@ -241,8 +226,8 @@ const actions: GatewayActions = {
 
 /**
  * `GatewayState` (App/GatewayState.swift) as a zustand store: the account, the
- * device flow, usage, billing and key settings, plus the account button's
- * derived `isSignedIn`, `name`, `balanceText`, `title`, `subtitle` and the
+ * device flow, usage, billing and key settings, plus the derived
+ * `isSignedIn`, `name` and `balanceText`, and the
  * `openAccount()` intent. Select primitives or stable references.
  */
 export const useGateway = create<GatewayStore>()(() => {

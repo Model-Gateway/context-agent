@@ -11,8 +11,8 @@
   width: 100%;
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
-  /* The font's natural line height plus `lineSpacing(2)`. */
-  line-height: calc(1.2em + 2px);
+  /* 16 px at the 12.5 px size, as the Mac draws `lineSpacing(2)`. */
+  line-height: 1.28;
   color: var(--text-primary);
   tab-size: 4;
 }

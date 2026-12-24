@@ -3,15 +3,17 @@
 // in ChatView's composer dock).
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
+import { AppButton } from '../../components/AppButton'
 import { Chip } from '../../components/Chip'
+import { Fade } from '../../components/Fade'
 import { Tooltip } from '../../components/Tooltip'
 import { questionAnswerIsEmpty, type AgentQuestion, type AgentQuestionOption, type QuestionAnswer, type QuestionRequest } from '../../backend/types'
 import { useApp, useChatValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import { Icon } from '../../theme/icons'
-import { Fade } from './ToolTimelineView'
+import { ActivitySpinner } from './ActivitySpinner'
+import { useIsCompactChat } from './compactChat'
+import { QuietButton } from './QuietButton'
 import styles from './QuestionCardView.module.css'
 
 export interface QuestionCardViewProps {
@@ -47,6 +49,7 @@ export function QuestionCardView({ chat }: QuestionCardViewProps) {
 
 function QuestionCard({ request, chat }: { request: QuestionRequest; chat: ChatState }) {
   const inFlight = useChatValue(chat, (c) => c.questionInFlight, false)
+  const compact = useIsCompactChat()
   const error = useChatValue(chat, (c) => c.questionError, null)
   /** Chosen option labels per question index. */
   const [selected, setSelected] = useState<ReadonlyMap<number, ReadonlySet<string>>>(() => new Map())
@@ -116,13 +119,13 @@ function QuestionCard({ request, chat }: { request: QuestionRequest; chat: ChatS
 
   return (
     <div
-      className={styles.card}
+      className={`chat-card-raised ${styles.card}`}
       role="group"
       aria-label={'The agent asks: ' + questions.map((question) => question.question).join(' ')}
       aria-disabled={inFlight || undefined}
     >
       <div className={styles.header}>
-        <Icon name="question" size={14} strokeWidth={2} className={styles.headerIcon} />
+        <Icon name="question" size={13} className={styles.headerIcon} />
         <span className={styles.title}>{questions.length === 1 ? 'The agent has a question' : `The agent has ${questions.length} questions`}</span>
         <span className={styles.spacer} />
       </div>
@@ -144,30 +147,30 @@ function QuestionCard({ request, chat }: { request: QuestionRequest; chat: ChatS
 
       {error !== null && error.length > 0 ? (
         <div className={styles.error} role="alert">
-          <Icon name="warning" size={12} strokeWidth={2} className={styles.errorIcon} />
+          <Icon name="warning" size={12} className={styles.errorIcon} />
           <span className="selectable">Could not send the answer: {error}</span>
         </div>
       ) : null}
 
       <div className={styles.buttons}>
-        <span className={styles.hint}>Or reply in the message box below</span>
+        <span className={styles.hint}>{compact ? 'Or reply below' : 'Or reply in the message box below'}</span>
         <span className={styles.buttonSpacer} />
         {inFlight ? (
           <span className={styles.sending}>
-            <BrailleSpinner size={12} />
+            <ActivitySpinner />
             <span className={styles.sendingLabel}>Sending…</span>
           </span>
         ) : null}
         <Tooltip content="Let the agent decide by itself">
-          <Button variant="plain" className={styles.borderless} disabled={inFlight} onClick={() => send(null)}>
+          <QuietButton disabled={inFlight} onClick={() => send(null)}>
             Skip
-          </Button>
+          </QuietButton>
         </Tooltip>
         {showsSubmit ? (
           <Tooltip content="Send your answers to the agent">
-            <Button variant="prominent" disabled={inFlight || !canSubmit} onClick={submit}>
+            <AppButton kind="primary" height={28} disabled={inFlight || !canSubmit} onClick={submit}>
               Submit
-            </Button>
+            </AppButton>
           </Tooltip>
         ) : null}
       </div>
@@ -306,7 +309,7 @@ function OptionRow({
       onClick={onClick}
     >
       <span className={styles.mark} style={{ color: isSelected ? 'var(--accent)' : 'var(--text-tertiary)' }} aria-hidden="true">
-        {multiSelect ? <CheckboxMark on={isSelected} /> : <RadioMark on={isSelected} />}
+        <Icon name={multiSelect ? (isSelected ? 'checkboxOn' : 'checkboxOff') : isSelected ? 'radioOn' : 'radioOff'} size={12.5} />
       </span>
       <span className={styles.optionText}>
         <span className={styles.optionLabel}>{option.label}</span>
@@ -317,33 +320,5 @@ function OptionRow({
         {number}
       </span>
     </button>
-  )
-}
-
-/// The option marks at the 13 pt symbol size: "circle" / "largecircle.fill.circle"
-/// (a ring around a large dot, which lucide's CircleDot is not) and "square" /
-/// "checkmark.square.fill" (the check knocked out of the fill, so it shows the
-/// selected row's `accentSoft`).
-function RadioMark({ on }: { on: boolean }) {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx={8} cy={8} r={6.6} fill="none" stroke="currentColor" strokeWidth={1.3} />
-      {on ? <circle cx={8} cy={8} r={4} fill="currentColor" /> : null}
-    </svg>
-  )
-}
-
-function CheckboxMark({ on }: { on: boolean }) {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" aria-hidden="true">
-      {on ? (
-        <>
-          <rect x={1.35} y={1.35} width={13.3} height={13.3} rx={3} fill="currentColor" />
-          <path d="M4.8 8.2 7 10.4l4.3-4.8" fill="none" stroke="var(--accent-soft)" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      ) : (
-        <rect x={2} y={2} width={12} height={12} rx={2.6} fill="none" stroke="currentColor" strokeWidth={1.3} />
-      )}
-    </svg>
   )
 }

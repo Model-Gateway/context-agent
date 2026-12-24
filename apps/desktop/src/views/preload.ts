@@ -1,5 +1,5 @@
 /**
- * Warms the screens that load on first use (the Editor with CodeMirror,
+ * Warms the screens that load on first use (Editor mode with CodeMirror,
  * Apps, the profile pages, the terminal's xterm.js) once the app is idle
  * after startup, so the first visit shows the screen at once instead of
  * its loading state. Each import is the same module specifier as the
@@ -7,7 +7,7 @@
  */
 export function preloadScreens(): void {
   const load = () => {
-    void import('./Editor/EditorView')
+    void import('./Editor/EditorModeView')
     void import('./Apps/AppsView')
     void import('./Account/AccountView')
     void import('./Settings/SettingsSections')

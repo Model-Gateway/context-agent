@@ -1,29 +1,27 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { SymbolInfo } from '../../backend/types'
+import { AppButton } from '../../components/AppButton'
 import { BrailleSpinner, useReducedMotion } from '../../components/BrailleSpinner'
-import { MiddleTruncate } from '../../components/MiddleTruncate'
-import { Button } from '../../components/Button'
-import { Chip } from '../../components/Chip'
 import { ContextMenu } from '../../components/ContextMenu'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import type { MenuItem } from '../../components/Menu'
+import { MiddleTruncate } from '../../components/MiddleTruncate'
+import { formatShortcut } from '../../components/platform'
 import { Tooltip } from '../../components/Tooltip'
-import { modLabel } from '../../components/platform'
-import { languageDisplayName } from '../../markdown/highlighter'
 import { byteCount } from '../../models/attachments'
-import { Icon, type IconName } from '../../theme/icons'
+import { fileType, Icon, type IconName } from '../../theme/icons'
 import { useApp, useProjectValue } from '../../state/app'
 import {
   closeDocument,
   closeDocuments,
   documentFilePath,
   editors,
+  enclosingSymbol,
   load,
-  openInEditor,
   refreshCleanDocuments,
   save,
   showFilesTab,
   useDocumentValue,
-  useEditorDocument,
   useEditorWorkspace,
   type EditorDocument,
   type EditorWorkspace,
@@ -31,19 +29,16 @@ import {
 import type { ProjectState } from '../../state/project'
 import { projectById } from '../../state/selectors'
 import { CodeEditor, preloadLanguage } from './CodeEditor'
-import { symbolKindIcon } from './CompletionPanel'
 import { BinaryDocumentView, ImageDocumentView, PDFDocumentView } from './MediaViews'
 import styles from './EditorView.module.css'
 
 // Port of apps/macos/ContextAgent/Views/Editor/EditorView.swift.
 
 /**
- * `EditorView` (Views/Editor/EditorView.swift): the Editor tab (⌘4 /
- * Ctrl+4): the selected project's open documents as a tab strip over the
- * selected one's `CodeEditor`, with a status bar (language, cursor, the
- * symbol under the cursor, save state). Files arrive from the Inspector
- * Files tab and the "Open in Editor" items of every file menu; images and
- * PDFs get viewers instead of the text view.
+ * `EditorView` (Views/Editor/EditorView.swift): the selected project's open
+ * documents as a tab strip over the selected one's `CodeEditor`, with the
+ * path and the symbol around the cursor between them. Images and PDFs get
+ * viewers instead of the text view. The status bar is EditorModeView's.
  */
 export function EditorView() {
   // The project object only (its version bumps on every chat event).
@@ -83,13 +78,7 @@ function EditorPane({ project }: { project: ProjectState }) {
   return (
     <div className={styles.root} role="group" aria-label="Editor">
       {documents.length === 0 ? (
-        <EmptyPlaceholder
-          icon="editor"
-          title="No file open"
-          subtitle="Pick a file in the Inspector Files tab, or choose Open in Editor on a file in a chat or in Changes. Completions come from the project's index."
-          actionTitle="Show Files"
-          onAction={showFilesTab}
-        />
+        <NoFileOpen />
       ) : (
         <>
           <EditorTabStrip project={project} workspace={workspace} documents={documents} selectedPath={snapshot?.selectedPath ?? null} />
@@ -97,6 +86,20 @@ function EditorPane({ project }: { project: ProjectState }) {
         </>
       )}
     </div>
+  )
+}
+
+function NoFileOpen() {
+  const filesShown = useApp((state) => state.editorPanel === 'files')
+  const shortcut = formatShortcut('mod+shift+F')
+  return (
+    <EmptyPlaceholder
+      icon="editor"
+      title="No file open"
+      subtitle={`${filesShown ? 'Pick a file on the left' : 'Pick one of the project’s files'}, or press ${shortcut} to search in all of them.`}
+      actionTitle={filesShown ? undefined : 'Show files'}
+      onAction={showFilesTab}
+    />
   )
 }
 
@@ -109,7 +112,7 @@ interface EditorTabStripProps {
   selectedPath: string | null
 }
 
-/** `EditorTabStrip`: the open documents in a horizontally scrolling row on `surface`, hairline below. */
+/** `EditorTabStrip`: the open documents in a horizontally scrolling row, hairline below. */
 function EditorTabStrip({ project, workspace, documents, selectedPath }: EditorTabStripProps) {
   const stripRef = useRef<HTMLDivElement>(null)
   const reduceMotion = useReducedMotion()
@@ -146,8 +149,8 @@ function EditorTabStrip({ project, workspace, documents, selectedPath }: EditorT
       if (!chip) return
       const bounds = strip.getBoundingClientRect()
       const box = chip.getBoundingClientRect()
-      if (box.left < bounds.left) strip.scrollLeft -= bounds.left - box.left + 8
-      else if (box.right > bounds.right) strip.scrollLeft += box.right - bounds.right + 8
+      if (box.left < bounds.left) strip.scrollLeft -= bounds.left - box.left
+      else if (box.right > bounds.right) strip.scrollLeft += box.right - bounds.right
     })
     observer.observe(strip)
     return () => observer.disconnect()
@@ -172,7 +175,7 @@ function EditorTabStrip({ project, workspace, documents, selectedPath }: EditorT
   )
 
   return (
-    <div ref={stripRef} className={`${styles.strip} hairline-bottom`} role="tablist" aria-label="Open files">
+    <div ref={stripRef} className={styles.strip} role="tablist" aria-label="Open files">
       <div className={styles.stripContent}>
         {documents.map((document, index) => (
           <EditorTabChip
@@ -204,9 +207,9 @@ interface EditorTabChipProps {
   onCloseToTheRight: (document: EditorDocument) => void
 }
 
-/// `EditorTabChip`: file name with a dot while unsaved; the close button
-/// shows on hover, the context menu closes it, the others or the tabs to
-/// its right.
+/// `EditorTabChip`: file name with a close button, a dot in its place while
+/// unsaved (until the pointer is over the tab); the context menu closes it,
+/// the others or the tabs to its right.
 const EditorTabChip = memo(function EditorTabChip({
   document,
   selected,
@@ -219,18 +222,17 @@ const EditorTabChip = memo(function EditorTabChip({
 }: EditorTabChipProps) {
   const isDirty = useDocumentValue(document, (d) => d.isDirty, false)
   const [hovering, setHovering] = useState(false)
-  const [overClose, setOverClose] = useState(false)
+  const [overAccessory, setOverAccessory] = useState(false)
 
   const items = (): MenuItem[] => [
-    { label: 'Close', onSelect: () => onClose(document) },
-    { label: 'Close Others', onSelect: () => onCloseOthers(document), disabled: !canCloseOthers },
-    { label: 'Close Tabs to the Right', onSelect: () => onCloseToTheRight(document), disabled: !canCloseToTheRight },
+    { label: 'Close', icon: 'close', onSelect: () => onClose(document) },
+    { label: 'Close others', icon: 'close', onSelect: () => onCloseOthers(document), disabled: !canCloseOthers },
+    { label: 'Close tabs to the right', icon: 'close', onSelect: () => onCloseToTheRight(document), disabled: !canCloseToTheRight },
   ]
 
   return (
     <ContextMenu items={items}>
-      {/* Help tags under the strip (as AppKit shows them below the pointer), not over the top bar. */}
-      <Tooltip content={document.path} disabled={overClose} placement="bottom">
+      <Tooltip content={document.path} disabled={overAccessory}>
         <div
           role="tab"
           aria-selected={selected}
@@ -248,14 +250,18 @@ const EditorTabChip = memo(function EditorTabChip({
           onPointerEnter={() => setHovering(true)}
           onPointerLeave={() => {
             setHovering(false)
-            setOverClose(false)
+            setOverAccessory(false)
           }}
         >
-          <Icon name="file" size={11} className={styles.chipIcon} />
-          <span className={styles.chipName}>{document.name}</span>
-          <span className={styles.chipAccessory}>
-            {hovering ? (
-              <Tooltip content={isDirty ? 'Close (unsaved changes)' : 'Close'} placement="bottom">
+          <span className={styles.chipIcon}>
+            <Icon name={fileType(document.path)} size={11.5} />
+          </span>
+          <span>{document.name}</span>
+          <span className={styles.chipAccessory} onPointerEnter={() => setOverAccessory(true)} onPointerLeave={() => setOverAccessory(false)}>
+            {isDirty && !hovering ? (
+              <span className={styles.dirtyDot} role="img" aria-label="Unsaved changes" />
+            ) : (
+              <Tooltip content={isDirty ? 'Close (unsaved changes)' : 'Close'}>
                 <button
                   type="button"
                   className={styles.chipClose}
@@ -264,17 +270,11 @@ const EditorTabChip = memo(function EditorTabChip({
                     event.stopPropagation()
                     onClose(document)
                   }}
-                  onPointerEnter={() => setOverClose(true)}
-                  onPointerLeave={() => setOverClose(false)}
                 >
-                  <Icon name="close" size={9} strokeWidth={3} />
+                  <Icon name="close" size={10} />
                 </button>
               </Tooltip>
-            ) : isDirty ? (
-              <Tooltip content="Unsaved changes" placement="bottom">
-                <span className={styles.dirtyDot} role="img" aria-label="Unsaved changes" />
-              </Tooltip>
-            ) : null}
+            )}
           </span>
         </div>
       </Tooltip>
@@ -282,20 +282,57 @@ const EditorTabChip = memo(function EditorTabChip({
   )
 })
 
+// MARK: - Breadcrumb
+
+/** Folders › file › class › function around the cursor. */
+function Breadcrumb({ document }: { document: EditorDocument }) {
+  // The document is mutated in place, so the scope is worked out where its
+  // values are read; `scope` holds the last answer until the cursor leaves it.
+  const scope = useRef<SymbolInfo | null>(null)
+  const symbol = useDocumentValue(document, (d) => (scope.current = enclosingSymbol(scope.current, d)), null)
+  const parts = document.path.split('/')
+  const names = symbol ? [symbol.parent, symbol.name].filter((name): name is string => !!name) : []
+  return (
+    <Tooltip content={document.path}>
+      <div className={styles.breadcrumb} role="group" aria-label={[document.path, ...names].join(', ')}>
+        {parts.map((name, index) => (
+          <BreadcrumbPart key={index} text={name} first={index === 0} className={index === parts.length - 1 ? undefined : styles.part} />
+        ))}
+        {names.map((name, index) => (
+          <BreadcrumbPart key={`symbol-${index}`} text={name} className={index === names.length - 1 ? styles.partSymbol : styles.partParent} />
+        ))}
+      </div>
+    </Tooltip>
+  )
+}
+
+function BreadcrumbPart({ text, first = false, className }: { text: string; first?: boolean; className: string | undefined }) {
+  return (
+    <>
+      {first ? null : (
+        <span className={styles.partChevron}>
+          <Icon name="chevronRight" size={9} />
+        </span>
+      )}
+      <MiddleTruncate natural text={text} className={className} />
+    </>
+  )
+}
+
 // MARK: - Document
 
-/// `DocumentPane`: the viewer for the document's kind. Images and PDFs of a
-/// project on a remote host are not fetched (the asset protocol reads this
-/// machine's disk): a placeholder names the file and its host instead.
+/// `DocumentPane`: the viewer for the document's kind. Only text of a
+/// project on a remote host comes over `file/read`; its images and PDFs stay there.
 function DocumentPane({ project, document }: { project: ProjectState; document: EditorDocument }) {
   const kind = useDocumentValue(document, (d) => d.kind, 'text')
   return (
     <div className={styles.document}>
+      <Breadcrumb document={document} />
       {(kind === 'image' || kind === 'pdf') && project.isRemote ? (
         <EmptyPlaceholder
-          icon={kind === 'image' ? 'file' : 'file'}
-          title={`${document.path.split('/').pop() ?? document.path} is on ${project.hostLabel ?? 'a remote host'}`}
-          subtitle={`${kind === 'image' ? 'Images' : 'PDFs'} of a remote project are not shown here. Open it on the host, or ask the agent about it.`}
+          icon="remoteProject"
+          title="Not available for remote projects"
+          subtitle={`Images and PDFs of a project on a remote host are not fetched. Open the file on ${project.hostLabel ?? 'the host'}.`}
         />
       ) : kind === 'image' ? (
         <ImageDocumentView path={documentFilePath(document, project)} />
@@ -310,7 +347,7 @@ function DocumentPane({ project, document }: { project: ProjectState; document: 
   )
 }
 
-/** `DocumentPane.textContent`: the load error, "Opening…", or banners · editor · status bar. */
+/** `DocumentPane.textContent`: the load error, "Opening…", or banners and the editor. */
 function TextContent({ project, document }: { project: ProjectState; document: EditorDocument }) {
   const loadError = useDocumentValue(document, (d) => d.loadError, null)
   const loading = useDocumentValue(document, (d) => d.loading, false)
@@ -334,7 +371,6 @@ function TextContent({ project, document }: { project: ProjectState; document: E
     <>
       <EditorBanners project={project} document={document} />
       <CodeEditor project={project} document={document} />
-      <EditorStatusBar project={project} document={document} />
     </>
   )
 }
@@ -357,19 +393,19 @@ function EditorBanners({ project, document }: { project: ProjectState; document:
           tint="var(--warning)"
           text={`${document.name} changed on disk since you opened it. Reload it (your edits are lost) or overwrite it.`}
         >
-          <Button variant="bordered" size="small" onClick={() => void load(document, project)}>
+          <AppButton height={28} onClick={() => void load(document, project)}>
             Reload
-          </Button>
-          <Button variant="bordered" size="small" onClick={() => void save(document, project, true)}>
+          </AppButton>
+          <AppButton height={28} onClick={() => void save(document, project, true)}>
             Overwrite
-          </Button>
+          </AppButton>
         </EditorBanner>
       ) : null}
       {truncated ? (
         <EditorBanner icon="info" tint="var(--text-secondary)" text={`Only the first ${shownSize} of the file are shown; it is read-only here.`}>
-          <Button variant="bordered" size="small" onClick={() => useApp.getState().reveal(document.path, project, 'openWithEditor')}>
-            Open with Default Editor
-          </Button>
+          <AppButton height={28} onClick={() => useApp.getState().reveal(document.path, project, 'openWithEditor')}>
+            Open in default app
+          </AppButton>
         </EditorBanner>
       ) : null}
     </>
@@ -380,101 +416,10 @@ function EditorBanners({ project, document }: { project: ProjectState; document:
 function EditorBanner({ icon, tint, text, children }: { icon: IconName; tint: string; text: string; children: ReactNode }) {
   return (
     <div className={`${styles.banner} hairline-bottom`} style={{ '--banner-tint': tint } as CSSProperties}>
-      <Icon name={icon} size={12} strokeWidth={2} className={styles.bannerIcon} />
+      <Icon name={icon} size={12} className={styles.bannerIcon} />
       <span className={styles.bannerText}>{text}</span>
       <span className={styles.spacer} />
       <span className={styles.bannerActions}>{children}</span>
     </div>
   )
-}
-
-// MARK: - Status bar
-
-/// `EditorStatusBar`: language (with the language server's name when one
-/// runs) · Ln/Col · diagnostics counts · the symbol under the cursor (the
-/// server's hover, or the index's definition — click jumps to it) · save
-/// state.
-function EditorStatusBar({ project, document }: { project: ProjectState; document: EditorDocument }) {
-  useEditorDocument(document)
-  const { lspServer, cursorLine, cursorColumn, errorCount, warningCount, cursorHover, cursorSymbol, saving, isDirty } = document
-  const language = document.languageName !== null && document.languageName.length > 0
-    ? document.languageName.charAt(0).toUpperCase() + document.languageName.slice(1)
-    : languageDisplayName(document.language)
-  const languageLabel = lspServer !== null ? `${language} · ${lastPathComponent(lspServer)}` : language
-  const summary = diagnosticsSummary(errorCount, warningCount)
-
-  return (
-    <div className={`${styles.statusBar} hairline-top`} role="group" aria-label="Editor status">
-      <Tooltip content={lspServer !== null ? `Completion, hover and diagnostics from ${lspServer}` : "Completion from the project's index"}>
-        <span className={styles.statusSecondary}>{languageLabel}</span>
-      </Tooltip>
-      <span className={styles.statusSecondary}>{`Ln ${cursorLine}, Col ${cursorColumn}`}</span>
-      {errorCount > 0 || warningCount > 0 ? (
-        <Tooltip content={summary}>
-          <span className={styles.diagnostics} role="img" aria-label={summary}>
-            {errorCount > 0 ? (
-              <span className={styles.errorCount}>
-                <Icon name="failedFill" size={11} />
-                {errorCount}
-              </span>
-            ) : null}
-            {warningCount > 0 ? (
-              <span className={styles.warningCount}>
-                <Icon name="warningFill" size={11} />
-                {warningCount}
-              </span>
-            ) : null}
-          </span>
-        </Tooltip>
-      ) : null}
-      {cursorHover !== null ? (
-        <Tooltip content={cursorHover}>
-          <span className={styles.symbol}>
-            <Icon name="info" size={10} strokeWidth={2} className={styles.symbolIcon} />
-            <MiddleTruncate natural text={cursorHover} className={styles.symbolText} />
-          </span>
-        </Tooltip>
-      ) : cursorSymbol !== null ? (
-        <Tooltip content={`Go to the definition of ${cursorSymbol.name} (also ${modLabel}-click it)`}>
-          <button type="button" className={styles.symbol} onClick={() => openInEditor(cursorSymbol.path, project, cursorSymbol.line)}>
-            <Icon name={symbolKindIcon(cursorSymbol.kind)} size={10} strokeWidth={2} className={styles.symbolIcon} />
-            <MiddleTruncate natural text={cursorSymbol.signature ?? `${cursorSymbol.kind} ${cursorSymbol.name}`} className={styles.symbolText} />
-            <span className={styles.symbolPath}>
-              <bdi>{`${cursorSymbol.path}:${cursorSymbol.line}`}</bdi>
-            </span>
-          </button>
-        </Tooltip>
-      ) : null}
-      <span className={styles.spacer} />
-      {saving ? (
-        <BrailleSpinner size={10} tint="var(--text-tertiary)" />
-      ) : isDirty ? (
-        <>
-          <Chip variant="tinted" tint="var(--warning)" className={styles.statusChip}>
-            unsaved
-          </Chip>
-          <Tooltip content="Save" shortcut="mod+S">
-            <Button variant="bordered" size="small" className={styles.statusButton} onClick={() => void save(document, project)}>
-              Save
-            </Button>
-          </Tooltip>
-        </>
-      ) : (
-        <span className={styles.statusTertiary}>Saved</span>
-      )}
-    </div>
-  )
-}
-
-/** `diagnosticsSummary`: "2 errors, 1 warning". */
-function diagnosticsSummary(errors: number, warnings: number): string {
-  const parts: string[] = []
-  if (errors > 0) parts.push(`${errors} error${errors === 1 ? '' : 's'}`)
-  if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? '' : 's'}`)
-  return parts.join(', ')
-}
-
-function lastPathComponent(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part.length > 0)
-  return parts[parts.length - 1] ?? path
 }

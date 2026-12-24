@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Chip } from '../../components/Chip'
 import { DisclosureRow } from '../../components/DisclosureRow'
@@ -9,8 +10,9 @@ import { Tooltip } from '../../components/Tooltip'
 import { agentModeLabel, tokenUsageTotal } from '../../backend/types'
 import { MarkdownView } from '../../markdown/MarkdownView'
 import { TranscriptFormat, agentRunToolGroup, agentStatusIsRunning, type AgentRun, type ToolCallItem, type ToolGroup, type ToolGroupTerminal } from '../../models/transcript'
-import { useApp, useSelectedChat } from '../../state/app'
+import { useApp, useChatValue } from '../../state/app'
 import type { ChatState } from '../../state/chat'
+import { selectedChat } from '../../state/selectors'
 import { Icon } from '../../theme/icons'
 import {
   AgentDetailLine,
@@ -37,13 +39,14 @@ import styles from './AgentsTab.module.css'
  * (`showAgent`).
  */
 export function AgentsTab() {
-  const chat = useSelectedChat()
+  const chat = useApp(selectedChat)
+  // Compared agent by agent: what the chat itself streams redraws nothing here.
+  const agents = useApp(useShallow(() => chat?.allAgents ?? []))
+  const inspected = useChatValue(chat, (c) => c.inspectedAgent, null)
   if (!chat) return <EmptyPlaceholder icon="agents" title="No chat selected" subtitle="Sub-agents of the selected chat show up here." />
-  const agents = chat.allAgents
   if (agents.length === 0) {
     return <EmptyPlaceholder icon="agents" title="No agents" subtitle="Sub-agents deployed by the Ultra effort tier show up here, one tab each." />
   }
-  const inspected = chat.inspectedAgent
   return (
     <div className={styles.tab}>
       <AgentTabStrip agents={agents} selectedId={inspected?.id ?? null} onSelect={(id) => chat.setInspectedAgent(id)} />
@@ -54,7 +57,7 @@ export function AgentsTab() {
 
 // MARK: - Tab strip
 
-/** `AgentTabStrip`: 36 px, chips 2 px apart, the selection scrolled into view. */
+/** `AgentTabStrip`: 40 px, chips 2 px apart, the selection scrolled into view. */
 function AgentTabStrip({ agents, selectedId, onSelect }: { agents: AgentRun[]; selectedId: string | null; onSelect: (id: string) => void }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const appeared = useRef(false)
@@ -96,7 +99,7 @@ const AgentTabChip = memo(function AgentTabChip({ agent, selected, onSelect }: {
         {running ? (
           <BrailleSpinner size={10} tint={agentWaitingForApproval(agent) ? 'var(--warning)' : 'var(--accent)'} />
         ) : (
-          <Icon name={agentStatusIcon(agent)} size={10} strokeWidth={2} style={{ color: agentStatusTint(agent), flex: '0 0 auto' }} />
+          <Icon name={agentStatusIcon(agent)} size={11} style={{ color: agentStatusTint(agent), flex: '0 0 auto' }} />
         )}
         <MiddleText text={agent.name} maxWidth={140} className={styles.chipName} />
       </button>
@@ -117,13 +120,11 @@ const SKELETON_WIDTHS = [0.55, 0.4, 0.7, 0.48, 0.62, 0.35]
  * stand as empty space at their measured height, with tool-call skeletons
  * next to the loaded rows.
  */
-function AgentPane({ agent, chat }: { agent: AgentRun; chat: ChatState }) {
+const AgentPane = memo(function AgentPane({ agent, chat }: { agent: AgentRun; chat: ChatState }) {
   const [briefExpanded, setBriefExpanded] = useState(true)
   const [atNewest, setAtNewest] = useState(true)
   const group = useMemo(() => agentRunToolGroup(agent), [agent])
   const lastIndex = agent.calls.length - 1
-  // The ending row (stopped, failed, blocked) shows under the newest call: the connector stops at its top.
-  const endsWithTerminal = atNewest && group.terminal !== null && group.terminal !== 'done'
 
   return (
     <div className={styles.pane}>
@@ -148,13 +149,12 @@ function AgentPane({ agent, chat }: { agent: AgentRun; chat: ChatState }) {
         onFollowsTailChange={setAtNewest}
         className={styles.timeline}
         contentClassName={styles.timelineContent}
-        rowsClassName={cx(styles.timelineRows, endsWithTerminal && styles.timelineRowsToEnd)}
         aria-label={`${agent.name} timeline`}
       />
       <AgentMessageBox agent={agent} chat={chat} />
     </div>
   )
-}
+})
 
 /**
  * The user's own line to the agent, working or finished: a working agent
@@ -192,15 +192,14 @@ function AgentMessageBox({ agent, chat }: { agent: AgentRun; chat: ChatState }) 
         onChange={(event) => setText(event.target.value)}
       />
       <button type="submit" className={styles.messageSend} disabled={!canSend} aria-label={`Send to ${agent.name}`}>
-        <Icon name="send" size={13} strokeWidth={2.5} />
+        <Icon name="send" size={13} />
       </button>
     </form>
   )
 }
 
-/// One loaded call as a one-call slice of the agent's timeline (no header);
-/// the group's ending row goes with the newest call. The rows' shared
-/// connector is drawn behind them by the rows container.
+/// One loaded call as a one-call slice of the agent's timeline; the group's
+/// ending row goes with the newest call.
 const AgentCallRow = memo(function AgentCallRow({ call, groupId, terminal }: { call: ToolCallItem; groupId: string; terminal: ToolGroupTerminal | null }) {
   const slice = useMemo<ToolGroup>(
     () => ({
@@ -215,7 +214,7 @@ const AgentCallRow = memo(function AgentCallRow({ call, groupId, terminal }: { c
     }),
     [call, groupId, terminal],
   )
-  return <ToolTimelineView group={slice} showsHeader={false} />
+  return <ToolTimelineView group={slice} />
 })
 
 /** What follows the newest call: the line being written, the report. */
@@ -257,7 +256,7 @@ function AgentNewest({ agent }: { agent: AgentRun }) {
 function AgentHeader({ agent }: { agent: AgentRun }) {
   return (
     <div className={styles.header} role="heading" aria-level={3} aria-label={`${agent.name}, ${agentModeLabel(agent.mode)}, ${agentDetailLine(agent)}`}>
-      <AgentStatusIcon agent={agent} size={28} />
+      <AgentStatusIcon agent={agent} size={32} />
       <div className={styles.headerText}>
         <div className={styles.headerTitle}>
           <MiddleText text={agent.name} className={styles.agentName} />

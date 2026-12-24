@@ -7,19 +7,25 @@ styled only with the tokens in `src/theme/tokens.css`; icons come from
 `src/theme/icons.tsx` (`IconName`). Optional props are marked `?`.
 
 Theme: `src/theme/tokens.css` (colours light / dark, `--font-*`, `--font-size-*`,
-metrics, shadows), `src/theme/global.css` (reset, scrollbars, selection, focus
-ring, `.selectable`, `.card`, `.hover-highlight`, `.floating-shadow`,
+metrics, shadows), `src/theme/fonts.css` (the bundled Inter and Geist Mono), `src/theme/global.css` (reset, scrollbars, selection, focus
+ring, `.selectable`, `.card`, `.chat-card`, `.chat-card-raised`, `.hover-highlight`, `.floating-shadow`,
 `.hairline-{top,bottom,left,right,y,all}`, `.sr-only`), `src/theme/icons.tsx`
-(`Icon`, `Icons`, `IconName`, `starter(kind)`, `fileType(path)`),
+(`Icon`, `Icons`, `IconName`, `starter(kind)`, `fileType(path)`, `appSymbol(symbol)`),
 `src/theme/logo.tsx` (`LogoView { size? = 22, className?, style?, label? = "Context" }`).
 
 ## Controls
 
-- **Button** — `variant? 'plain' | 'bordered' (default) | 'prominent' | 'destructive'`,
+- **AppButton** — `kind? 'outline' (default) | 'primary' | 'destructive'`,
+  `height? 32 (default) | 28 (bars) | 26`, `icon?`, `loading?`, `block?`, `ref?`, plus every
+  `<button>` attribute. The app's push button. **BareButton** looks like its content and
+  fades while pressed.
+- **CheckBox** — `checked`, `onChange(checked)`, `label` (accessible name), `showsLabel?`,
+  `disabled?`, `className?`.
+- **Button** (the small grey system button of Settings; elsewhere `AppButton`) — `variant? 'plain' | 'bordered' (default) | 'prominent' | 'destructive'`,
   `size? 'small' (20 px) | 'regular' (24 px) | 'large' (30 px)`, `icon? IconName`,
   `loading?` (spinner, disabled), `block?`, `ref?`, plus every `<button>` attribute.
 - **IconButton** — `icon: IconName`, `label: string` (required: tooltip + `aria-label`),
-  `isActive?` (accent tint, highlight kept), `size? = 16` (button is `size + 12`),
+  `isActive?` (highlight kept, glyph in `text-primary`), `size? = 16` (button is `size + 12`),
   `shortcut?` ("mod+shift+I", shown in the tooltip), `noTooltip?`,
   `tooltipPlacement? 'top' | 'bottom'`, `ref?`, plus `<button>` attributes.
 - **Chip** — `children`, `icon? IconName`, `variant? 'neutral' | 'tinted' | 'badge'`,
@@ -31,13 +37,12 @@ ring, `.selectable`, `.card`, `.hover-highlight`, `.floating-shadow`,
   shown while empty), `onSubmit?`, `onEscape?` (Esc on an empty field; Esc clears
   first), `onKeyDown?`, `autoFocus?`, `disabled?`, `aria-label?`, `className?`, `ref?`.
 - **CopyButton** — `text`, `label? = "Copy"`, `size? = 13`, `className?`. Shows a green
-  check and "Copied" for 1.5 s. `copyText(text): Promise<boolean>` (clipboard.ts,
+  check and "Copied" for 1.2 s. `copyText(text): Promise<boolean>` (clipboard.ts,
   also re-exported) writes through the Tauri clipboard plugin, falling back to
   `navigator.clipboard`.
 - **Segmented** — `options: { value, label, icon?, badge?, shortcut?, disabled? }[]`,
   `value`, `onChange(value)`, `aria-label` (required), `compact?` (title on the
-  selected pill only), `disabled?`, `size? 'regular' | 'small'`, `iconSize? = 12`,
-  `iconStrokeWidth? = 2.25`, `className?`.
+  selected pill only), `disabled?`, `iconSize? = 11.5`, `className?`. The top bar's tabs.
   Left / Right / Home / End move the selection.
 - **Switch** — `checked`, `onChange(checked)`, `label` (accessible name), `disabled?`,
   `className?`. The macOS 26 small NSSwitch (44 × 20, pill knob) that Settings,
@@ -47,10 +52,11 @@ ring, `.selectable`, `.card`, `.hover-highlight`, `.floating-shadow`,
   control hugs its labels), `disabled?`, `className?`. NSSegmentedControl as macOS 26
   draws it: a 24 px grey track, the selected segment an accent capsule. (`Segmented`
   above is the top bar's tab pill, not this.)
-- **ResizeHandle** — `width`, `min`, `max`, `defaultWidth` (double-click / Enter
-  restores it), `onResize(width)`, `edge? 'leading' (default: dragging left widens) |
-  'trailing'`, `label? = "Resize pane"`, `className?`. An invisible 8 px strip that
-  overlaps the hairline by 4 px on each side; arrows move it 8 px (32 with Shift).
+- **ResizeHandle** — `edge? 'leading' (default) | 'trailing' | 'top' | 'bottom'` (the pane's
+  edge it sits on), `size`, `min`, `max`, `defaultSize` (double-click / Enter restores it),
+  `onResize(size)`, `label? = "Resize pane"`, `className?`; `width` / `defaultWidth` still
+  work. An invisible 8 px strip over the hairline, a flex sibling before the pane
+  (leading, top) or after it (trailing, bottom); arrows move it 8 px (32 with Shift).
 
 ## Status and loading
 
@@ -79,6 +85,10 @@ ring, `.selectable`, `.card`, `.hover-highlight`, `.floating-shadow`,
 
 ## Content
 
+- **LineCounts** — `added?`, `removed?`, `weight? = 500`, `className?`: "+66 −5", nothing
+  for zero. `spokenLineCounts(added, removed)` words them for an accessible name.
+- **ModelLogo** — `modelId`, `size? = 12`, `tint? = var(--text-secondary)`: the lab's logo
+  from models.dev, or the model glyph. **LabLogo** — the same from a `labId`.
 - **DisclosureRow** — `expanded`, `onToggle(expanded)`, `label: ReactNode`,
   `trailing?` (right edge; clicks on it do not toggle), `children?` (shown while
   expanded; opens and closes through `Fade`), `aria-label?`, `className?`, `contentClassName?`.
@@ -94,7 +104,8 @@ ring, `.selectable`, `.card`, `.hover-highlight`, `.floating-shadow`,
   `capLines(text, maxLines, maxBytes)` is exported (`LineList.cap`).
 - **TailWindow** — `items`, `itemKey(item, index)`, `renderItem(item, index)`,
   `page? = 20`, `limit? = 60`, `threshold? = 600`, `followsBottom? = null` (null uses the
-  built-in `FollowState`), `rowGap? = 0`, `renderPlaceholder?(index)`,
+  built-in `FollowState`), `rowGap? = 0`, `bottomInset? = 0` (room under the last row for a floating composer),
+  `renderPlaceholder?(index)`,
   `placeholderRowHeight? = 160`, `placeholderHeight? = 960`, `header?`, `footer?`,
   `className?`, `contentClassName?`, `rowsClassName?`, `style?`, `role?`, `aria-label?`,
   `onAtBottomChange?(atBottom)` (drives "Jump to latest"), `onFollowingChange?`,
@@ -133,23 +144,33 @@ Reduce Motion.
   `role? 'dialog' | 'listbox' | 'menu' | 'group'`, `aria-label?`, `aria-labelledby?`,
   `className?`, `style?`, `children`. Focus is trapped while open; closing fades it out
   (0.12 s) drawn from its last content.
-- **Menu** — `open`, `onClose`, `items: MenuItem[]`, `anchorRef?` (dropdown) or
-  `position? { x, y }` (context menu), `placement?`, `align?`, `minWidth? = 180`,
-  `aria-label?`, `className?`. `MenuItem` is `{ label, onSelect, icon?, shortcut?,
-  destructive?, disabled?, checked?, help?, id? }`, `{ type: 'separator' }` or
-  `{ type: 'header', label }`. Arrows, Home / End, type-ahead, Enter / Space.
-- **ContextMenu** — `items: MenuItem[] | () => MenuItem[]`, `disabled?`, `children`,
-  `aria-label?`. Opens a `Menu` on the `contextmenu` event (pointer or keyboard).
-- **Sheet** — `open`, `onClose` (Esc, backdrop press), `title?`, `children?`, `footer?`
-  (right-aligned buttons), `width? = 440`, `initialFocus?`, `dismissOnBackdrop? = true`,
-  `aria-label?`, `className?`, `style?`. Hangs just under the top bar (a macOS sheet
-  hangs from the title bar), slides down on open and back up on close, drawn from its
-  last content. Return and Esc inside reach the sheet's own `onKeyDown` handlers and
-  stop at its edge. A destructive `confirm()` starts on Cancel, so Return never
-  destroys.
-  `confirm({ title, message?, confirmLabel? = "OK", cancelLabel? = "Cancel",
-  destructive? }): Promise<boolean>` and `showAlert({ title, message?, details?,
-  okLabel? }): Promise<void>` (dialogs.tsx, re-exported from Sheet.tsx) need no host.
+- **Menu** — `open`, `onClose`, `items: MenuItems` (false, null and undefined lines are left
+  out), `anchorRef?` (dropdown) or `position? { x, y }`, `placement?`, `align?`,
+  `minWidth? = 220`, `aria-label?`, `className?`. `MenuItem` is `{ label, onSelect, icon?,
+  image?, tint?, note?, shortcut?, hint?, destructive?, disabled?, checked?, help?, id? }`,
+  `{ type: 'separator' }` or `{ type: 'header', label }`. Arrows, Home / End, type-ahead,
+  Enter / Space, Esc. The press that closes a menu does nothing else.
+- **MenuButton** — `items` (or a function), `placement?`, `align?`, `minWidth?`, `help?`
+  (tooltip), `children` (the drawn control), plus `<button>` attributes.
+- **MenuPicker** — `label`, `value`, `options: { value, label, image? }[]`, `onChange(value)`,
+  `placeholder?`, `more?: MenuItems`, `disabled?`, `className?`, `style?`. In place of a `<select>`.
+- **ContextMenu** — `items: MenuItems | () => MenuItems`, `disabled?`, `children`,
+  `aria-label?`. Opens a `Menu` on the `contextmenu` event (pointer or keyboard). No items:
+  a right-click does nothing there. Over selected text or a field, `TextMenu` opens instead.
+- **TextMenu** — no props; mount once in MainWindow. Cut / Copy / Paste / Select all for
+  text, and keeps the web view's own menu away everywhere.
+- **Sheet** — `open`, `onClose` (Esc), `onReturn?` (Return anywhere but on a button, link or
+  text area), `title?`, `subtitle?`, `children?`, `footer?` (right-aligned buttons),
+  `width? = 440`, `initialFocus?` (ref, `'none'` or `'sheet'`), `dismissOnBackdrop? = false`,
+  `aria-label?`, `className?`, `style?`. In the middle of the dimmed window. Return and Esc
+  inside reach the sheet's own `onKeyDown` handlers and stop at its edge.
+- **ConfirmDialog** (dialogs.tsx) — `open`, `title`, `message?`, `buttons: { label,
+  destructive? }[]`, `cancelLabel?`, `onAnswer(index | null)`. Cancel comes by itself and
+  first; the last button is the main one, and Return presses it unless it is destructive.
+  Without a component: `confirm({ title, message?, confirmLabel?, cancelLabel?,
+  destructive? }): Promise<boolean>`, `choose({ title, message?, buttons: { label, value,
+  destructive? }[] }): Promise<value | null>` and `showAlert({ title, message?, details?,
+  okLabel? }): Promise<void>`.
 - **Toast** — `toast: Toast`, `onDismiss(id)`, `onDetails?(toast)`.
 - **ToastHost** — no props; mount once in MainWindow (bottom-right stack). The store
   is `toasts.ts`: `toasts.push({ message, level? 'info' | 'success' | 'warning' |
@@ -162,18 +183,13 @@ Reduce Motion.
 - `platform.ts` — `isMac`, `modLabel` ("⌘" / "Ctrl"), `revealLabel` ("Reveal in Finder" /
   "Show in Explorer"), `isModKey(event)`, `formatShortcut("mod+shift+K")` (⇧⌘K /
   Ctrl+Shift+K).
-- `overlays.ts` — `useOverlay`, `useFocusTrap`, `positionAnchored`, `positionAtPoint`,
+- `overlays.ts` — `isMenuOpen()` (a menu has Esc now; global handlers leave it alone), `useOverlay`, `useFocusTrap`, `positionAnchored`, `positionAtPoint`,
   `prefersReducedMotion` for views that build their own floating panels;
   `stopOverlayKeys` (an overlay root's `onKeyDown`: Esc / Return stop at its edge) and
   `restoreFocus(element)` (gives focus back without the keyboard ring, as macOS does
   after a menu or sheet closes).
 
-Icons (`theme/icons.tsx`): `size` is the SF Symbol point size. The `Icon` draws
-lucide's 20-unit live area into the box (lucide pads its 24-unit grid by 2), so a glyph
-inks about its point size like an SF Symbol and reads 1.2× larger than plain lucide;
-pass the Swift `.font(.system(size:))` value, not a compensated one. Custom glyphs on
-lucide's grid stand in where lucide has no match: `agents`
-(point.3.connected.trianglepath.dotted), `chart` (chart.bar), `terminal`, `context`
-(text.magnifyingglass), the effort gauges (gauge.with.dots.needle.0/33/50/67/100percent)
-and `boltFill` (bolt.circle.fill); `changes` / `branch` are lucide `Split`
-(arrow.triangle.branch).
+Icons (`theme/icons.tsx`): lucide, at one stroke weight. `size` is the Swift
+`.font(.system(size:))` value: the `Icon` draws lucide's 20-unit live area into the box
+(lucide pads its 24-unit grid by 2), so pass it as it is. The names are those of
+`Theme/Icons.swift`, with a few more that only this app needs (the window controls).

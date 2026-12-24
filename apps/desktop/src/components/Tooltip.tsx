@@ -165,19 +165,16 @@ export function Tooltip({ content, shortcut, placement = 'bottom', delay = 400, 
     else if (hovering.current) show()
   }, [disabled, hide, show])
 
-  // Hide on any press or Esc, like the system tooltip.
+  // Hide on any press or key, like the system tooltip.
   useEffect(() => {
     if (!open) return
     const onDown = () => hide()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') hide()
-    }
     document.addEventListener('pointerdown', onDown, true)
-    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('keydown', onDown, true)
     window.addEventListener('scroll', onDown, true)
     return () => {
       document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('keydown', onDown, true)
       window.removeEventListener('scroll', onDown, true)
     }
   }, [open, hide])

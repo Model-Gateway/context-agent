@@ -6,11 +6,11 @@
   background: var(--canvas);
 }
 
-/* AgentTabStrip: 36 px, hairline below, horizontally scrolling without indicators. */
+/* AgentTabStrip: 40 px, hairline below, horizontally scrolling without indicators. */
 .strip {
   display: flex;
   flex: 0 0 auto;
-  height: 36px;
+  height: 40px;
   min-width: 0;
   box-shadow: inset 0 -1px 0 var(--border);
 }
@@ -22,7 +22,7 @@
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 12px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -32,13 +32,13 @@
   display: none;
 }
 
-/* AgentTabChip: HStack(spacing: 5), padding 8, 24 px, radius 6. */
+/* AgentTabChip: HStack(spacing: 5), padding 8, 26 px, radius 6. */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  height: 24px;
+  height: 26px;
   padding: 0 8px;
   border-radius: 6px;
   color: var(--text-secondary);
@@ -76,11 +76,11 @@
 
 .chipName {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .selected .chipName {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* AgentPane */
@@ -91,14 +91,14 @@
   min-height: 0;
 }
 
-/* Header: HStack(alignment: .center, spacing: 10), padding 12, hairline below. */
+/* Header: HStack(alignment: .center, spacing: 10), padding 16 × 14, hairline below. */
 .header {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: 0 0 auto;
   min-width: 0;
-  padding: 12px;
+  padding: 14px 16px;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
@@ -117,8 +117,8 @@
 }
 
 .agentName {
-  font-size: var(--font-size-body);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
@@ -127,44 +127,14 @@
   min-width: 8px;
 }
 
-/* The scrolling timeline: padding 12, VStack(spacing: 12) of brief, rows and what follows. */
+/* The scrolling timeline: padding 16 × 14, VStack(spacing: 12) of brief, rows and what follows. */
 .timeline {
   flex: 1 1 auto;
 }
 
 .timelineContent.timelineContent {
   gap: 12px;
-  padding: 12px;
-}
-
-/* The tool rows sit 0 apart; the connector runs behind the icon column from the first icon to the last. */
-.timelineRows {
-  position: relative;
-  isolation: isolate;
-}
-
-.timelineRows:empty {
-  display: none;
-}
-
-.timelineRows::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 18px;
-  bottom: 18px;
-  left: 17.5px;
-  width: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-
-.timelineRowsToEnd::before {
-  bottom: 30px;
-}
-
-.timelineRows:has(> :only-child)::before {
-  display: none;
+  padding: 14px 16px;
 }
 
 /* Brief: a DisclosureRow pulled 6 px left, its text indented 6 px. */
@@ -173,8 +143,9 @@
 }
 
 .briefLabel {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
 .objective {
@@ -236,11 +207,11 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  margin: 0 12px 12px;
+  margin: 0 16px 14px;
   padding: 4px 4px 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-small);
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .messageBox:focus-within {
@@ -254,7 +225,7 @@
   border: 0;
   outline: 0;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-primary);
   background: transparent;
 }
@@ -270,8 +241,8 @@
   flex: 0 0 auto;
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-  color: var(--on-accent, #fff);
+  border-radius: 6px;
+  color: var(--on-accent);
   background: var(--accent);
   transition: opacity 120ms ease-out;
 }

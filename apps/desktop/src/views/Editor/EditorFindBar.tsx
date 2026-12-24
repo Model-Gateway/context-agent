@@ -4,18 +4,18 @@ import { createRoot } from 'react-dom/client'
 import { closeSearchPanel, findNext, findPrevious, getSearchQuery, replaceAll, replaceNext, SearchQuery, setSearchQuery } from '@codemirror/search'
 import { EditorSelection, type EditorState } from '@codemirror/state'
 import { runScopeHandlers, type EditorView, type Panel, type ViewUpdate } from '@codemirror/view'
-import { Button } from '../../components/Button'
+import { AppButton } from '../../components/AppButton'
+import { CheckBox } from '../../components/CheckBox'
 import { IconButton } from '../../components/IconButton'
+import { Tooltip } from '../../components/Tooltip'
 import { Icon } from '../../theme/icons'
 import styles from './EditorFindBar.module.css'
 
 // The find bar of the Editor's text view (NSTextView `usesFindBar` with
 // `isIncrementalSearchingEnabled`, CodeEditor.swift) on CodeMirror's search
 // panel: one row — the field (incremental: the selection jumps to the first
-// match as you type), "2 of 7", previous / next, a Replace toggle, Done — and
-// the replace row under it while Replace is on. Drawn like the Chat find
-// bar so the app has one find bar; CodeMirror's own panel (lower-case
-// buttons, the replace fields always shown) is not used.
+// match as you type) with "2 of 7" in it, previous / next, Done, a Replace
+// toggle — and the replace row under it while Replace is on.
 
 /** Matches counted for "n of m" at most (a huge file is not scanned past it). */
 const COUNT_LIMIT = 1000
@@ -204,7 +204,7 @@ function EditorFindBar({ view, snapshot, controller }: EditorFindBarProps) {
     <div className={styles.bar} role="search" aria-label="Find in file">
       <div className={styles.row}>
         <FindField>
-          <Icon name="search" size={12} strokeWidth={2} className={styles.fieldIcon} />
+          <Icon name="search" size={12} className={styles.fieldIcon} />
           <input
             className={styles.input}
             type="text"
@@ -222,43 +222,42 @@ function EditorFindBar({ view, snapshot, controller }: EditorFindBarProps) {
             }}
             onKeyDown={onSearchKeyDown}
           />
-          <OptionToggle label="Match Case" active={query.caseSensitive} onToggle={() => controller.setQuery({ caseSensitive: !query.caseSensitive }, true)}>
+          <span className={styles.count} aria-live="polite">
+            {countLabel}
+          </span>
+          <OptionToggle label="Match case" active={query.caseSensitive} onToggle={() => controller.setQuery({ caseSensitive: !query.caseSensitive }, true)}>
             Aa
           </OptionToggle>
-          <OptionToggle label="Whole Words" active={query.wholeWord} onToggle={() => controller.setQuery({ wholeWord: !query.wholeWord }, true)}>
+          <OptionToggle label="Whole words" active={query.wholeWord} onToggle={() => controller.setQuery({ wholeWord: !query.wholeWord }, true)}>
             <span className={styles.wholeWord}>ab</span>
           </OptionToggle>
-          <OptionToggle label="Regular Expression" active={query.regexp} onToggle={() => controller.setQuery({ regexp: !query.regexp }, true)}>
+          <OptionToggle label="Regular expression" active={query.regexp} onToggle={() => controller.setQuery({ regexp: !query.regexp }, true)}>
             .*
           </OptionToggle>
         </FindField>
-        <span className={styles.count} aria-live="polite">
-          {countLabel}
+        <span className={styles.steps}>
+          <IconButton icon="chevronLeft" label="Previous match" shortcut="shift+Enter" size={12} disabled={!hasMatches} onClick={() => findPrevious(view)} />
+          <IconButton icon="chevronRight" label="Next match" shortcut="Enter" size={12} disabled={!hasMatches} onClick={() => findNext(view)} />
         </span>
-        <IconButton icon="chevronUp" label="Previous match" size={12} disabled={!hasMatches} onClick={() => findPrevious(view)} />
-        <IconButton icon="chevronDown" label="Next match" size={12} disabled={!hasMatches} onClick={() => findNext(view)} />
-        {readOnly ? null : (
-          <label className={styles.replaceToggle}>
-            <input
-              type="checkbox"
-              checked={replacing}
-              onChange={(event) => {
-                setReplacing(event.target.checked)
-                if (event.target.checked) requestAnimationFrame(() => replaceRef.current?.focus())
-              }}
-            />
-            Replace
-          </label>
-        )}
-        <span className={styles.spacer} />
-        <Button size="small" onClick={close}>
+        <AppButton height={26} onClick={close}>
           Done
-        </Button>
+        </AppButton>
+        {readOnly ? null : (
+          <CheckBox
+            label="Replace"
+            showsLabel
+            checked={replacing}
+            onChange={(checked) => {
+              setReplacing(checked)
+              if (checked) requestAnimationFrame(() => replaceRef.current?.focus())
+            }}
+          />
+        )}
       </div>
       {replacing && !readOnly ? (
         <div className={styles.row}>
           <FindField>
-            <Icon name="edit" size={12} strokeWidth={2} className={styles.fieldIcon} />
+            <Icon name="edit" size={12} className={styles.fieldIcon} />
             <input
               ref={replaceRef}
               className={styles.input}
@@ -277,19 +276,19 @@ function EditorFindBar({ view, snapshot, controller }: EditorFindBarProps) {
               onKeyDown={onReplaceKeyDown}
             />
           </FindField>
-          <Button size="small" disabled={!hasMatches} onClick={() => replaceNext(view)}>
+          <AppButton height={26} disabled={!hasMatches} onClick={() => replaceNext(view)}>
             Replace
-          </Button>
-          <Button size="small" disabled={!hasMatches} onClick={() => replaceAll(view)}>
+          </AppButton>
+          <AppButton height={26} disabled={!hasMatches} onClick={() => replaceAll(view)}>
             All
-          </Button>
+          </AppButton>
         </div>
       ) : null}
     </div>
   )
 }
 
-/** The rounded field: border-strong while focused (no focus ring), like the Chat find bar's. */
+/** The rounded field: border-strong while focused (no focus ring). */
 function FindField({ children }: { children: ReactNode }) {
   const [focused, setFocused] = useState(false)
   return (
@@ -308,16 +307,17 @@ function FindField({ children }: { children: ReactNode }) {
 /** A search option inside the field (the options of NSTextFinder's magnifier menu). */
 function OptionToggle({ label, active, onToggle, children }: { label: string; active: boolean; onToggle: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      className={[styles.option, active ? styles.optionActive : ''].filter(Boolean).join(' ')}
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onToggle}
-    >
-      {children}
-    </button>
+    <Tooltip content={label}>
+      <button
+        type="button"
+        className={[styles.option, active ? styles.optionActive : ''].filter(Boolean).join(' ')}
+        aria-label={label}
+        aria-pressed={active}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onToggle}
+      >
+        {children}
+      </button>
+    </Tooltip>
   )
 }

@@ -27,6 +27,10 @@
   min-width: 0;
 }
 
+.inset {
+  flex: 0 0 auto;
+}
+
 .spacer {
   position: relative;
   flex: 0 0 auto;

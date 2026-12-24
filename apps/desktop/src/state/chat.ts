@@ -108,6 +108,11 @@ export class ChatState implements ReducerTarget {
   /// agent event.
   followedAgentId: string | null = null
 
+  /// The model chosen when the run in progress was sent, then by task id:
+  /// the history does not say which model answered (the reply's footer).
+  requestedModel: string | null = null
+  runModels: Readonly<Record<string, string | null>> = {}
+
   /** Whether this chat is on screen in the active app (AppState sets it). */
   isVisible: () => boolean = () => true
 

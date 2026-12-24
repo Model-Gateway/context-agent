@@ -33,7 +33,7 @@ export function Chip({ children, icon, variant = 'neutral', tint, onClick, class
   const merged: CSSProperties = variant === 'tinted' && tint ? { ...style, ['--tint' as string]: tint } : (style ?? {})
   const content = (
     <>
-      {icon ? <Icon name={icon} size={isBadge ? 9 : 10} strokeWidth={2.25} className={styles.icon} /> : null}
+      {icon ? <Icon name={icon} size={isBadge ? 9 : 10} className={styles.icon} /> : null}
       <span className={styles.text}>{children}</span>
     </>
   )

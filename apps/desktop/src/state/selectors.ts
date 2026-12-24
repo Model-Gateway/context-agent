@@ -108,6 +108,13 @@ export function selectedProject(state: AppStore): ProjectState | null {
   return projectById(state, state.selectedProjectId)
 }
 
+/// `isEditorMode`: Editor of the top bar's Agent | Editor switch. The editor
+/// has its own left pane, chat column and terminal in place of the sidebar
+/// and the Inspector.
+export function isEditorMode(state: AppStore): boolean {
+  return state.sidebarItem === 'editor' && selectedProject(state) !== null
+}
+
 /** `selectedChat`: the selected session's chat when it exists (never created here). */
 export function selectedChat(state: AppStore): ChatState | null {
   const sessionId = state.selectedSessionId
@@ -257,6 +264,11 @@ export function useAttentionCount(): number {
   return useApp(attentionCount)
 }
 
+/** `isEditorMode`. */
+export function useIsEditorMode(): boolean {
+  return useApp(isEditorMode)
+}
+
 /** `anyProjectRunning`. */
 export function useAnyProjectRunning(): boolean {
   return useApp(anyProjectRunning)
@@ -301,28 +313,35 @@ export function usePendingProjectPaths(): string[] {
 /// so a new project has its card as soon as it is chosen instead of once
 /// `project/open` returns. Folders reopened at launch are left out: a
 /// worktree is not among the recents and gets no card.
+export function recentProjectCards(state: AppStore, recents: RecentProject[]): RecentProject[] {
+  return cardsWith(firstOpens(state), recents)
+}
+
+/** The folders being opened for the first time, as keys. */
+function firstOpens(state: AppStore): string[] {
+  return pendingProjectPaths(state).filter((path) => restoreRank(path) === Number.MAX_SAFE_INTEGER)
+}
+
+function cardsWith(opening: string[], recents: RecentProject[]): RecentProject[] {
+  const remembered = new Set(recents.map((recent) => recentProjectKey(recent)))
+  const fresh = opening
+    .filter((key) => !remembered.has(key))
+    .reverse()
+    .map((key): RecentProject => {
+      const ref = decodeRemoteProject(key)
+      if (!ref) return localRecentProject(key, lastPathComponent(key))
+      const host = SSHHosts.host(ref.hostId)
+      return { path: ref.path, name: lastPathComponent(ref.path), lastOpened: new Date(), pinned: false, hostId: ref.hostId, hostName: host ? hostDisplayName(host) : null }
+    })
+  return [...fresh, ...recents]
+}
+
+/** `recentProjectCards`, re-rendering when the recents or the folders being opened change. */
 export function useRecentProjectCards(): RecentProject[] {
   const recents = useRecentProjects()
   // Joined into a string so the grids re-render only when these folders change.
-  const opening = useApp((state) =>
-    pendingProjectPaths(state)
-      .filter((path) => restoreRank(path) === Number.MAX_SAFE_INTEGER)
-      .join('\n'),
-  )
-  return useMemo(() => {
-    const remembered = new Set(recents.map((recent) => recentProjectKey(recent)))
-    const fresh = opening
-      .split('\n')
-      .filter((key) => key.length > 0 && !remembered.has(key))
-      .reverse()
-      .map((key): RecentProject => {
-        const ref = decodeRemoteProject(key)
-        if (!ref) return localRecentProject(key, lastPathComponent(key))
-        const host = SSHHosts.host(ref.hostId)
-        return { path: ref.path, name: lastPathComponent(ref.path), lastOpened: new Date(), pinned: false, hostId: ref.hostId, hostName: host ? hostDisplayName(host) : null }
-      })
-    return [...fresh, ...recents]
-  }, [recents, opening])
+  const opening = useApp((state) => firstOpens(state).join('\n'))
+  return useMemo(() => cardsWith(opening.length === 0 ? [] : opening.split('\n'), recents), [recents, opening])
 }
 
 /** `canRewind(_:)` for `chat`. */

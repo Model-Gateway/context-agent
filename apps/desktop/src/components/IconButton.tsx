@@ -7,7 +7,7 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   icon: IconName
   /** The tooltip and the accessible name; required. */
   label: string
-  /** Tints the glyph `accent` and keeps the highlight on (inspector toggle). */
+  /** Keeps the highlight on (inspector toggle). */
   isActive?: boolean
   /** Glyph size; the button is `size + 12` square. 16 by default. */
   size?: number
@@ -46,7 +46,7 @@ export function IconButton({
       style={{ width: size + 12, height: size + 12 }}
       {...rest}
     >
-      <Icon name={icon} size={size} strokeWidth={2} />
+      <Icon name={icon} size={size} />
     </button>
   )
   if (noTooltip) return button

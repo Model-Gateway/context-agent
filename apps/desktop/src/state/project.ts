@@ -15,11 +15,16 @@ import { invoke } from '@tauri-apps/api/core'
 import { backend as localBackend, type BackendClient } from '../backend/client'
 import { errorText } from '../backend/errors'
 import {
+  gitFileHalfCode,
+  gitFileInIndex,
+  gitFileInWorkingTree,
+  gitFileIsConflicted,
+  gitStagedFiles,
+  gitUnstagedFiles,
   runningSessionIds as infoRunningSessionIds,
   sessionUpdatedDate,
   type DoctorReport,
   type GitBranches,
-  type GitDiff,
   type GitLogEntry,
   type GitStatus,
   type IndexProgress,
@@ -32,8 +37,19 @@ import {
   type WorktreeEntry,
 } from '../backend/types'
 import { invalidateFileReferences } from '../markdown/fileReferences'
+import {
+  CHANGE_CARD_SINGLE_DIFF_LIMIT,
+  CHANGE_CARD_UNTRACKED_LIMIT,
+  CHANGE_CARD_UNTRACKED_MAX_BYTES,
+  makeChangeCard,
+  type ChangeCard,
+  type ChangeCardContent,
+  type ChangeScrollRequest,
+} from '../models/changeCard'
 import type { ModelCatalog } from '../models/modelCatalog'
+import { addedDiffFile, diffFilePath, parseDiff, type DiffFile } from '../models/parsedDiff'
 import { chatStatusIsRunning } from '../models/reducer'
+import { abbreviatedPath } from '../models/recentProject'
 import { hostDisplayName, projectKey, type SSHHost } from '../models/sshHost'
 import { ChatState } from './chat'
 import type { SidebarItem } from './app'
@@ -68,12 +84,20 @@ export class ProjectState {
 
   gitStatus: GitStatus | null = null
   gitError: string | null = null
+  /** The row picked in the Changes tab, and which half of the file it is. */
   selectedChangePath: string | null = null
-  diff: GitDiff | null = null
-  diffLoading = false
-  diffError: string | null = null
-  /** Changes tab "staged" toggle. */
-  showStaged = false
+  selectedChangeStaged = false
+  /// The Changes page's diffs, one card per file and half (`loadChangeCards`);
+  /// only loaded and kept fresh while the page is on screen (`showChangesPage`
+  /// in state/git.ts). Null before the first load. Replaced, never mutated.
+  changeCards: readonly ChangeCard[] | null = null
+  changeCardsError: string | null = null
+  changesVisible = false
+  /** Where the page's diffs should scroll (`selectChange`). */
+  changeScroll: ChangeScrollRequest | null = null
+  private changeCardsGeneration = 0
+  /** Cards "Show changes" was pressed on: loaded with every refresh from then on. */
+  private readonly requestedChangeCards = new Set<string>()
 
   // Git actions (Changes tab; see state/git.ts)
   /** The commit box's draft. */
@@ -83,8 +107,16 @@ export class ProjectState {
   generatingMessage = false
   branches: GitBranches | null = null
   commitLog: GitLogEntry[] = []
-  /** Commit was asked with nothing staged: the view shows "stage all and commit?". */
-  askCommitAll = false
+  /** The commits the upstream branch does not have yet, newest first. */
+  unpushedCommits: GitLogEntry[] = []
+  /** Ticks shown ahead of git while a file is being included or left out, by card id. Replaced, never mutated. */
+  pendingInclude: Readonly<Record<string, boolean>> = {}
+  /** The includes still to run (`setIncluded`); not observed. */
+  includeQueue: Promise<void> | null = null
+  /** The Inspector's "Commit…" asks the Changes page to focus the message; the page clears it. */
+  wantsCommitFocus = false
+  /** The commit message has the keyboard (mod+Return in the editor's left pane); not observed. */
+  commitBoxFocused = false
 
   /// Sessions with a task running: every session of a project can run at
   /// the same time, in the same checkout. Replaced, never mutated in place.
@@ -179,6 +211,11 @@ export class ProjectState {
   /** `hostLabel`: the host's name for chips and tooltips; null locally. */
   get hostLabel(): string | null {
     return this.host === null ? null : hostDisplayName(this.host)
+  }
+
+  /** "~/code/app" locally, "devbox:/home/alice/code/app" on a host. */
+  get locationLabel(): string {
+    return this.host === null ? abbreviatedPath(this.root) : `${hostDisplayName(this.host)}:${this.root}`
   }
 
   get branch(): string | null {
@@ -439,12 +476,12 @@ export class ProjectState {
     }
   }
 
-  /** `git/status` (+ `git/diff` for the selected path). Errors stay inline in the Changes tab. */
+  /** `git/status` (+ every diff while the Changes page shows). Errors stay inline in the Changes tab. */
   async refreshGit(): Promise<void> {
     if (!this.isGitRepository) {
       this.gitStatus = null
       this.gitError = null
-      this.diff = null
+      this.changeCards = null
       this.touch()
       return
     }
@@ -461,40 +498,100 @@ export class ProjectState {
       const path = this.selectedChangePath
       if (path !== null && !status.files.some((file) => file.path === path)) {
         this.selectedChangePath = null
-        this.diff = null
       }
       this.touch()
-      if (this.selectedChangePath !== null) await this.loadDiff()
+      await this.loadChangeCards()
     } catch (error) {
       this.gitError = errorText(error)
       this.touch()
     }
   }
 
-  async loadDiff(): Promise<void> {
-    const path = this.selectedChangePath
-    if (path === null) {
-      this.diff = null
-      this.touch()
-      return
-    }
-    this.diffLoading = true
-    this.touch()
+  // MARK: Change cards (Models/ChangeCard.swift)
+
+  /// `loadChangeCards()`: the cards for the current status: both halves'
+  /// diffs in one request each, then what those lack (untracked files, and
+  /// files past the backend's size cap). Published in one go, so the page
+  /// never shows a half-updated list; an older load drops its answer.
+  async loadChangeCards(): Promise<void> {
+    const status = this.gitStatus
+    if (!this.changesVisible || status === null) return
+    this.changeCardsGeneration += 1
+    const generation = this.changeCardsGeneration
     try {
-      const result = await this.backend.gitDiff(this.id, path, this.showStaged)
-      // The selection may have moved while the diff was loading.
-      if (this.selectedChangePath === path) {
-        this.diff = result
-        this.diffError = null
+      const [ready, left] = await Promise.all([
+        this.parsedDiffs(true, gitStagedFiles(status).length > 0),
+        this.parsedDiffs(false, gitUnstagedFiles(status).some((file) => file.status !== '?')),
+      ])
+      const cards: ChangeCard[] = []
+      for (const file of [...status.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+        for (const staged of [true, false]) {
+          if (!(staged ? gitFileInIndex(file) : gitFileInWorkingTree(file))) continue
+          const parsed = (staged ? ready : left).get(file.path)
+          let content: ChangeCardContent = parsed ? { kind: 'diff', file: parsed } : { kind: 'notLoaded' }
+          if (gitFileIsConflicted(file)) content = { kind: 'note', text: 'This file has merge conflicts. Fix them in the editor, then tick the file.' }
+          cards.push(makeChangeCard(file.path, staged, gitFileHalfCode(file, staged), content))
+        }
       }
+      let untracked = 0
+      let single = 0
+      const missing = cards.filter((card) => {
+        if (card.content.kind !== 'notLoaded') return false
+        if (this.requestedChangeCards.has(card.id)) return true
+        if (card.code === '?') return ++untracked <= CHANGE_CARD_UNTRACKED_LIMIT
+        return ++single <= CHANGE_CARD_SINGLE_DIFF_LIMIT
+      })
+      const contents = await Promise.all(missing.map((card) => this.loadCardContent(card)))
+      if (generation !== this.changeCardsGeneration) return
+      missing.forEach((card, index) => (card.content = contents[index] ?? card.content))
+      const changed = !sameJSON(cards, this.changeCards)
+      if (changed) this.changeCards = cards
+      if (!changed && this.changeCardsError === null) return
+      this.changeCardsError = null
     } catch (error) {
-      if (this.selectedChangePath === path) {
-        this.diff = null
-        this.diffError = errorText(error)
+      if (generation !== this.changeCardsGeneration) return
+      this.changeCardsError = errorText(error)
+    }
+    this.touch()
+  }
+
+  /** `showChangeCard(_:)`: "Show changes" on a card the bulk load left out. */
+  async showChangeCard(card: ChangeCard): Promise<void> {
+    this.requestedChangeCards.add(card.id)
+    const content = await this.loadCardContent(card)
+    if (this.changeCards === null) return
+    this.changeCards = this.changeCards.map((candidate) => (candidate.id === card.id ? { ...candidate, content } : candidate))
+    this.touch()
+  }
+
+  /// Every file of one half by path. A capped diff ends mid-file: its last
+  /// file is dropped and fetched on its own.
+  private async parsedDiffs(staged: boolean, wanted: boolean): Promise<Map<string, DiffFile>> {
+    const byPath = new Map<string, DiffFile>()
+    if (!wanted) return byPath
+    const result = await this.backend.gitDiff(this.id, null, staged)
+    const files = parseDiff(result.diff).files
+    if (result.truncated) files.pop()
+    for (const file of files) if (!byPath.has(diffFilePath(file))) byPath.set(diffFilePath(file), file)
+    return byPath
+  }
+
+  private async loadCardContent(card: ChangeCard): Promise<ChangeCardContent> {
+    try {
+      if (card.code === '?') {
+        const read = await this.backend.fileRead(this.id, card.path, CHANGE_CARD_UNTRACKED_MAX_BYTES)
+        return { kind: 'diff', file: addedDiffFile(card.path, read.content, read.truncated) }
       }
-    } finally {
-      this.diffLoading = false
-      this.touch()
+      const result = await this.backend.gitDiff(this.id, card.path, card.staged)
+      const file = parseDiff(result.diff).files[0]
+      if (!file) return { kind: 'note', text: 'No text changes.' }
+      file.isTruncated = result.truncated
+      return { kind: 'diff', file }
+    } catch (error) {
+      const message = errorText(error)
+      if (message.includes('binary file')) return { kind: 'note', text: 'Binary file.' }
+      if (message.includes('is a directory')) return { kind: 'note', text: 'A folder with its own git repository.' }
+      return { kind: 'note', text: `Couldn’t show this file: ${message}` }
     }
   }
 
@@ -724,6 +821,14 @@ export class FileTreeModel {
   cancelEdit(): void {
     if (this.editing === null) return
     this.editing = null
+    this.changed()
+  }
+
+  /** Selects the file the editor shows, opening the folders above it. */
+  follow(path: string): void {
+    if (path === this.selectedPath) return
+    this.expandThrough(FileTreeModel.parent(path))
+    this.selectedPath = path
     this.changed()
   }
 

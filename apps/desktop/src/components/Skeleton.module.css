@@ -46,7 +46,7 @@
 .exchange {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 22px;
   width: 100%;
 }
 
@@ -90,20 +90,30 @@
 .chatColumn {
   width: 100%;
   max-width: calc(var(--content-max-width) + 48px);
-  padding: 20px 24px 0;
+  padding: 28px 24px 0;
 }
 
-/* Empty chat */
+/* Empty chat: two parts of the free room above it, three below. */
 .emptyChat {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   flex: 1 1 auto;
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 0 24px 56px;
+  padding: 0 24px;
   background: var(--canvas);
+}
+
+.emptyChat::before,
+.emptyChat::after {
+  content: "";
+  flex: 2 0 24px;
+}
+
+.emptyChat::after {
+  flex-grow: 3;
 }
 
 .emptyChatColumn {
@@ -113,7 +123,7 @@
 .emptyChatStack {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
   width: 100%;
 }
 
@@ -122,6 +132,12 @@
   flex-direction: column;
   align-items: center;
   gap: 14px;
+}
+
+.emptyChatTitle {
+  display: flex;
+  align-items: center;
+  height: 28px;
 }
 
 .starterRow {

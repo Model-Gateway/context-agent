@@ -1,0 +1,208 @@
+.panel {
+  position: fixed;
+  /* With the menus, which it is drawn like. */
+  z-index: 980;
+  display: flex;
+  width: 280px;
+  overflow: hidden;
+  background: var(--sheet);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-menu);
+  color: var(--text-primary);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.picker {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  height: 32px;
+  margin: 8px 8px 0;
+  padding: 0 8px;
+}
+
+.searchIcon {
+  width: 14px;
+  color: var(--text-tertiary);
+}
+
+.searchField {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
+  color: var(--text-primary);
+}
+
+.searchField:focus-visible {
+  outline: none;
+}
+
+.clear {
+  display: inline-flex;
+  color: var(--text-tertiary);
+}
+
+/* As high as the whole list, up to about seven rows; it gives way when the window is low. */
+.list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 1px 8px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.list::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text-tertiary) 50%, transparent);
+}
+
+.header {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 9px 8px 1px;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  font-size: var(--font-size-secondary);
+  line-height: 18px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.row:disabled {
+  opacity: 0.55;
+}
+
+.selected {
+  background: var(--sheet-highlight);
+}
+
+.current {
+  font-weight: 500;
+}
+
+.matched {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.rowIcon {
+  display: inline-flex;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 15px;
+  color: var(--text-tertiary);
+}
+
+.space {
+  flex: 1 1 0;
+}
+
+.savings {
+  flex: 0 0 auto;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  color: var(--success);
+}
+
+.check {
+  width: 14px;
+  color: var(--text-primary);
+}
+
+.empty {
+  padding: 8px;
+  font-size: var(--font-size-secondary);
+  line-height: 16px;
+  color: var(--text-tertiary);
+}
+
+.status {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+}
+
+.statusSpinner {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.statusLine {
+  display: flex;
+  align-items: baseline;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+  color: var(--danger);
+}
+
+.statusIcon {
+  position: relative;
+  top: 1px;
+}
+
+.statusText {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.listError {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.refresh {
+  flex: 0 0 auto;
+  font-size: var(--font-size-caption);
+  color: var(--accent);
+}
+
+.divider {
+  flex: 0 0 auto;
+  height: 1px;
+  background: var(--border);
+}

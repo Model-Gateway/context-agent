@@ -12,8 +12,9 @@
 // Environment: BRIDGE_PORT (1422), CTX_BINARY (default: the repository's
 // target/release/ctx, else target/debug/ctx), BRIDGE_PROJECT (the folder
 // `fs_pick_project` returns and `launch_options.project`; default: a fresh
-// demo repo from scripts/make-demo-repo.sh, never a real working tree), BRIDGE_DATA_DIR
-// (default: a temporary directory unless BRIDGE_REAL is set), BRIDGE_AUTOTEST
+// demo repo from scripts/make-demo-repo.sh, never a real working tree),
+// BRIDGE_CLEAN=1 (that demo repo without changes), BRIDGE_DATA_DIR (default:
+// a temporary directory unless BRIDGE_REAL is set), BRIDGE_AUTOTEST
 // (`launch_options.autotest`: every page load runs the self-test and writes
 // result.json into that directory), BRIDGE_UPDATE=<version> (plays an
 // installed copy whose feed offers that version, for the Updates settings and
@@ -50,7 +51,8 @@ const projectDir = process.env.BRIDGE_PROJECT || makeDemoRepo()
 
 function makeDemoRepo() {
   const dir = join(mkdtempSync(join(tmpdir(), 'ctx-demo-')), 'polyglot')
-  const made = spawnSync('bash', [join(here, 'make-demo-repo.sh'), dir], { stdio: 'ignore' })
+  const options = process.env.BRIDGE_CLEAN === '1' ? ['--clean'] : []
+  const made = spawnSync('bash', [join(here, 'make-demo-repo.sh'), ...options, dir], { stdio: 'ignore' })
   if (made.status === 0) return dir
   const empty = mkdtempSync(join(tmpdir(), 'ctx-empty-project-'))
   console.warn(`[bridge] could not create the demo repo (bash missing?); opening the empty folder ${empty}`)

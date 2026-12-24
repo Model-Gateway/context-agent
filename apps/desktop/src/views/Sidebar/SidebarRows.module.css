@@ -1,47 +1,39 @@
-/* SidebarRowChrome: padding h 8 · 30 tall · full width · 8 radius surfaceRaised on hover / selection. */
+/* SidebarRowChrome: padding h 10 · 32 tall · full width · 8 radius surfaceRaised on hover / selection. */
 .row {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   text-align: left;
   transition: background-color var(--duration-hover) var(--ease-out);
 }
 
-.highlighted {
+.row:hover:not(:disabled, .still),
+.selected {
   background: var(--surface-raised);
 }
 
-.disabledRow {
+.selected .title {
+  font-weight: 500;
+}
+
+.row:disabled {
   opacity: 0.45;
 }
 
-/* RowIcon: 16 pt medium symbol (an 18 px lucide glyph) in a 22 × 22 frame. */
+/* RowIcon: a 13 pt symbol in a 16 × 16 frame. */
 .rowIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-}
-
-.secondary {
-  color: var(--text-secondary);
-}
-
-.accent {
-  color: var(--accent);
-}
-
-.tertiary {
-  color: var(--text-tertiary);
+  width: 16px;
+  height: 16px;
 }
 
 .title {
@@ -52,10 +44,17 @@
   text-overflow: ellipsis;
   font-size: var(--font-size-sidebar);
   line-height: 1.3;
+}
+
+.primary {
   color: var(--text-primary);
 }
 
-.muted {
+.secondary {
+  color: var(--text-secondary);
+}
+
+.tertiary {
   color: var(--text-tertiary);
 }
 
@@ -65,57 +64,21 @@
   min-width: 4px;
 }
 
-.flexSpacer {
-  flex: 1 1 0;
-  min-width: 4px;
-}
-
-/* SidebarSectionHeader: HStack(spacing 6) · padding h 8, top 14, bottom 4. */
+/* SidebarSectionHeader: HStack(spacing 6) · 26 tall · padding leading 10, trailing 4 · 16 above. */
 .sectionHeader {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 14px 8px 4px;
+  height: 42px;
+  padding: 16px 4px 0 10px;
 }
 
 .sectionTitle {
   margin: 0;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 15px;
   color: var(--text-tertiary);
-}
-
-/* ProjectRow's ViewThatFits: the name and the branch chip on one line when both fit;
-   otherwise the chip wraps onto a second, clipped line and the name truncates alone. */
-.nameAndBranch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: flex-start;
-  column-gap: 10px;
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 22px;
-  overflow: hidden;
-}
-
-.fitName {
-  display: block;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  height: 22px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-size-sidebar);
-  line-height: 22px;
-  color: var(--text-primary);
-}
-
-.fitChip {
-  flex: 0 0 auto;
 }
 
 /* The worktree chevron: 10 pt semibold tertiary in a 16 × 16 frame, 4 closer to the name; turns 90° when expanded. */
@@ -170,7 +133,7 @@
   pointer-events: auto;
 }
 
-.chipSlot {
+.controlSlot {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
@@ -178,24 +141,7 @@
 
 /* WorktreeRow: 18 further in. */
 .worktreeRow {
-  padding-left: 26px;
-}
-
-.worktreeLabel {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-size-sidebar);
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-
-.sheetMessage {
-  font-size: var(--font-size-secondary);
-  line-height: var(--line-height);
-  color: var(--text-secondary);
+  padding-left: 28px;
 }
 
 /* SessionRowsSkeleton: VStack(spacing 2) of rows with a 9 px bar each. */
@@ -210,7 +156,6 @@
   flex: 1 1 0;
   font-size: var(--font-size-sidebar);
   line-height: 1.3;
-  color: var(--text-secondary);
 }
 
 .pinGlyph {

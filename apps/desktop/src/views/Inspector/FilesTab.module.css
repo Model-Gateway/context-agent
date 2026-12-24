@@ -6,32 +6,40 @@
   background: var(--canvas);
 }
 
-/* Toolbar: HStack(spacing: 6), padding 12, 32 px, hairline below. */
-.toolbar {
+/* FileTreeHeader: 38 px, no hairline. */
+.header {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex: 0 0 auto;
-  height: 32px;
-  padding: 0 12px;
-  box-shadow: inset 0 -1px 0 var(--border);
-}
-
-.toolbarIcon {
-  flex: 0 0 auto;
-  color: var(--text-tertiary);
-}
-
-/* arrow.down.right.and.arrow.up left / arrow.clockwise at 11 pt ≈ 10 pt glyphs; lucide's
-   fill three quarters of their box. */
-.toolbarButton svg {
-  width: 13.5px;
-  height: 13.5px;
+  height: 38px;
+  min-width: 0;
+  padding: 0 5px 0 14px;
 }
 
 .projectName {
-  font-size: var(--font-size-caption);
+  margin-right: 4px;
+  font-size: 13px;
   font-weight: 500;
+  color: var(--text-primary);
+}
+
+.more {
+  flex: 0 0 auto;
+  opacity: 0;
+}
+
+.header:hover .more,
+.more:focus-visible,
+.more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.moreIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   color: var(--text-secondary);
 }
 
@@ -49,30 +57,27 @@
 
 .window {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 6px;
+  right: 6px;
   display: flex;
   flex-direction: column;
 }
 
-/* FileRow: HStack(spacing: 4), leading 8 + depth × 12, trailing 12, 24 px. */
+/* FileRow: HStack(spacing: 6), leading 8 + depth × 14, trailing 8, 26 px, radius 6. */
 .row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
-  height: 24px;
-  padding-right: 12px;
+  height: 26px;
+  padding-right: 8px;
+  border-radius: 6px;
   text-align: left;
-  color: var(--text-primary);
 }
 
-.row:hover {
-  background: rgba(var(--text-primary-rgb), 0.05);
-}
-
-.row.selected {
-  background: var(--accent-soft);
+.fileRow:hover,
+.fileRow.selected {
+  background: var(--surface-raised);
 }
 
 /* A row a folder toggle brought in: the 0.15 s opacity transition. */
@@ -99,15 +104,12 @@
   outline-offset: -2px;
 }
 
-/* chevron at 9 pt semibold ≈ 7 pt tall; lucide's chevron fills half its box, so it is
-   drawn at 13 px, overflowing the 12 px frame symmetrically. Folder and doc.text at
-   12 pt ≈ 12 pt glyphs: 14 px lucide glyphs in the 16 px frame. */
 .chevronFrame {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 12px;
+  width: 11px;
   color: var(--text-tertiary);
 }
 
@@ -116,11 +118,11 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 16px;
+  width: 14px;
 }
 
 .folderIcon {
-  color: var(--accent);
+  color: var(--text-secondary);
 }
 
 .fileIcon {
@@ -129,7 +131,15 @@
 
 .name {
   font-size: var(--font-size-secondary);
+  color: var(--text-secondary);
+}
+
+.strong {
   color: var(--text-primary);
+}
+
+.openFile {
+  font-weight: 500;
 }
 
 .deleted {
@@ -142,9 +152,7 @@
 
 .code {
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: var(--font-size-caption);
 }
 
 .dot {
@@ -157,15 +165,15 @@
 }
 
 /* FileNameField: the name being typed, in place of the row's label. */
-.editingRow:hover {
-  background: var(--accent-soft);
+.editingRow {
+  padding-right: 4px;
 }
 
 .nameField {
   flex: 1 1 auto;
   min-width: 0;
   height: 20px;
-  padding: 0 4px;
+  padding: 0 3px;
   border: 1px solid var(--accent);
   border-radius: 4px;
   outline: none;

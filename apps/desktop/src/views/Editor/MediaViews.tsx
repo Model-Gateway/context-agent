@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { platform } from '@tauri-apps/plugin-os'
 import { errorText } from '../../backend/errors'
-import { Button } from '../../components/Button'
+import { BareButton } from '../../components/AppButton'
 import { ContextMenu } from '../../components/ContextMenu'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import type { MenuItem } from '../../components/Menu'
 import { isMac, revealLabel } from '../../components/platform'
+import { SegmentedControl } from '../../components/SegmentedControl'
 import { toasts } from '../../components/toasts'
 import { byteCount } from '../../models/attachments'
 import { useApp } from '../../state/app'
@@ -70,7 +71,9 @@ export function ImageDocumentView({ path }: { path: string }) {
         <MediaStatusBar>
           <span className={styles.meta}>{`${pathExtension(path).toUpperCase()} · ${image.width}×${image.height} · ${byteCount(bytes)}`}</span>
           <span className={styles.spacer} />
-          <ZoomPicker value={zoom} onChange={setZoom} />
+          <span className={styles.zoom}>
+            <SegmentedControl options={ZOOM_OPTIONS} value={zoom} onChange={setZoom} aria-label="Zoom" maxWidth={110} />
+          </span>
         </MediaStatusBar>
       </div>
     )
@@ -82,7 +85,7 @@ export function ImageDocumentView({ path }: { path: string }) {
           icon="image"
           title={`Could not read ${name}`}
           subtitle={`The file is not an image ${systemName()} can decode.`}
-          actionTitle="Open with Default App"
+          actionTitle="Open in default app"
           onAction={() => openWithDefaultApp(path)}
         />
       </div>
@@ -126,38 +129,6 @@ function ImageCanvas({ image, actualSize }: { image: LoadedImage; actualSize: bo
   )
 }
 
-/// `Picker("Zoom").pickerStyle(.segmented).controlSize(.small).frame(width:
-/// 110)`: the native small segmented control (two equal segments on a grey
-/// track, the selected one raised) in the system font, not the bar's
-/// monospaced one. ← → switch while it has focus.
-function ZoomPicker({ value, onChange }: { value: Zoom; onChange: (zoom: Zoom) => void }) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    onChange(event.key === 'ArrowLeft' ? 'fit' : 'actual')
-  }
-  return (
-    <div className={styles.zoom} role="radiogroup" aria-label="Zoom" onKeyDown={onKeyDown}>
-      {ZOOM_OPTIONS.map((option) => {
-        const selected = option.value === value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
-            className={[styles.zoomSegment, selected ? styles.zoomSelected : ''].filter(Boolean).join(' ')}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 // MARK: - PDF
 
 /**
@@ -197,9 +168,9 @@ export function PDFDocumentView({ path }: { path: string }) {
       <MediaStatusBar>
         <span className={styles.meta}>{parts.join(' · ')}</span>
         <span className={styles.spacer} />
-        <Button variant="bordered" size="small" className={styles.barButton} onClick={() => openWithDefaultApp(path)}>
-          {isMac ? 'Open in Preview' : 'Open with Default App'}
-        </Button>
+        <BareButton className={styles.barButton} onClick={() => openWithDefaultApp(path)}>
+          {isMac ? 'Open in Preview' : 'Open in default app'}
+        </BareButton>
       </MediaStatusBar>
     </div>
   )
@@ -223,8 +194,8 @@ export function BinaryDocumentView({ project, document }: { project: ProjectStat
   }, [path])
 
   const items = (): MenuItem[] => [
-    { label: revealLabel, onSelect: () => useApp.getState().reveal(document.path, project, 'revealInFileManager') },
-    { label: 'Copy Path', onSelect: () => useApp.getState().reveal(document.path, project, 'copyPath') },
+    { label: revealLabel, icon: 'reveal', onSelect: () => useApp.getState().reveal(document.path, project, 'revealInFileManager') },
+    { label: 'Copy path', icon: 'copy', onSelect: () => useApp.getState().reveal(document.path, project, 'copyPath') },
   ]
 
   return (
@@ -235,7 +206,7 @@ export function BinaryDocumentView({ project, document }: { project: ProjectStat
             icon="archive"
             title={document.name}
             subtitle={`A binary file (${byteCount(bytes)}) the editor cannot show.`}
-            actionTitle="Open with Default App"
+            actionTitle="Open in default app"
             onAction={() => openWithDefaultApp(path)}
           />
         ) : null}
@@ -246,9 +217,9 @@ export function BinaryDocumentView({ project, document }: { project: ProjectStat
 
 // MARK: - Chrome
 
-/** `MediaStatusBar`: the 28 px bar under an image or PDF. */
+/** `MediaStatusBar`: the bar under an image or PDF. */
 function MediaStatusBar({ children }: { children: ReactNode }) {
-  return <div className={`${styles.statusBar} hairline-top`}>{children}</div>
+  return <div className={styles.statusBar}>{children}</div>
 }
 
 // MARK: - Helpers

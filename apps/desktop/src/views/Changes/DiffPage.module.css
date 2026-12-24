@@ -1,0 +1,187 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.scroller:focus-visible {
+  outline-offset: -2px;
+}
+
+.page {
+  container: diff-page / inline-size;
+}
+
+/* The page's margins: at the ends 20 px, 16 between two cards. */
+.card {
+  container: diff-card / inline-size;
+  /* The digits of the number font are 0.6 em wide. */
+  --number: max(36px, calc(var(--digits) * 6.9px + 12px));
+  --marker: 28px;
+  --gutter: calc(2 * var(--number) + var(--marker));
+  position: relative;
+  margin: 0 20px 16px;
+  overflow: clip;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.card:first-child {
+  margin-top: 20px;
+}
+
+.card:last-child {
+  margin-bottom: 20px;
+}
+
+/* The outline lies over the tints. */
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.header {
+  height: 44px;
+}
+
+.open {
+  border-bottom: 1px solid var(--border);
+}
+
+.block {
+  content-visibility: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.line {
+  position: relative;
+  min-height: 20px;
+  padding: 0 12px 0 var(--gutter);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono);
+  line-height: 20px;
+}
+
+.line::before {
+  content: attr(data-numbers);
+  position: absolute;
+  top: 0;
+  left: calc(var(--number) - var(--digits) * 1ch);
+  white-space: pre;
+  tab-size: var(--number);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.addition {
+  background: var(--diff-added);
+}
+
+.deletion {
+  background: var(--diff-removed);
+}
+
+.addition::after,
+.deletion::after {
+  position: absolute;
+  top: 0;
+  left: calc(var(--gutter) - var(--marker));
+  width: var(--marker);
+  text-align: center;
+}
+
+.addition::after {
+  content: "+";
+  color: var(--success);
+}
+
+.deletion::after {
+  content: "−";
+  color: var(--danger);
+}
+
+.noNewline {
+  color: var(--text-tertiary);
+}
+
+.hunk {
+  height: 20px;
+  padding: 0 12px 0 var(--gutter);
+  overflow: clip;
+  background: var(--surface-sunken);
+  white-space: nowrap;
+  font-size: var(--font-size-caption);
+  line-height: 20px;
+  color: var(--text-tertiary);
+}
+
+.note {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px 0 var(--gutter);
+  overflow: clip;
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: nowrap;
+  text-align: left;
+  font-size: var(--font-size-caption);
+  line-height: 44px;
+  color: var(--text-secondary);
+}
+
+.show {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+/* Room under the last line, so that its tint does not run into the corners. */
+.end {
+  height: 8px;
+}
+
+/* Next to an open sidebar: one column of numbers and thinner margins. */
+@container diff-page (width < 480px) {
+  .card {
+    --gutter: calc(var(--number) + var(--marker));
+    margin-right: 10px;
+    margin-left: 10px;
+  }
+
+  .line::before {
+    content: attr(data-number);
+  }
+}
+
+.line::highlight(changes-match),
+.hunk::highlight(changes-match),
+.note::highlight(changes-match),
+.header ::highlight(changes-match) {
+  background-color: color-mix(in srgb, var(--warning) 28%, transparent);
+}
+
+/* The yellow of the macOS find indicator. */
+.line::highlight(changes-current),
+.hunk::highlight(changes-current),
+.note::highlight(changes-current),
+.header ::highlight(changes-current) {
+  background-color: #ffd60a;
+  color: #1a1a1c;
+}

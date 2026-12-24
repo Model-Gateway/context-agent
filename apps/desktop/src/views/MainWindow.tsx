@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useReducedMotion } from '../components/BrailleSpinner'
-import { Button } from '../components/Button'
+import { TextMenu } from '../components/ContextMenu'
+import { ConfirmDialog } from '../components/dialogs'
 import { ResizeHandle } from '../components/ResizeHandle'
-import { Sheet } from '../components/Sheet'
 import { ToastHost } from '../components/ToastHost'
 import type { ApprovalDecision } from '../backend/types'
 import { useApp } from '../state/app'
 import { installGlobalKeys } from '../state/keys'
-import { usePendingDiscountDrop, type PendingApproval } from '../state/selectors'
+import { useIsEditorMode, usePendingDiscountDrop } from '../state/selectors'
 import { startUpdater } from '../state/updater'
 import { RewindSheet } from './Chat/RewindSheet'
 import { RemoteFolderPicker } from './Remote/RemoteFolderPicker'
@@ -19,6 +19,10 @@ import { SidebarView } from './Sidebar/SidebarView'
 import { TopBar } from './TopBar'
 import { UpdateSheet } from './Updates/UpdateSheet'
 import styles from './MainWindow.module.css'
+
+// CodeMirror loads on first use (views/preload.ts warms it once the app is
+// up), so startup does not wait for it.
+const EditorModeView = lazy(() => import('./Editor/EditorModeView').then((module) => ({ default: module.EditorModeView })))
 
 /** `Theme.Metrics.sidebarWidth`. */
 const SIDEBAR_WIDTH = 248
@@ -33,15 +37,49 @@ const PANE_ANIMATION_MS = 200
 
 /**
  * `MainWindow` (Views/MainWindow.swift): the window-wide `TopBar` (52 px)
- * over `SidebarView` (248 px) · `DetailView` · `InspectorView` (320 px by
- * default, resizable 260–720 px without leaving the centre under 420 px,
- * double-click restores 320, the width persisted), the side panes sliding
- * in and out over 0.2 s; the toasts (bottom-right), the command palette, the
- * rewind sheet, the "lower discount" alert and the update sheet; folders
- * dropped on the Welcome screen open as projects. Installs the global
- * shortcuts and starts following the updater.
+ * over the agent's panes, or `EditorModeView` while the top bar's switch is
+ * on Editor; the toasts (bottom-right), the command palette, the rewind
+ * sheet, the "lower discount" question, the update sheet and the right-click
+ * menu of text. Installs the global shortcuts and starts following the
+ * updater.
  */
 export function MainWindow() {
+  const editing = useIsEditorMode()
+
+  useEffect(() => installGlobalKeys(), [])
+  useEffect(() => startUpdater(), [])
+
+  return (
+    <div className={styles.window}>
+      <TopBar />
+      {editing ? (
+        <div className={styles.editor}>
+          <Suspense fallback={null}>
+            <EditorModeView />
+          </Suspense>
+        </div>
+      ) : (
+        <AgentPanes />
+      )}
+      <ToastHost />
+      <CommandPalette />
+      <RewindSheet />
+      <RemoteFolderPicker />
+      <DiscountDropQuestion />
+      <UpdateSheet />
+      <TextMenu />
+    </div>
+  )
+}
+
+/**
+ * `SidebarView` (248 px) · `DetailView` · `InspectorView` (320 px by
+ * default, resizable 260–720 px without leaving the centre under 420 px,
+ * double-click restores 320, the width persisted), the side panes sliding
+ * in and out over 0.2 s. Folders dropped on the Welcome screen open as
+ * projects.
+ */
+function AgentPanes() {
   const sidebarVisible = useApp((state) => state.sidebarVisible)
   const inspectorVisible = useApp((state) => state.inspectorVisible)
   const storedInspectorWidth = useApp((state) => state.inspectorWidth)
@@ -51,51 +89,39 @@ export function MainWindow() {
   const totalWidth = useElementWidth(panesRef)
   const dropTargeted = useFolderDrop(onWelcome, detailRef)
 
-  useEffect(() => installGlobalKeys(), [])
-  useEffect(() => startUpdater(), [])
-
   const maxInspector = maxInspectorWidth(totalWidth, sidebarVisible)
   const inspectorWidth = Math.min(Math.max(storedInspectorWidth, INSPECTOR_MIN_WIDTH), maxInspector)
 
   return (
-    <div className={styles.window}>
-      <TopBar />
-      <div ref={panesRef} className={styles.panes}>
-        <SlidingPane visible={sidebarVisible} width={SIDEBAR_WIDTH} edge="leading">
-          <div className={`${styles.sidebar} ${styles.hairlineTrailing}`}>
-            <SidebarView />
-          </div>
-        </SlidingPane>
-        <div ref={detailRef} className={styles.detail}>
-          <DetailView />
-          {dropTargeted && onWelcome ? <DropHighlight message="Drop a folder to open it as a project" /> : null}
+    <div ref={panesRef} className={styles.panes}>
+      <SlidingPane visible={sidebarVisible} width={SIDEBAR_WIDTH} edge="leading">
+        <div className={`${styles.sidebar} ${styles.hairlineTrailing}`}>
+          <SidebarView />
         </div>
-        <SlidingPane
-          visible={inspectorVisible}
-          width={inspectorWidth}
-          edge="trailing"
-          handle={
-            <ResizeHandle
-              width={inspectorWidth}
-              min={INSPECTOR_MIN_WIDTH}
-              max={maxInspector}
-              defaultWidth={INSPECTOR_WIDTH}
-              label="Resize inspector"
-              onResize={(width) => useApp.getState().setInspectorWidth(width)}
-            />
-          }
-        >
-          <div className={`${styles.inspector} ${styles.hairlineLeading}`}>
-            <InspectorView />
-          </div>
-        </SlidingPane>
+      </SlidingPane>
+      <div ref={detailRef} className={styles.detail}>
+        <DetailView />
+        {dropTargeted && onWelcome ? <DropHighlight message="Drop a folder to open it as a project" /> : null}
       </div>
-      <ToastHost />
-      <CommandPalette />
-      <RewindSheet />
-      <RemoteFolderPicker />
-      <DiscountDropAlert />
-      <UpdateSheet />
+      <SlidingPane
+        visible={inspectorVisible}
+        width={inspectorWidth}
+        edge="trailing"
+        handle={
+          <ResizeHandle
+            size={inspectorWidth}
+            min={INSPECTOR_MIN_WIDTH}
+            max={maxInspector}
+            defaultSize={INSPECTOR_WIDTH}
+            label="Resize inspector"
+            onResize={(width) => useApp.getState().setInspectorWidth(width)}
+          />
+        }
+      >
+        <div className={`${styles.inspector} ${styles.hairlineLeading}`}>
+          <InspectorView />
+        </div>
+      </SlidingPane>
     </div>
   )
 }
@@ -261,50 +287,29 @@ function DropHighlight({ message }: { message: string }) {
   )
 }
 
-// MARK: - Lower-discount alert
+// MARK: - Lower-discount question
 
 /// A run's "go on at a much lower discount?" question
-/// (`AppState.pendingDiscountDrop`) as an alert over the window: Continue
-/// (default), Always Continue (stops asking; Settings → Spending turns it
-/// back on) and Cancel. The answered question stays off screen until its
-/// answer is sent.
-function DiscountDropAlert() {
+/// (`AppState.pendingDiscountDrop`): Continue (default), Always continue
+/// (stops asking; Settings → Spending turns it back on) and Cancel. The
+/// answered question stays off screen until its answer is sent.
+function DiscountDropQuestion() {
   const pending = usePendingDiscountDrop()
   const [answered, setAnswered] = useState<string | null>(null)
-  const continueRef = useRef<HTMLButtonElement>(null)
-  const visible = pending !== null && pending.request.id !== answered
-
-  const answer = (target: PendingApproval, decision: ApprovalDecision) => {
-    setAnswered(target.request.id)
-    void useApp.getState().respond(target.request.id, target.chat, decision)
-  }
-
   if (!pending) return null
+
+  const answer = (decision: ApprovalDecision) => {
+    setAnswered(pending.request.id)
+    void useApp.getState().respond(pending.request.id, pending.chat, decision)
+  }
+  const answers: ApprovalDecision[] = ['approve_for_session', 'approve']
   return (
-    <Sheet
-      open={visible}
-      onClose={() => answer(pending, 'deny')}
+    <ConfirmDialog
+      open={pending.request.id !== answered}
       title={pending.request.summary}
-      width={440}
-      initialFocus={continueRef}
-      dismissOnBackdrop={false}
-      footer={
-        <>
-          <Button variant="bordered" onClick={() => answer(pending, 'deny')}>
-            Cancel
-          </Button>
-          <Button variant="bordered" onClick={() => answer(pending, 'approve_for_session')}>
-            Always Continue
-          </Button>
-          <Button ref={continueRef} variant="prominent" onClick={() => answer(pending, 'approve')}>
-            Continue
-          </Button>
-        </>
-      }
-    >
-      <p className={styles.alertMessage}>
-        {`${pending.request.details}\n\nContinue uses them for the rest of this task in “${pending.chat.title}”. Always Continue stops asking; turn it back on in Settings → Spending.`}
-      </p>
-    </Sheet>
+      message={`${pending.request.details}\n\nContinue uses them for the rest of this task in “${pending.chat.title}”. Always continue stops asking; turn it back on in Settings → Spending.`}
+      buttons={[{ label: 'Always continue' }, { label: 'Continue' }]}
+      onAnswer={(index) => answer((index === null ? undefined : answers[index]) ?? 'deny')}
+    />
   )
 }

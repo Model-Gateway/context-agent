@@ -188,6 +188,10 @@ export interface ReducerTarget {
   /// The agent the Inspector follows when nothing is picked: the latest
   /// running (else latest) sub-agent. Refreshed when an agent starts or finishes.
   followedAgentId?: string | null
+  /** The model chosen when the run in progress was sent. */
+  requestedModel?: string | null
+  /** Task id → the model its run was sent with. */
+  runModels?: Readonly<Record<string, string | null>>
   /** Whether this chat is on screen in the active app (`ChatState.isVisible`); visible when absent. */
   isVisible?: () => boolean
 }
@@ -519,6 +523,7 @@ export class TranscriptReducer {
         if (t.pendingUserItemId === null) {
           if (!this.replaying) t.transcript.append(makeUserTurn({ text: event.objective, date }))
         }
+        if (!this.replaying) t.runModels = { ...t.runModels, [event.task_id]: t.requestedModel ?? null }
         t.pendingUserItemId = null
         t.live = null
         t.liveTools = null
@@ -530,6 +535,9 @@ export class TranscriptReducer {
         t.cancelRequested = false
         t.lastError = null
         t.lastErrorKind = null
+        // Both count one run: the last one's must not stand in for this one's.
+        t.usage = null
+        t.costUsd = null
         t.status = { kind: 'running', progress: { state: 'PREPARING', step: 0, startedAt: date } }
         this.addLog(`task ${event.continued ? 'continued' : 'started'}: ${TranscriptReducer.clip(event.objective, 60)}`, date)
         return true

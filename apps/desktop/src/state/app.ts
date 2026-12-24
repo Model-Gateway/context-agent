@@ -64,6 +64,7 @@ import {
   type QuestionRequest,
   type TaskRunOptions,
   type TaskStatus,
+  gitFileInWorkingTree,
 } from '../backend/types'
 import { copyText } from '../components/clipboard'
 import { toasts, type ToastLevel } from '../components/toasts'
@@ -99,6 +100,7 @@ import {
   apiKeyEnvName,
   attentionCount,
   canRewind as canRewindIn,
+  isEditorMode,
   isProjectReady,
   isReady,
   needsAPIKeyFor,
@@ -162,9 +164,9 @@ export function inspectorTabTitle(tab: InspectorTab): string {
 export function inspectorTabIcon(tab: InspectorTab): IconName {
   switch (tab) {
     case 'run':
-      return 'chart'
+      return 'activity'
     case 'files':
-      return 'folder'
+      return 'files'
     case 'terminal':
       return 'terminal'
     case 'agents':
@@ -173,6 +175,12 @@ export function inspectorTabIcon(tab: InspectorTab): IconName {
       return 'browser'
   }
 }
+
+/** `EditorPanel` (Views/Editor/EditorModeView.swift): what the pane beside the editor's icon rail shows. */
+export type EditorPanel = 'files' | 'search' | 'changes'
+
+/** `EditorPanel.allCases`, in rail order. */
+export const EDITOR_PANELS: readonly EditorPanel[] = ['files', 'search', 'changes']
 
 /** `ConnectionState` (AppState.swift). */
 export type ConnectionState =
@@ -236,6 +244,12 @@ export interface AppFields {
   /** Null → EmptyChatView. */
   selectedSessionId: string | null
   sidebarItem: SidebarItem
+  /** The editor's left pane; null while it is hidden. */
+  editorPanel: EditorPanel | null
+  /** The chat column beside the editor. */
+  editorChatVisible: boolean
+  /** The terminal under the open file. */
+  editorTerminalVisible: boolean
   sidebarVisible: boolean
   inspectorVisible: boolean
   inspectorWidth: number
@@ -306,6 +320,19 @@ export interface AppActions {
 
   // Simple setters (the Swift properties' `didSet`s)
   setSidebarItem: (item: SidebarItem) => void
+  /** Agent | Editor: the editor, or the agent screen that was open before it. Needs a project. */
+  setEditorMode: (editing: boolean) => void
+  /** The left pane of the mode: the editor's panel, else the sidebar. */
+  toggleLeftPane: () => void
+  /** The right pane of the mode: the editor's chat, else the Inspector. */
+  toggleRightPane: () => void
+  setEditorPanel: (panel: EditorPanel | null) => void
+  setEditorChatVisible: (visible: boolean) => void
+  setEditorTerminalVisible: (visible: boolean) => void
+  /** The terminal icon of the editor's rail: opens the pane (starting a shell when there is none) or hides it; shells keep running. */
+  toggleEditorTerminal: () => void
+  /** Brings the chat on screen: the editor's chat column in Editor mode, else the Chat tab. */
+  showChat: () => void
   setSidebarVisible: (visible: boolean) => void
   toggleSidebar: () => void
   setInspectorVisible: (visible: boolean) => void
@@ -322,6 +349,9 @@ export interface AppActions {
   focusComposer: () => void
   setPendingDraft: (projectId: string, text: string) => void
   setPendingAttachments: (projectId: string, attachments: ComposerAttachment[]) => void
+  /// Takes what was typed on one project's home screen to another's, unless
+  /// something is waiting there. Attachments only move on the same machine.
+  moveDraft: (from: ProjectState, to: ProjectState) => void
   setRewindRequest: (request: RewindRequest | null) => void
   setCollapsed: (collapsed: boolean, project: ProjectState) => void
 
@@ -438,8 +468,10 @@ export interface AppActions {
   // Git / paths
   refreshGit: (project: ProjectState) => Promise<void>
   loadProjectExtras: (project: ProjectState) => Promise<void>
-  selectChange: (path: string | null, project: ProjectState) => Promise<void>
-  setShowStaged: (staged: boolean, project: ProjectState) => Promise<void>
+  /// Selects a file of the Changes page and scrolls to its card. `staged`
+  /// picks the half of a half-staged file; without it, the half there is
+  /// (the unstaged one when there are both).
+  selectChange: (path: string | null, project: ProjectState, staged?: boolean) => void
   /** `line` (1-based) comes from a file chip's `:42` / `#L42` suffix and is used by `openInEditor`. */
   reveal: (path: string, project: ProjectState, action: PathAction, line?: number | null) => void
   openInEditor: (path: string) => void
@@ -538,6 +570,8 @@ const remoteConnections = new Map<string, RemoteConnection>()
 /** `reopenRememberedRemoteProjects` runs once per launch. */
 let remoteRestoreStarted = false
 let remotePickerCounter = 0
+/** `agentItem`: the agent screen `setEditorMode(false)` goes back to. */
+let agentItem: SidebarItem = 'chat'
 
 /** `remotes[hostId]` without creating one. */
 export function remoteConnection(hostId: string | null | undefined): RemoteConnection | null {
@@ -708,6 +742,8 @@ async function secretIsSet(account: string): Promise<boolean> {
 // MARK: - Setters
 
 function setSidebarItem(item: SidebarItem): void {
+  const old = get().sidebarItem
+  if (item === 'editor' && old !== 'editor') agentItem = old
   patch({ sidebarItem: item })
   // `sidebarItem.didSet`: the project tab is remembered per project.
   if (!isProjectTab(item)) return
@@ -718,6 +754,42 @@ function setSidebarItem(item: SidebarItem): void {
     project.touch()
   }
   setLastTab(project.id, item)
+}
+
+function setEditorMode(editing: boolean): void {
+  const state = get()
+  if (editing === isEditorMode(state) || !selectedProject(state)) return
+  setSidebarItem(editing ? 'editor' : agentItem)
+}
+
+function toggleLeftPane(): void {
+  const state = get()
+  if (isEditorMode(state)) patch({ editorPanel: state.editorPanel === null ? 'files' : null })
+  else setSidebarVisible(!state.sidebarVisible)
+}
+
+function toggleRightPane(): void {
+  const state = get()
+  if (isEditorMode(state)) patch({ editorChatVisible: !state.editorChatVisible })
+  else setInspectorVisible(!state.inspectorVisible)
+}
+
+function toggleEditorTerminal(): void {
+  const project = selectedProject(get())
+  if (get().editorTerminalVisible || !project) {
+    patch({ editorTerminalVisible: false })
+    return
+  }
+  const workspace = terminals(project)
+  if (workspace.sessions.length === 0) workspace.newSession()
+  patch({ editorTerminalVisible: true })
+}
+
+function showChat(): void {
+  const state = get()
+  if (isEditorMode(state)) {
+    if (!state.editorChatVisible) patch({ editorChatVisible: true })
+  } else if (state.sidebarItem !== 'chat') setSidebarItem('chat')
 }
 
 function setSidebarVisible(visible: boolean): void {
@@ -751,6 +823,18 @@ function setPendingAttachments(projectId: string, attachments: ComposerAttachmen
   if (attachments.length === 0) delete next[projectId]
   else next[projectId] = attachments
   patch({ pendingAttachments: next })
+}
+
+function moveDraft(from: ProjectState, to: ProjectState): void {
+  const { pendingDraft, pendingAttachments } = get()
+  if (from.id === to.id || pendingDraft[to.id] || pendingAttachments[to.id]?.length) return
+  const text = pendingDraft[from.id] ?? ''
+  const files = pendingAttachments[from.id] ?? []
+  if (text.length > 0) setPendingDraft(to.id, text)
+  setPendingDraft(from.id, '')
+  if (files.length === 0 || from.host?.id !== to.host?.id) return
+  setPendingAttachments(to.id, files)
+  setPendingAttachments(from.id, [])
 }
 
 function clearPending(projectId: string): void {
@@ -792,18 +876,25 @@ function terminals(project: ProjectState): TerminalWorkspace {
 }
 
 /// Runs `command` in a new terminal tab of the selected project and shows
-/// the Inspector Terminal tab (the play button on shell code blocks).
+/// it: under the editor in Editor mode, else in the Inspector Terminal tab
+/// (the play button on shell code blocks).
 function runInTerminal(command: string): void {
   const project = selectedProject(get())
   if (!project) return
   terminals(project).newSession(command)
+  if (isEditorMode(get())) {
+    patch({ editorTerminalVisible: true })
+    return
+  }
   setInspectorVisible(true)
   patch({ inspectorTab: 'terminal' })
 }
 
 /// Shows a sub-agent of `chat` in the Inspector Agents tab (clicking an
-/// agent row in the transcript).
+/// agent row in the transcript). The editor has no Inspector, so it goes
+/// back to the chat first.
 function showAgent(agentId: string, chat: ChatState): void {
+  if (isEditorMode(get())) setSidebarItem('chat')
   chat.setInspectedAgent(agentId)
   setInspectorVisible(true)
   patch({ inspectorTab: 'agents' })
@@ -981,11 +1072,14 @@ async function reopenRememberedProjects(launch: LaunchOptions): Promise<void> {
 }
 
 /// Selects a project reopened at launch without pulling the user off
-/// Welcome, Projects or Account if they went there while it loaded.
+/// Welcome, Projects or Account if they went there while it loaded. A
+/// project left in the editor comes back in it.
 function selectRestoredProject(id: string): void {
   const item = get().sidebarItem
+  const wasInEditor = projectById(get(), id)?.lastTab === 'editor'
   selectProject(id)
   if (!isProjectTab(item)) setSidebarItem(item)
+  else if (wasInEditor) setSidebarItem('editor')
 }
 
 async function reopenProjectsInPlace(): Promise<void> {
@@ -1210,7 +1304,7 @@ function openSettings(tab?: string | null): void {
 }
 
 /// `select(project:restoreSession:)`: selects the project, its remembered
-/// tab and (with `restoreSession`) its remembered chat, waiting for the chat
+/// tab (the editor stays open in Editor mode) and (with `restoreSession`) its remembered chat, waiting for the chat
 /// list when it is still loading.
 function selectProject(id: string, restoreSession = true): void {
   const project = projectById(get(), id)
@@ -1224,8 +1318,12 @@ function selectProject(id: string, restoreSession = true): void {
     patch({ selectedProjectId: id, selectedSessionId: ready, restoringSessionId: null })
     setPref('lastSelectedProjectId', id)
   }
-  setSidebarItem(isProjectTab(project.lastTab) ? project.lastTab : 'chat')
-  focusComposer()
+  if (get().sidebarItem === 'editor') {
+    setSidebarItem('editor')
+  } else {
+    setSidebarItem(isProjectTab(project.lastTab) && project.lastTab !== 'editor' ? project.lastTab : 'chat')
+    focusComposer()
+  }
   refreshAttention()
   if (last === null) return
   if (ready !== null && get().selectedSessionId === ready) {
@@ -1261,7 +1359,7 @@ async function selectSession(id: string | null): Promise<void> {
     return
   }
   patch({ selectedSessionId: id, restoringSessionId: null })
-  setSidebarItem('chat')
+  showChat()
   focusComposer()
   setLastSelectedSession(project.id, id)
   if (id === null) {
@@ -1309,7 +1407,7 @@ function newChat(): void {
   }
   patch({ selectedSessionId: null, restoringSessionId: null })
   setLastSelectedSession(project.id, null)
-  setSidebarItem('chat')
+  showChat()
   focusComposer()
 }
 
@@ -1554,7 +1652,7 @@ async function createSession(project: ProjectState): Promise<ChatState | null> {
     if (get().selectedProjectId === project.id) {
       patch({ selectedSessionId: summary.id })
       setLastSelectedSession(project.id, summary.id)
-      setSidebarItem('chat')
+      showChat()
     }
     return chat
   } catch (error) {
@@ -1569,6 +1667,7 @@ async function run(prompt: OutgoingPrompt, chat: ChatState, project: ProjectStat
   const item = makeUserTurn({ text: prompt.text, images: prompt.images, files: prompt.files })
   chat.update((c) => {
     c.transcript.append(item)
+    c.requestedModel = project.info.model
     c.pendingUserItemId = item.id
     c.lastError = null
     c.lastErrorKind = null
@@ -1874,7 +1973,8 @@ async function performRewind(request: RewindRequest, restoreFiles: boolean): Pro
 // MARK: - Approvals
 
 /// mod+Return: approve the selected chat's pending approval, else submit the
-/// inline edit, else commit from the Changes tab's box, else send the draft
+/// inline edit, else commit from the Changes page's box (in the editor only
+/// while the cursor is in it), else send the draft
 /// (queued while the chat runs).
 function primaryAction(): void {
   const state = get()
@@ -1888,9 +1988,9 @@ function primaryAction(): void {
     submitEdit(chat)
     return
   }
-  // Changes tab with a commit message typed: mod+Return commits.
   const project = selectedProject(state)
-  if (state.sidebarItem === 'changes' && project && project.isGitRepository && project.commitMessage.trim().length > 0 && extensions.commitFromBox) {
+  const inCommitBox = state.sidebarItem === 'changes' || (isEditorMode(state) && project?.commitBoxFocused === true)
+  if (inCommitBox && project && project.isGitRepository && project.commitMessage.trim().length > 0 && extensions.commitFromBox) {
     void extensions.commitFromBox(project)
     return
   }
@@ -1990,7 +2090,7 @@ async function switchModel(name: string): Promise<ModelSwitchResult> {
 }
 
 /// mod+shift+M and the palette: the picker hangs off the composer, so opening
-/// it switches to the Chat tab first.
+/// it brings the chat on screen first.
 function toggleModelPicker(): void {
   if (get().modelPickerVisible) {
     patch({ modelPickerVisible: false })
@@ -2000,7 +2100,7 @@ function toggleModelPicker(): void {
     toast('Open a project to choose its model.', 'info')
     return
   }
-  if (get().sidebarItem !== 'chat') setSidebarItem('chat')
+  showChat()
   patch({ modelPickerVisible: true })
 }
 
@@ -2233,16 +2333,15 @@ async function loadProjectExtras(project: ProjectState): Promise<void> {
   await project.loadExtras()
 }
 
-/** Changes tab selection → loads the diff and remembers the path. */
-async function selectChange(path: string | null, project: ProjectState): Promise<void> {
-  project.update((p) => (p.selectedChangePath = path))
+function selectChange(path: string | null, project: ProjectState, staged?: boolean): void {
   setLastChangesPath(project.id, path)
-  await project.loadDiff()
-}
-
-async function setShowStaged(staged: boolean, project: ProjectState): Promise<void> {
-  project.update((p) => (p.showStaged = staged))
-  await project.loadDiff()
+  const file = project.gitStatus?.files.find((candidate) => candidate.path === path)
+  project.update((p) => {
+    p.selectedChangePath = path
+    if (path === null) return
+    p.selectedChangeStaged = staged ?? (file ? !gitFileInWorkingTree(file) : false)
+    p.changeScroll = { path, staged: p.selectedChangeStaged, token: (p.changeScroll?.token ?? 0) + 1 }
+  })
 }
 
 /** The context-menu actions on a repository path (`PathAction`). */
@@ -2255,7 +2354,7 @@ function reveal(path: string, project: ProjectState, action: PathAction, line: n
       setSidebarItem('changes')
       void (async () => {
         if (project.gitStatus === null) await project.refreshGit()
-        await selectChange(relative, project)
+        selectChange(relative, project)
       })()
       return
     }
@@ -2988,6 +3087,14 @@ async function installCtx(host: SSHHost): Promise<CtxInstallResult> {
 const actions: AppActions = {
   touch,
   setSidebarItem,
+  setEditorMode,
+  toggleLeftPane,
+  toggleRightPane,
+  setEditorPanel: (panel) => patch({ editorPanel: panel }),
+  setEditorChatVisible: (visible) => patch({ editorChatVisible: visible }),
+  setEditorTerminalVisible: (visible) => patch({ editorTerminalVisible: visible }),
+  toggleEditorTerminal,
+  showChat,
   setSidebarVisible,
   toggleSidebar: () => setSidebarVisible(!get().sidebarVisible),
   setInspectorVisible,
@@ -3001,6 +3108,7 @@ const actions: AppActions = {
   focusComposer,
   setPendingDraft,
   setPendingAttachments,
+  moveDraft,
   setRewindRequest: (request) => patch({ rewindRequest: request }),
   setCollapsed,
   runInTerminal,
@@ -3082,7 +3190,6 @@ const actions: AppActions = {
   refreshGit,
   loadProjectExtras,
   selectChange,
-  setShowStaged,
   reveal,
   openInEditor,
   scheduleGitRefresh,
@@ -3099,6 +3206,9 @@ function initialFields(): AppFields {
     selectedProjectId: null,
     selectedSessionId: null,
     sidebarItem: 'welcome',
+    editorPanel: 'files',
+    editorChatVisible: true,
+    editorTerminalVisible: false,
     sidebarVisible: getPref('sidebarVisible'),
     inspectorVisible: getPref('inspectorVisible'),
     inspectorWidth: getPref('inspectorWidth'),

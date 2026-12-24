@@ -1,6 +1,6 @@
 // Small helpers the Inspector tabs share (module-private to views/Inspector).
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext } from 'react'
 
 /// Whether the tab pane is the one the Inspector shows (true) or the one
 /// sliding out after a tab switch (false). The Browser tab parks its native
@@ -11,19 +11,6 @@ export const InspectorPaneActiveContext = createContext<boolean>(true)
 /** `InspectorPaneActiveContext`'s value. */
 export function useInspectorPaneActive(): boolean {
   return useContext(InspectorPaneActiveContext)
-}
-
-/// `TimelineView(.periodic(from: .now, by: 1))`: the current time, ticking
-/// every `intervalMs` while `enabled` (and not at all otherwise).
-export function useNow(enabled: boolean, intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!enabled) return
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs)
-    return () => window.clearInterval(timer)
-  }, [enabled, intervalMs])
-  return enabled ? now : Date.now()
 }
 
 /** Joins class names, skipping empty ones. */

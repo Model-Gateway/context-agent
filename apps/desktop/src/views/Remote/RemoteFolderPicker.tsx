@@ -13,13 +13,14 @@ import { Button } from '../../components/Button'
 import { Chip } from '../../components/Chip'
 import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import { IconButton } from '../../components/IconButton'
+import { MenuPicker } from '../../components/Menu'
+import { MiddleTruncate } from '../../components/MiddleTruncate'
 import { Sheet } from '../../components/Sheet'
 import { Tooltip } from '../../components/Tooltip'
 import { hostDisplayName, useSSHHosts, type SSHHost } from '../../models/sshHost'
 import { remoteConnection, SETTINGS_TAB_REMOTE_HOSTS, useApp } from '../../state/app'
 import type { RemotePickerRequest } from '../../state/remote'
 import { Icon } from '../../theme/icons'
-import { PopUpButton, type PopUpOption } from '../Settings/SettingsControls'
 import styles from './RemoteFolderPicker.module.css'
 
 /** Mounted once in MainWindow: shows the picker while `remotePicker` is set. */
@@ -103,7 +104,7 @@ function PickerSheet({ request }: { request: RemotePickerRequest }) {
   }
 
   const connecting = host !== null && remoteConnection(host.id)?.isReady !== true
-  const hostOptions: PopUpOption<string>[] = [{ value: '', label: 'Choose a host…' }, ...hosts.map((candidate) => ({ value: candidate.id, label: hostDisplayName(candidate) }))]
+  const hostOptions = hosts.map((candidate) => ({ value: candidate.id, label: hostDisplayName(candidate) }))
   const target = listing ? openTarget(listing) : null
   const openLabel = target ? `Open ${lastComponent(target.path) || ''}`.trim() : 'Open'
   const entries = listing ? listing.entries.filter((entry) => entry.is_dir && (showHidden || !entry.is_hidden)) : []
@@ -113,14 +114,88 @@ function PickerSheet({ request }: { request: RemotePickerRequest }) {
       open
       onClose={close}
       width={620}
+      onReturn={() => {
+        if (listing && !opening) void open()
+      }}
       initialFocus={openButtonRef}
       aria-label="Open a project on a remote host"
-      className={styles.sheet}
-      footer={
-        <>
+      style={{ padding: 0 }}
+    >
+      <div className={styles.layout}>
+        <div className={styles.header}>
+          <div className={styles.titleRow}>
+            <Icon name="remoteHost" size={16} className={styles.titleIcon} />
+            <h2 className={styles.title}>Open a project on a remote host</h2>
+            <span className={styles.footerSpacer} />
+            <Tooltip content="Hosts are configured in Settings → Remote hosts">
+              <span className={styles.hostPicker}>
+                <MenuPicker label="Host" value={host?.id ?? ''} options={hostOptions} onChange={chooseHost} placeholder="Choose a host…" />
+              </span>
+            </Tooltip>
+          </div>
+          <div className={styles.pathRow}>
+            <IconButton icon="send" label="Parent folder" size={11} disabled={!listing?.parent || loading} onClick={() => void load(listing?.parent ?? null)} />
+            <input
+              className={styles.pathField}
+              value={pathField}
+              placeholder="Path on the host (~ for home)"
+              aria-label="Path on the host"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              disabled={host === null}
+              onChange={(event) => setPathField(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  void load(pathField)
+                }
+              }}
+            />
+            <Button size="small" disabled={host === null || loading} onClick={() => void load(pathField)}>
+              Go
+            </Button>
+            <IconButton icon="home" label="Home folder" size={11} disabled={!listing || loading} onClick={() => void load(listing?.home ?? null)} />
+            <IconButton icon="showHidden" label={showHidden ? 'Hide dotfolders' : 'Show dotfolders'} size={11} isActive={showHidden} onClick={() => setShowHidden((shown) => !shown)} />
+          </div>
+        </div>
+        <div className={styles.content}>
+          {host === null ? (
+            <EmptyPlaceholder
+              icon="remoteHost"
+              title="Choose a host"
+              subtitle="Pick one of the configured hosts, or add one in Settings → Remote hosts."
+              actionTitle="Open Settings"
+              onAction={() => {
+                close()
+                useApp.getState().openSettings(SETTINGS_TAB_REMOTE_HOSTS)
+              }}
+            />
+          ) : error !== null ? (
+            <EmptyPlaceholder icon="warning" title="Could not list the folder" subtitle={error} actionTitle="Try again" onAction={() => void load(listing?.path ?? pathField)} />
+          ) : listing ? (
+            <div className={styles.list} role="listbox" aria-label="Folders">
+              {entries.length === 0 ? <p className={styles.noFolders}>No folders here.</p> : null}
+              {entries.map((entry) => (
+                <FolderRow key={entry.path} entry={entry} selected={selected?.path === entry.path} onSelect={() => setSelected(entry)} onOpen={() => void load(entry.path)} />
+              ))}
+              {loading ? (
+                <span className={styles.loadingOverlay}>
+                  <BrailleSpinner size={11} />
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className={styles.connecting}>
+              <BrailleSpinner size={14} />
+              <span>{connecting ? `Connecting to ${hostDisplayName(host)}…` : 'Listing…'}</span>
+            </div>
+          )}
+        </div>
+        <div className={styles.footer}>
           {target ? (
             <span className={styles.footerPath}>
-              <span className={`selectable ${styles.footerPathText}`}>{target.path}</span>
+              <MiddleTruncate natural text={target.path} className={`selectable ${styles.footerPathText}`} />
               {target.isGit ? <Chip icon="branch">git</Chip> : null}
             </span>
           ) : null}
@@ -131,78 +206,7 @@ function PickerSheet({ request }: { request: RemotePickerRequest }) {
           <Button ref={openButtonRef} variant="prominent" disabled={!listing || opening} loading={opening} onClick={() => void open()}>
             {openLabel}
           </Button>
-        </>
-      }
-    >
-      <div className={styles.header}>
-        <div className={styles.titleRow}>
-          <Icon name="remoteHost" size={16} strokeWidth={2} className={styles.titleIcon} />
-          <h2 className={styles.title}>Open a project on a remote host</h2>
-          <span className={styles.footerSpacer} />
-          <Tooltip content="Hosts are configured in Settings → Remote hosts">
-            <span>
-              <PopUpButton value={host?.id ?? ''} options={hostOptions} onChange={chooseHost} aria-label="Host" maxWidth={200} />
-            </span>
-          </Tooltip>
         </div>
-        <div className={styles.pathRow}>
-          <IconButton icon="send" label="Parent folder" size={11} disabled={!listing?.parent || loading} onClick={() => void load(listing?.parent ?? null)} />
-          <input
-            className={styles.pathField}
-            value={pathField}
-            placeholder="Path on the host (~ for home)"
-            aria-label="Path on the host"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            disabled={host === null}
-            onChange={(event) => setPathField(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                void load(pathField)
-              }
-            }}
-          />
-          <Button size="small" disabled={host === null || loading} onClick={() => void load(pathField)}>
-            Go
-          </Button>
-          <IconButton icon="home" label="Home folder" size={11} disabled={!listing || loading} onClick={() => void load(listing?.home ?? null)} />
-          <IconButton icon="showHidden" label={showHidden ? 'Hide dotfolders' : 'Show dotfolders'} size={11} isActive={showHidden} onClick={() => setShowHidden((shown) => !shown)} />
-        </div>
-      </div>
-      <div className={styles.content}>
-        {host === null ? (
-          <EmptyPlaceholder
-            icon="remoteHost"
-            title="Choose a host"
-            subtitle="Pick one of the configured hosts, or add one in Settings → Remote hosts."
-            actionTitle="Open Settings"
-            onAction={() => {
-              close()
-              useApp.getState().openSettings(SETTINGS_TAB_REMOTE_HOSTS)
-            }}
-          />
-        ) : error !== null ? (
-          <EmptyPlaceholder icon="warning" title="Could not list the folder" subtitle={error} actionTitle="Try again" onAction={() => void load(listing?.path ?? pathField)} />
-        ) : listing ? (
-          <div className={styles.list} role="listbox" aria-label="Folders">
-            {entries.length === 0 ? <p className={styles.noFolders}>No folders here.</p> : null}
-            {entries.map((entry) => (
-              <FolderRow key={entry.path} entry={entry} selected={selected?.path === entry.path} onSelect={() => setSelected(entry)} onOpen={() => void load(entry.path)} />
-            ))}
-            {loading ? (
-              <span className={styles.loadingOverlay}>
-                <BrailleSpinner size={11} />
-              </span>
-            ) : null}
-          </div>
-        ) : (
-          <div className={styles.connecting}>
-            <BrailleSpinner size={14} />
-            <span>{connecting ? `Connecting to ${hostDisplayName(host)}…` : 'Listing…'}</span>
-          </div>
-        )}
       </div>
     </Sheet>
   )
@@ -238,19 +242,19 @@ function FolderRow({ entry, selected, onSelect, onOpen }: { entry: FsEntry; sele
       onPointerLeave={() => setHovering(false)}
     >
       <span className={styles.folderIcon} aria-hidden="true">
-        <Icon name={selected ? 'folderFill' : 'folder'} size={12} />
+        <Icon name={selected ? 'folderOpen' : 'folder'} size={12} />
       </span>
-      <span className={styles.folderName}>{entry.name}</span>
+      <MiddleTruncate natural text={entry.name} className={styles.folderName} />
       {entry.is_git ? (
         <Tooltip content="A Git repository">
           <span className={styles.gitGlyph}>
-            <Icon name="branch" size={10} strokeWidth={2} />
+            <Icon name="branch" size={10} />
           </span>
         </Tooltip>
       ) : null}
       <span className={styles.footerSpacer} />
       <span className={[styles.chevron, hovering ? styles.chevronShown : ''].filter(Boolean).join(' ')} aria-hidden="true">
-        <Icon name="chevronRight" size={9} strokeWidth={2.5} />
+        <Icon name="chevronRight" size={9} />
       </span>
     </div>
   )

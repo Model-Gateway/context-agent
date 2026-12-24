@@ -6,8 +6,8 @@
 // question. The state lives in state/updater.ts.
 
 import { useRef } from 'react'
+import { AppButton } from '../../components/AppButton'
 import { BrailleSpinner } from '../../components/BrailleSpinner'
-import { Button } from '../../components/Button'
 import { Sheet } from '../../components/Sheet'
 import { MarkdownView } from '../../markdown/MarkdownView'
 import {
@@ -42,14 +42,14 @@ export function UpdateSheet() {
       width={480}
       initialFocus={primaryRef}
       footer={content.buttons.map((button, index) => (
-        <Button
+        <AppButton
           key={button.label}
           ref={index === content.buttons.length - 1 ? primaryRef : undefined}
-          variant={index === content.buttons.length - 1 && content.buttons.length > 1 ? 'prominent' : 'bordered'}
+          kind={index === content.buttons.length - 1 && content.buttons.length > 1 ? 'primary' : 'outline'}
           onClick={button.action}
         >
           {button.label}
-        </Button>
+        </AppButton>
       ))}
     >
       <div className={styles.body}>
@@ -82,7 +82,7 @@ interface SheetDescription {
   notes?: string | null
   /** In footer order; the last is the default (prominent) button. */
   buttons: SheetButton[]
-  /** Esc and the backdrop; closes the sheet by default. */
+  /** Esc; closes the sheet by default. */
   onClose?: () => void
 }
 

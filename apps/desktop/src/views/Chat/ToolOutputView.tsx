@@ -3,7 +3,6 @@
 // is FullOutputSheet.tsx.
 
 import { useMemo, useState } from 'react'
-import { BrailleSpinner } from '../../components/BrailleSpinner'
 import { Chip } from '../../components/Chip'
 import { CopyButton } from '../../components/CopyButton'
 import { capLines, LineList } from '../../components/LineList'
@@ -13,6 +12,7 @@ import { jsonArray, jsonObject, jsonPrettyPrinted, jsonString, type JSONValue } 
 import { lineHighlighter, type Language } from '../../markdown/highlighter'
 import { pathArgument, rowLabel } from '../../models/toolMetadata'
 import { TranscriptFormat, toolOutputOmittedCharacters, type ToolCallItem } from '../../models/transcript'
+import { ActivitySpinner } from './ActivitySpinner'
 import { FullOutputSheet } from './FullOutputSheet'
 import styles from './ToolOutputView.module.css'
 
@@ -34,7 +34,7 @@ export interface ToolOutputViewProps {
 }
 
 /**
- * `ToolOutputView` of the macOS app: `codeBackground`, 14 px radius,
+ * `ToolOutputView` of the macOS app: `codeBackground`, 12 px radius,
  * *Arguments* | *Output* segments top-left with the format label, a
  * `CopyButton` top-right, capped monospace lines ("+ N more lines · Open
  * full output" opens `FullOutputSheet`), a truncation footer when the
@@ -117,7 +117,7 @@ export function ToolOutputView({ call }: ToolOutputViewProps) {
         <span className={patchPath !== null ? styles.spacerFixed : styles.spacer} />
         {call.status === 'running' ? (
           <span className={styles.running}>
-            <BrailleSpinner size={11} />
+            <ActivitySpinner size={11} />
             <span className={styles.runningLabel}>Running</span>
           </span>
         ) : call.durationMs !== null ? (

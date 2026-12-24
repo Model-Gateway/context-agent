@@ -1,11 +1,27 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from '../theme/icons'
+import { MiddleTruncate } from './MiddleTruncate'
 import { formatShortcut } from './platform'
-import { positionAnchored, positionAtPoint, prefersReducedMotion, restoreFocus, useOverlay, type Alignment, type Placement } from './overlays'
+import { positionAnchored, positionAtPoint, restoreFocus, useOverlay, type Alignment, type Placement } from './overlays'
+import { Tooltip } from './Tooltip'
 import styles from './Menu.module.css'
 
-/** One entry of a `Menu`: an action, a separator or a section header. */
+/** One line of a menu: something to do, a divider or a heading. */
 export type MenuItem =
   | {
       type?: 'item'
@@ -13,30 +29,45 @@ export type MenuItem =
       id?: string
       label: string
       icon?: IconName
-      /** Shown at the right, spelled for the platform ("mod+C"). */
+      /** The URL of a picture in place of `icon` (another app's icon). */
+      image?: string
+      /** The icon's colour, when it means something. */
+      tint?: string
+      /** A few quiet words after the label. They line up in a column when every item has some. */
+      note?: string
+      /** At the trailing edge, spelled for the platform ("mod+C"). */
       shortcut?: string
-      /** `role: .destructive`: rendered in `danger`. */
+      /** At the trailing edge as it is: another name for the action. */
+      hint?: string
+      /** Drawn in `danger`. */
       destructive?: boolean
       disabled?: boolean
-      /** A checkmark before the label (the current choice). */
+      /** A checkmark at the trailing edge (the current choice). */
       checked?: boolean
-      /** The item's `.help` text: a native tooltip, shown on disabled items too. */
+      /** The item's tooltip; on a disabled item, why it is off. */
       help?: string
       onSelect: () => void
     }
   | { type: 'separator'; id?: string }
   | { type: 'header'; label: string; id?: string }
 
+/** Lines of a menu; what a condition leaves out may be false, null or undefined. */
+export type MenuItems = ReadonlyArray<MenuItem | false | null | undefined>
+
+type Action = Extract<MenuItem, { onSelect: () => void }>
+
 export interface MenuProps {
   open: boolean
   onClose: () => void
-  items: MenuItem[]
-  /** A dropdown hangs off this element… */
+  items: MenuItems
+  /** Opens beside this control… */
   anchorRef?: RefObject<HTMLElement | null>
-  /** …or a context menu opens at this point (viewport coordinates). */
+  /** …or at this point (viewport coordinates). */
   position?: { x: number; y: number } | null
+  /** `above` for controls low in the window; the other side where that fits better. */
   placement?: Placement
   align?: Alignment
+  /** At least this wide; 220 by default. */
   minWidth?: number
   'aria-label'?: string
   className?: string
@@ -48,7 +79,12 @@ interface Box {
   maxHeight: number
 }
 
-function isAction(item: MenuItem): item is Extract<MenuItem, { onSelect: () => void }> {
+const GAP = 6
+const MARGIN = 6
+const MAX_WIDTH = 460
+const MAX_HEIGHT = 520
+
+function isAction(item: MenuItem): item is Action {
   return item.type === undefined || item.type === 'item'
 }
 
@@ -58,202 +94,351 @@ function itemKey(item: MenuItem, index: number): string {
   return `${item.type ?? 'item'}-${item.label}-${index}`
 }
 
+/** Conditions around items can leave separators at the ends or in pairs. Nothing to do means no menu. */
+function tidyMenu(items: MenuItems): MenuItem[] {
+  const result: MenuItem[] = []
+  for (const item of items) {
+    if (!item) continue
+    const last = result.at(-1)
+    if (item.type === 'separator' && (!last || last.type === 'separator')) continue
+    result.push(item)
+  }
+  if (result.at(-1)?.type === 'separator') result.pop()
+  return result.some(isAction) ? result : []
+}
+
 /**
- * The macOS `Menu` / `.contextMenu`: a floating list of actions with icon,
- * label, shortcut hint, destructive and disabled states, separators and
- * section headers; no submenus. Opens as a dropdown under `anchorRef` or
- * as a context menu at `position`. Arrow keys move, Enter / Space select,
- * type-ahead jumps, Esc closes.
+ * The app's drawn menu (Components/Menu.swift): the card and its lines, held
+ * open by the caller. `MenuButton`, `MenuPicker` and `ContextMenu` open one
+ * by themselves.
+ *
+ * ↑ ↓ move around the ends, Return and Space choose, a letter jumps to the
+ * next line that starts with it, Esc and Tab close, and a shortcut closes the
+ * menu and goes on to the window. The current choice is highlighted at first.
+ * A press elsewhere only closes the menu, as does resizing or leaving the window.
  */
-export function Menu({ open, onClose, items, anchorRef, position, placement = 'below', align = 'start', minWidth = 180, className, ...aria }: MenuProps) {
+export function Menu({ open, onClose, items, anchorRef, position, placement = 'below', align = 'start', minWidth = 220, className, ...aria }: MenuProps) {
+  const lines = useMemo(() => tidyMenu(items), [items])
+  const shown = open && lines.length > 0
   const panelRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const menuId = useId()
   const [box, setBox] = useState<Box | null>(null)
-  const [active, setActive] = useState<number>(-1)
-  const previousFocus = useRef<HTMLElement | null>(null)
-  const typeahead = useRef<{ text: string; at: number }>({ text: '', at: 0 })
+  const [active, setActive] = useState(-1)
+  const placed = box !== null
 
-  const anchors = anchorRef ? [anchorRef] : []
-  useOverlay({ open, ref: panelRef, anchors, onDismiss: onClose })
+  useOverlay({ open: shown, ref: panelRef, anchors: anchorRef ? [anchorRef] : [], onDismiss: onClose, menu: true })
 
-  const enabledIndices = items.map((item, index) => (isAction(item) && !item.disabled ? index : -1)).filter((index) => index >= 0)
+  const selectable = lines.flatMap((item, index) => (isAction(item) && !item.disabled ? [index] : []))
+  const actions = lines.filter(isAction)
+  const notesInColumn = actions.every((item) => item.note !== undefined)
 
-  const reposition = useCallback(() => {
-    const panel = panelRef.current
-    if (!panel) return
-    const size = { width: panel.offsetWidth, height: panel.offsetHeight }
-    let next: Box
-    if (position) {
-      const at = positionAtPoint(position, size)
-      next = { top: at.top, left: at.left, maxHeight: at.maxHeight }
-    } else if (anchorRef?.current) {
-      const at = positionAnchored(anchorRef.current.getBoundingClientRect(), size, placement, align, 4)
-      next = { top: at.top, left: at.left, maxHeight: at.maxHeight }
-    } else {
-      next = { top: 8, left: 8, maxHeight: window.innerHeight - 16 }
-    }
-    setBox((previous) => (previous && previous.top === next.top && previous.left === next.left && previous.maxHeight === next.maxHeight ? previous : next))
-  }, [anchorRef, position, placement, align])
+  // Nothing to show: say so, or the caller would think it open.
+  useEffect(() => {
+    if (open && !shown) onClose()
+  }, [open, shown, onClose])
 
   useLayoutEffect(() => {
-    if (!open) {
+    const panel = panelRef.current
+    const list = listRef.current
+    if (!shown || !panel || !list) {
       setBox(null)
       setActive(-1)
       return
     }
-    reposition()
-  }, [open, reposition, items])
-
-  useEffect(() => {
-    if (!open) return
-    previousFocus.current = (document.activeElement as HTMLElement | null) ?? null
-    const handle = requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true }))
-    const onChange = () => reposition()
-    window.addEventListener('resize', onChange)
-    window.addEventListener('scroll', onChange, true)
-    return () => {
-      cancelAnimationFrame(handle)
-      window.removeEventListener('resize', onChange)
-      window.removeEventListener('scroll', onChange, true)
-      const target = previousFocus.current
-      if (target && document.contains(target)) restoreFocus(target)
+    list.style.removeProperty('--label-width')
+    if (notesInColumn) {
+      const widths = Array.from(list.querySelectorAll(`.${styles.label}`), (label) => label.getBoundingClientRect().width)
+      list.style.setProperty('--label-width', `${Math.ceil(Math.max(0, ...widths))}px`)
     }
-  }, [open, reposition])
+    const size = { width: panel.offsetWidth, height: Math.min(list.scrollHeight + 2, MAX_HEIGHT) }
+    const anchor = anchorRef?.current?.getBoundingClientRect()
+    const at = position ? positionAtPoint(position, size, MARGIN) : anchor ? positionAnchored(anchor, size, placement, align, GAP, MARGIN) : { top: MARGIN, left: MARGIN, maxHeight: window.innerHeight - 2 * MARGIN }
+    setBox((previous) => (previous && previous.top === at.top && previous.left === at.left && previous.maxHeight === at.maxHeight ? previous : { top: at.top, left: at.left, maxHeight: at.maxHeight }))
+  }, [shown, lines, notesInColumn, anchorRef, position, placement, align])
 
-  // Keyboard navigation keeps the active item in view in a long menu.
+  // The keyboard is the menu's from the moment it stands in its place.
+  useLayoutEffect(() => {
+    if (!shown || !placed) return
+    const panel = panelRef.current
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panel?.focus({ preventScroll: true })
+    return () => {
+      // Unless the chosen action has moved the focus already.
+      const current = document.activeElement
+      const free = current === null || current === document.body || panel?.contains(current)
+      if (free && previous && document.contains(previous)) restoreFocus(previous)
+    }
+  }, [shown, placed])
+
+  const reveal = useCallback((index: number) => {
+    setActive(index)
+    listRef.current?.querySelector(`[data-menu-index="${index}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  // The current choice, once the menu is up.
+  const current = lines.findIndex((item) => isAction(item) && item.checked === true && !item.disabled)
+  const currentRef = useRef(current)
+  useLayoutEffect(() => {
+    currentRef.current = current
+  })
+  useLayoutEffect(() => {
+    if (shown && placed && currentRef.current >= 0) reveal(currentRef.current)
+  }, [shown, placed, reveal])
+
+  const closeRef = useRef(onClose)
+  useLayoutEffect(() => {
+    closeRef.current = onClose
+  })
   useEffect(() => {
-    if (!open || active < 0) return
-    panelRef.current?.querySelector<HTMLElement>(`[data-menu-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [open, active])
+    if (!shown) return
+    const close = () => closeRef.current()
+    // What lies under the menu stays where it is.
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.target instanceof Node && panelRef.current?.contains(event.target))) event.preventDefault()
+    }
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false })
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('wheel', onWheel, true)
+    }
+  }, [shown])
 
-  const select = (index: number) => {
-    const item = items[index]
+  const choose = (index: number) => {
+    const item = lines[index]
     if (!item || !isAction(item) || item.disabled) return
     onClose()
     item.onSelect()
   }
 
-  const move = (delta: number) => {
-    if (enabledIndices.length === 0) return
-    const current = enabledIndices.indexOf(active)
-    const next = current < 0 ? (delta > 0 ? 0 : enabledIndices.length - 1) : (current + delta + enabledIndices.length) % enabledIndices.length
-    setActive(enabledIndices[next] ?? -1)
+  const move = (step: 1 | -1) => {
+    if (selectable.length === 0) return
+    const at = selectable.indexOf(active)
+    const next = at < 0 ? (step > 0 ? 0 : selectable.length - 1) : (at + step + selectable.length) % selectable.length
+    reveal(selectable[next] ?? -1)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)) return
+    if (event.metaKey || event.ctrlKey) {
+      onClose()
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
     switch (event.key) {
       case 'ArrowDown':
-        event.preventDefault()
-        move(1)
-        return
+        return move(1)
       case 'ArrowUp':
-        event.preventDefault()
-        move(-1)
-        return
+        return move(-1)
       case 'Home':
-        event.preventDefault()
-        setActive(enabledIndices[0] ?? -1)
-        return
+        return reveal(selectable[0] ?? -1)
       case 'End':
-        event.preventDefault()
-        setActive(enabledIndices[enabledIndices.length - 1] ?? -1)
-        return
+        return reveal(selectable.at(-1) ?? -1)
       case 'Enter':
       case ' ':
-        event.preventDefault()
-        event.stopPropagation()
-        if (active >= 0) select(active)
-        return
+        return choose(active)
       case 'Tab':
-        event.preventDefault()
-        onClose()
-        return
       case 'Escape':
-        // Handled by the overlay stack (document capture); never reaches the composer.
-        event.stopPropagation()
-        return
-      default:
-        break
+        return onClose()
     }
-    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      const now = Date.now()
-      const text = (now - typeahead.current.at < 600 ? typeahead.current.text : '') + event.key.toLowerCase()
-      typeahead.current = { text, at: now }
-      const match = enabledIndices.find((index) => {
-        const item = items[index]
-        return item && isAction(item) && item.label.toLowerCase().startsWith(text)
-      })
-      if (match !== undefined) setActive(match)
-    }
+    if (event.key.length !== 1) return
+    const letter = event.key.toLowerCase()
+    const matches = selectable.filter((index) => {
+      const item = lines[index]
+      return item !== undefined && isAction(item) && item.label.toLowerCase().startsWith(letter)
+    })
+    const next = matches.find((index) => index > active) ?? matches[0]
+    if (next !== undefined) reveal(next)
   }
 
-  if (!open) return null
+  /** Follows real moves of the pointer: lines scrolled under it by the keyboard do not count. */
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.movementX === 0 && event.movementY === 0) return
+    const row = event.target instanceof Element ? event.target.closest('[data-menu-index]') : null
+    const index = row ? Number(row.getAttribute('data-menu-index')) : -1
+    setActive(selectable.includes(index) ? index : -1)
+  }
+
+  if (!shown) return null
 
   const style: CSSProperties = {
-    top: box?.top ?? -9999,
-    left: box?.left ?? -9999,
-    maxHeight: box?.maxHeight,
+    top: box?.top ?? 0,
+    left: box?.left ?? 0,
     minWidth,
-    visibility: box ? 'visible' : 'hidden',
+    maxWidth: `min(${Math.max(minWidth, MAX_WIDTH)}px, calc(100vw - ${2 * MARGIN}px))`,
+    maxHeight: Math.min(box?.maxHeight ?? MAX_HEIGHT, MAX_HEIGHT),
+    visibility: box ? undefined : 'hidden',
   }
-  const hasChecks = items.some((item) => isAction(item) && item.checked)
 
   return createPortal(
     <div
       ref={panelRef}
       role="menu"
-      aria-label={aria['aria-label']}
+      aria-label={aria['aria-label'] ?? 'Menu'}
       aria-activedescendant={active >= 0 ? `${menuId}-${active}` : undefined}
       tabIndex={-1}
-      className={[styles.menu, box && !prefersReducedMotion() ? styles.enter : '', className ?? ''].filter(Boolean).join(' ')}
+      className={[styles.menu, className ?? ''].filter(Boolean).join(' ')}
       style={style}
       onKeyDown={onKeyDown}
+      onPointerMove={onPointerMove}
       onPointerLeave={() => setActive(-1)}
+      // A portal's events also reach the React ancestors of the menu (the row it was opened from).
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
     >
-      {items.map((item, index) => {
-        const key = itemKey(item, index)
-        if (item.type === 'separator') return <div key={key} role="separator" className={styles.separator} />
-        if (item.type === 'header') {
+      <div ref={listRef} className={styles.list}>
+        {lines.map((item, index) => {
+          const key = itemKey(item, index)
+          if (item.type === 'separator') return <div key={key} role="separator" className={styles.separator} />
+          if (item.type === 'header') {
+            return (
+              <div key={key} role="presentation" className={styles.header}>
+                {item.label}
+              </div>
+            )
+          }
+          const hint = item.shortcut ? formatShortcut(item.shortcut) : item.hint
           return (
-            <div key={key} role="presentation" className={styles.header}>
-              {item.label}
+            <div
+              key={key}
+              role={item.checked !== undefined ? 'menuitemradio' : 'menuitem'}
+              id={`${menuId}-${index}`}
+              data-menu-index={index}
+              aria-label={item.note ? `${item.label}: ${item.note}` : item.label}
+              aria-disabled={item.disabled || undefined}
+              aria-checked={item.checked}
+              title={item.help}
+              className={[styles.item, index === active ? styles.active : '', item.destructive ? styles.destructive : '', item.disabled ? styles.disabled : ''].filter(Boolean).join(' ')}
+              onClick={() => choose(index)}
+            >
+              {item.image ? (
+                <img src={item.image} alt="" className={styles.image} />
+              ) : item.icon ? (
+                <span className={styles.icon} style={item.tint && !item.destructive ? { color: item.tint } : undefined}>
+                  <Icon name={item.icon} size={11.5} />
+                </span>
+              ) : null}
+              <span className={styles.label}>
+                <MiddleTruncate text={item.label} natural />
+              </span>
+              {item.note ? <span className={notesInColumn ? styles.noteInColumn : styles.note}>{item.note}</span> : null}
+              <span className={styles.space} />
+              {hint ? <span className={styles.hint}>{hint}</span> : null}
+              {item.checked ? <Icon name="checkmark" size={11} className={styles.check} /> : null}
             </div>
           )
-        }
-        const classes = [
-          styles.item,
-          index === active ? styles.active : '',
-          item.destructive ? styles.destructive : '',
-          item.disabled ? styles.disabled : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-        return (
-          <div
-            key={key}
-            role={item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
-            id={`${menuId}-${index}`}
-            data-menu-index={index}
-            aria-disabled={item.disabled || undefined}
-            aria-checked={item.checked}
-            title={item.help}
-            className={classes}
-            onPointerEnter={() => setActive(item.disabled ? -1 : index)}
-            onClick={(event) => {
-              event.preventDefault()
-              select(index)
-            }}
-          >
-            {hasChecks ? (
-              <span className={styles.check}>{item.checked ? <Icon name="copied" size={12} strokeWidth={2.5} /> : null}</span>
-            ) : null}
-            {item.icon ? <Icon name={item.icon} size={14} strokeWidth={2} className={styles.icon} /> : null}
-            <span className={styles.label}>{item.label}</span>
-            {item.shortcut ? <span className={styles.shortcut}>{formatShortcut(item.shortcut)}</span> : null}
-          </div>
-        )
-      })}
+        })}
+      </div>
     </div>,
     document.body,
+  )
+}
+
+export interface MenuButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick'> {
+  /** The lines, or a function that makes them when the menu opens. */
+  items: MenuItems | (() => MenuItems)
+  /** `above` for controls low in the window. */
+  placement?: Placement
+  align?: Alignment
+  /** At least this wide; 220 by default. */
+  minWidth?: number
+  /** The button's tooltip. */
+  help?: ReactNode
+  /** The drawn control; the button itself has no look but fades while pressed. */
+  children: ReactNode
+}
+
+/** A button that opens a menu under itself, or above where that fits better. */
+export function MenuButton({ items, placement, align, minWidth, help, className, children, ...rest }: MenuButtonProps) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [lines, setLines] = useState<MenuItems | null>(null)
+  const close = useCallback(() => setLines(null), [])
+  const button = (
+    <button
+      ref={ref}
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={lines !== null}
+      {...rest}
+      className={[styles.button, className ?? ''].filter(Boolean).join(' ')}
+      onClick={() => setLines((open) => (open ? null : typeof items === 'function' ? items() : items))}
+    >
+      {children}
+    </button>
+  )
+  return (
+    <>
+      {help ? (
+        <Tooltip content={help} disabled={lines !== null}>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
+      <Menu open={lines !== null} onClose={close} items={lines ?? NO_ITEMS} anchorRef={ref} placement={placement} align={align} minWidth={minWidth} aria-label={rest['aria-label']} />
+    </>
+  )
+}
+
+const NO_ITEMS: MenuItems = []
+
+export interface MenuPickerOption<T> {
+  value: T
+  label: string
+  /** The URL of a 14 px picture. */
+  image?: string
+}
+
+export interface MenuPickerProps<T> {
+  /** What is being picked, for assistive technology. */
+  label: string
+  value: T
+  options: ReadonlyArray<MenuPickerOption<T>>
+  onChange: (value: T) => void
+  /** Shown while the value is none of the options. */
+  placeholder?: string
+  /** Lines under the options, after a separator. */
+  more?: MenuItems | (() => MenuItems)
+  disabled?: boolean
+  className?: string
+  style?: CSSProperties
+}
+
+/** A menu that picks one of a few values, drawn as a control as wide as its container. */
+export function MenuPicker<T>({ label, value, options, onChange, placeholder = 'Choose…', more, disabled, className, style }: MenuPickerProps<T>) {
+  const current = options.find((option) => option.value === value)
+  const title = current?.label ?? placeholder
+  return (
+    <MenuButton
+      aria-label={`${label}, ${title}`}
+      disabled={disabled}
+      className={[styles.picker, className ?? ''].filter(Boolean).join(' ')}
+      style={style}
+      items={() => [
+        ...options.map((option, index) => ({
+          id: `option-${index}`,
+          label: option.label,
+          image: option.image,
+          checked: option.value === value,
+          onSelect: () => onChange(option.value),
+        })),
+        { type: 'separator' },
+        ...((typeof more === 'function' ? more() : more) ?? []),
+      ]}
+    >
+      {current?.image ? <img src={current.image} alt="" className={styles.pickerImage} /> : null}
+      <MiddleTruncate text={title} className={styles.pickerTitle} />
+      <Icon name="chevronDown" size={10} className={styles.pickerChevron} />
+    </MenuButton>
   )
 }

@@ -4,7 +4,9 @@ import { EmptyPlaceholder } from '../../components/EmptyPlaceholder'
 import { IconButton } from '../../components/IconButton'
 import { Tooltip } from '../../components/Tooltip'
 import { prefersReducedMotion } from '../../components/overlays'
-import { useApp, useSelectedProject } from '../../state/app'
+import { useApp } from '../../state/app'
+import type { ProjectState } from '../../state/project'
+import { selectedProject } from '../../state/selectors'
 import { useTerminalSession, useTerminalWorkspace, type TerminalSession, type TerminalWorkspace, type TerminalWorkspaceSnapshot } from '../../state/terminal'
 import { Icon } from '../../theme/icons'
 import { MiddleText } from './MiddleText'
@@ -24,7 +26,7 @@ const TerminalHost = lazy(() => import('./TerminalHost').then((module) => ({ def
  * programs, and a shell that exits closes its tab.
  */
 export function TerminalTab() {
-  const project = useSelectedProject()
+  const project = useApp(selectedProject)
   if (!project) return <EmptyPlaceholder icon="terminal" title="No project open" subtitle="Open a project to get a shell in its root." />
   return <TerminalPane key={project.id} workspace={useApp.getState().terminals(project)} />
 }
@@ -57,6 +59,87 @@ function TerminalPane({ workspace }: { workspace: TerminalWorkspace }) {
         />
       )}
     </div>
+  )
+}
+
+// MARK: - Under the editor
+
+/** When the editor's terminal was last switched on: entering the editor with it open leaves the keyboard where it is. */
+let editorTerminalOpenedAt = -Infinity
+useApp.subscribe((state, previous) => {
+  if (state.editorTerminalVisible && !previous.editorTerminalVisible) editorTerminalOpenedAt = performance.now()
+})
+const JUST_OPENED_MS = 1000
+
+/**
+ * The terminal under the open file (`EditorTerminalPanel`): the same shells as
+ * the Inspector Terminal tab, under a header that names them. The last shell
+ * to exit closes the pane.
+ */
+export function EditorTerminalPanel({ project }: { project: ProjectState }) {
+  return <EditorTerminal key={project.id} workspace={useApp.getState().terminals(project)} />
+}
+
+function EditorTerminal({ workspace }: { workspace: TerminalWorkspace }) {
+  const snapshot = useTerminalWorkspace(workspace)
+  const [takesFocus] = useState(() => performance.now() - editorTerminalOpenedAt < JUST_OPENED_MS)
+  const hide = () => useApp.getState().setEditorTerminalVisible(false)
+
+  useEffect(() => {
+    workspace.startIfNeeded()
+    let started = workspace.sessions.length > 0
+    return workspace.subscribe(() => {
+      const any = workspace.sessions.length > 0
+      if (started && !any) useApp.getState().setEditorTerminalVisible(false)
+      started = any
+    })
+  }, [workspace])
+
+  const sessions = snapshot?.sessions ?? []
+  const selected = snapshot?.selected ?? null
+  return (
+    <section className={styles.pane} aria-label="Terminal">
+      <div className={styles.panelHeader}>
+        <h3 className={styles.panelTitle}>Terminal</h3>
+        <div className={styles.names}>
+          {sessions.map((session) => (
+            <TerminalName
+              key={session.id}
+              session={session}
+              selected={sessions.length > 1 && session.id === selected?.id}
+              onSelect={() => workspace.select(session.id)}
+              onClose={() => workspace.close(session)}
+            />
+          ))}
+        </div>
+        <div className={styles.panelButtons}>
+          <IconButton icon="newChat" label="New terminal" size={11.5} onClick={() => workspace.newSession()} />
+          <IconButton icon="close" label="Hide terminal" size={11.5} onClick={hide} />
+        </div>
+      </div>
+      {selected ? (
+        <div className={cx(styles.hostFrame, styles.panelHost)}>
+          <Suspense fallback={<div className={styles.host} aria-busy="true" />}>
+            <TerminalHost session={selected} workspace={workspace} takesFocusOnAppear={takesFocus} />
+          </Suspense>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** A shell's name in the header; a click shows it when there are several. */
+function TerminalName({ session, selected, onSelect, onClose }: { session: TerminalSession; selected: boolean; onSelect: () => void; onClose: () => void }) {
+  const state = useTerminalSession(session)
+  const title = state?.displayTitle ?? session.displayTitle
+  return (
+    <ContextMenu items={[{ label: 'Close terminal', icon: 'close', onSelect: onClose }]}>
+      <Tooltip content={state?.currentDirectory ?? title}>
+        <button type="button" className={cx(styles.name, selected && styles.nameSelected)} aria-pressed={selected} onClick={onSelect}>
+          <MiddleText text={title} maxWidth={180} />
+        </button>
+      </Tooltip>
+    </ContextMenu>
   )
 }
 
@@ -99,7 +182,7 @@ function TerminalTabStrip({ workspace, snapshot }: { workspace: TerminalWorkspac
             />
           ))}
         </div>
-        <IconButton ref={newButtonRef} icon="newChat" label="New terminal" size={12} className={styles.newButton} onClick={newTerminal} />
+        <IconButton ref={newButtonRef} icon="newChat" label="New terminal" size={12} onClick={newTerminal} />
       </div>
     </div>
   )
@@ -139,7 +222,7 @@ function TerminalTabChip({ session, selected, onSelect, onClose }: { session: Te
   }
 
   return (
-    <ContextMenu items={[{ label: 'Close Terminal', onSelect: close }]}>
+    <ContextMenu items={[{ label: 'Close terminal', icon: 'close', onSelect: close }]}>
       <Tooltip content={help} disabled={overClose}>
         <div
           role="tab"
@@ -151,7 +234,7 @@ function TerminalTabChip({ session, selected, onSelect, onClose }: { session: Te
           onClick={onSelect}
           onKeyDown={onKeyDown}
         >
-          <Icon name="terminal" size={10} strokeWidth={2} className={styles.chipIcon} />
+          <Icon name="terminal" size={10} className={styles.chipIcon} />
           <MiddleText text={title} maxWidth={140} className={styles.chipTitle} />
           <Tooltip content="Close terminal">
             <button
@@ -165,7 +248,7 @@ function TerminalTabChip({ session, selected, onSelect, onClose }: { session: Te
                 close()
               }}
             >
-              <Icon name="close" size={8} strokeWidth={3} />
+              <Icon name="close" size={8} />
             </button>
           </Tooltip>
         </div>

@@ -39,8 +39,6 @@
 
 /* The "+" that replaces the dot on hover (the row opens the picker). */
 .plus {
-  display: inline-flex;
-  align-items: center;
   flex: 0 0 auto;
   color: var(--text-tertiary);
 }

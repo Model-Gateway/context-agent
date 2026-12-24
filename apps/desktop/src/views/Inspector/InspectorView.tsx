@@ -24,11 +24,10 @@ const LEAVE_FALLBACK_MS = 600
 
 /**
  * Port of `InspectorView` (Views/Inspector/InspectorView.swift): the right
- * pane. A 52 px header with the icon tab switcher (its selection card slides
+ * pane. A 48 px header with the icon tab switcher (its selection card slides
  * to the new tab) and the close button, over the selected tab: *Run* (the
- * Backend card, the selected chat's task, context stats, the project's
- * changes and counters), *Files* (the project tree), *Terminal* (shells in
- * the project root), *Agents* (one tab per sub-agent of the chat) and
+ * model, the selected chat's context, the project's changes and the current
+ * run), *Files* (the project tree), *Terminal* (shells in the project root), *Agents* (one tab per sub-agent of the chat) and
  * *Browser* (the project's page, which the agent drives without the
  * Inspector switching to it). The tab content slides with the switcher:
  * Run from the leading edge, Browser from the trailing edge, the others
@@ -66,7 +65,7 @@ export function InspectorView() {
       <div className={styles.header}>
         <InspectorTabs selected={tab} />
         <div className={styles.spacer} />
-        <IconButton icon="close" label="Hide inspector" size={12} className={styles.closeButton} onClick={() => useApp.getState().setInspectorVisible(false)} />
+        <IconButton icon="close" label="Hide inspector" size={17} onClick={() => useApp.getState().setInspectorVisible(false)} />
       </div>
       <div className={styles.content}>
         {panes.map((pane) => (
@@ -148,8 +147,7 @@ function InspectorTabButton({ tab, selected, busy }: { tab: InspectorTab; select
         className={cx(styles.tabButton, selected && styles.selected)}
         onClick={() => useApp.getState().setInspectorTab(tab)}
       >
-        {/* SF Symbols at 13 pt draw ~15 pt wide glyphs; the Icon's optical size lands there at 13.5. */}
-        <Icon name={inspectorTabIcon(tab)} size={13.5} strokeWidth={selected ? 2.25 : 1.75} className={styles.tabIcon} />
+        <Icon name={inspectorTabIcon(tab)} size={11.5} className={styles.tabIcon} />
         <span className={cx(styles.busyDot, marked && styles.busyDotShown)} aria-hidden="true" />
       </button>
     </Tooltip>

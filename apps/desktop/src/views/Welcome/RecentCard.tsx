@@ -76,7 +76,7 @@ function indexingLabel(fraction: number | null): string {
  * "Opening…", "Indexing 42%", "Open" or "Missing", and while the project
  * opens and builds its index a progress ring takes the folder's place; the
  * context menu has Open, Pin / Unpin, Reveal in Finder (local folders),
- * Copy Path and Remove from Recents.
+ * Copy path and Remove from recents.
  */
 export const RecentCard = memo(function RecentCard({ recent, isOpen }: RecentCardProps) {
   const key = recentProjectId(recent)
@@ -121,19 +121,19 @@ export const RecentCard = memo(function RecentCard({ recent, isOpen }: RecentCar
 
   const menu = (): MenuItem[] => {
     const items: MenuItem[] = [
-      { label: 'Open', disabled: !canOpen, onSelect: () => void useApp.getState().openRecent(recent) },
-      { label: recent.pinned ? 'Unpin' : 'Pin', disabled: !isRemembered, onSelect: () => RecentProjects.togglePin(recent.path, recent.hostId) },
+      { label: 'Open', icon: 'folder', disabled: !canOpen, onSelect: () => void useApp.getState().openRecent(recent) },
+      { label: recent.pinned ? 'Unpin' : 'Pin', icon: 'pin', disabled: !isRemembered, onSelect: () => RecentProjects.togglePin(recent.path, recent.hostId) },
     ]
-    if (!isRemote) items.push({ label: revealLabel, disabled: !exists, onSelect: () => revealFolder(recent.path) })
+    if (!isRemote) items.push({ label: revealLabel, icon: 'reveal', disabled: !exists, onSelect: () => revealFolder(recent.path) })
     items.push(
-      { label: 'Copy Path', onSelect: () => useApp.getState().copyToPasteboard(recent.path) },
+      { label: 'Copy path', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(recent.path) },
       { type: 'separator' },
-      { label: 'Remove from Recents', destructive: true, disabled: !isRemembered, onSelect: () => RecentProjects.removeRecent(recent) },
+      { label: 'Remove from recents', icon: 'close', destructive: true, disabled: !isRemembered, onSelect: () => RecentProjects.removeRecent(recent) },
     )
     return items
   }
 
-  const hostLabel = isRemote ? (recent.hostName ?? 'remote host') : null
+  const hostLabel = isRemote ? (recent.hostName ?? 'SSH') : null
   const status = (isOpening ? ', opening' : indexing ? `, ${indexingLabel(indexFraction).toLowerCase()}` : isOpen ? ', open' : '') + (hostLabel === null ? '' : `, on ${hostLabel}`)
   const active = hovering && canOpen
   const showRemove = hovering && isRemembered
@@ -162,17 +162,10 @@ export const RecentCard = memo(function RecentCard({ recent, isOpen }: RecentCar
                 <ProgressRing fraction={isOpening ? null : (indexFraction ?? null)} />
               </span>
             ) : (
-              <Icon name={isRemote ? 'remoteHost' : 'folder'} size={15} strokeWidth={1.85} className={[styles.folder, exists ? '' : styles.missingFolder].filter(Boolean).join(' ')} />
+              <Icon name={isRemote ? 'remoteProject' : 'folder'} size={15} className={[styles.folder, exists ? '' : styles.missingFolder].filter(Boolean).join(' ')} />
             )}
             <MiddleTruncate text={recent.name} className={styles.name} />
-            {hostLabel !== null ? (
-              <span className={styles.hostChip} onPointerEnter={() => setOverControl(true)} onPointerLeave={() => setOverControl(false)}>
-                <Tooltip content={`On the remote host ${hostLabel}`}>
-                  <Chip icon="remoteHost">{hostLabel}</Chip>
-                </Tooltip>
-              </span>
-            ) : null}
-            {recent.pinned ? <Icon name="pinned" size={10} strokeWidth={2} className={styles.pin} aria-label="Pinned" /> : null}
+            {recent.pinned ? <Icon name="pinned" size={10} className={styles.pin} aria-label="Pinned" /> : null}
             {/* Always laid out, shown on hover and held to the row's 20 px, so hovering never resizes the card. */}
             <span
               className={[styles.remove, showRemove ? styles.visible : ''].filter(Boolean).join(' ')}
@@ -195,6 +188,14 @@ export const RecentCard = memo(function RecentCard({ recent, isOpen }: RecentCar
               <Chip variant="tinted" tint="var(--success)">
                 Open
               </Chip>
+            ) : hostLabel !== null ? (
+              <span className={styles.chipSlot} onPointerEnter={() => setOverControl(true)} onPointerLeave={() => setOverControl(false)}>
+                <Tooltip content="On a remote host">
+                  <Chip variant="tinted" tint="var(--accent)">
+                    {hostLabel}
+                  </Chip>
+                </Tooltip>
+              </span>
             ) : !exists ? (
               <span className={styles.chipSlot} onPointerEnter={() => setOverControl(true)} onPointerLeave={() => setOverControl(false)}>
                 <Tooltip content="The folder no longer exists at this path">

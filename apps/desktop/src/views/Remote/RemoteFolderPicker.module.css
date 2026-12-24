@@ -1,15 +1,18 @@
 /* RemoteFolderPicker.swift: 620 × 520 — header (title + host picker, path row), the folder list, the footer. */
 
-.sheet {
-  --picker-height: 520px;
+.layout {
+  display: flex;
+  flex-direction: column;
+  height: min(520px, calc(100vh - 48px));
 }
 
 /* VStack(alignment .leading, spacing 10) · padding 16. */
 .header {
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   gap: 10px;
-  padding: 2px 0 12px;
+  padding: 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -41,9 +44,9 @@
   min-width: 0;
 }
 
-/* The parent-folder button draws the send glyph (an up arrow). */
-.pathRow > :first-child {
-  flex: 0 0 auto;
+.hostPicker {
+  flex: 0 0 200px;
+  width: 200px;
 }
 
 .pathField {
@@ -68,14 +71,13 @@
   opacity: 0.5;
 }
 
-/* The folder list: `LazyVStack(spacing 0)` in a scroll view, 320 px tall so the sheet keeps its height. */
+/* The folder list: `LazyVStack(spacing 0)` in a scroll view, the height the bars leave. */
 .content {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 340px;
+  flex: 1 1 auto;
   min-height: 0;
-  margin: 0 -4px;
 }
 
 .content > * {
@@ -150,9 +152,6 @@
 
 .folderName {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--font-size-secondary);
 }
 
@@ -179,6 +178,15 @@
 }
 
 /* Footer: the path (mono, middle-truncated), the git chip, Cancel, Open. */
+.footer {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 14px;
+  border-top: 1px solid var(--border);
+}
+
 .footerPath {
   display: inline-flex;
   align-items: center;
@@ -189,9 +197,6 @@
 
 .footerPathText {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
   color: var(--text-secondary);

@@ -1,0 +1,70 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+
+.probe {
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.name {
+  max-width: 100%;
+  height: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-primary);
+}
+
+.maker {
+  max-width: 100%;
+  height: 16px;
+  font-size: var(--font-size-caption);
+  line-height: 16px;
+  color: var(--text-tertiary);
+}
+
+.makerPlaceholder {
+  display: flex;
+  align-items: center;
+  height: 16px;
+}
+
+.about {
+  white-space: pre-wrap;
+}
+
+/* Rows are 24 px apart with 4 px of their own above and below. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+
+.valuePlaceholder {
+  margin: 4px 0;
+}

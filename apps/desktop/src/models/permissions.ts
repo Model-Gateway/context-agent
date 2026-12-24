@@ -13,6 +13,8 @@ export interface PermissionProfileOption {
   /** `systemImage`: a key of the `Icons` catalogue. */
   icon: IconName
   description: string
+  /** The same in a few words, for the menu. */
+  note: string
 }
 
 /// `AppState.approvalModeLabel(_:)`: "Ask" / "Auto" / "Bypass", else the
@@ -37,12 +39,14 @@ export const STANDARD_PERMISSION_PROFILES: readonly PermissionProfileOption[] = 
     title: approvalModeLabel('approval_required'),
     icon: 'approval',
     description: 'Asks for edits and commands.',
+    note: 'Before edits and commands',
   },
   {
     id: 'workspace_autonomous',
     title: approvalModeLabel('workspace_autonomous'),
     icon: 'permissionAuto',
     description: 'Asks for risky commands.',
+    note: 'Before risky commands',
   },
 ]
 
@@ -52,6 +56,7 @@ export const BYPASS_PERMISSION_PROFILE: PermissionProfileOption = {
   title: approvalModeLabel('bypass_permissions'),
   icon: 'permissionBypass',
   description: 'Never asks.',
+  note: 'Never asks',
 }
 
 /// `PermissionProfileOption.all`: every profile the app offers, as in the
@@ -63,7 +68,7 @@ export function permissionProfileOptions(current: string): PermissionProfileOpti
   if (ALL_PERMISSION_PROFILES.some((option) => option.id === current)) return [...ALL_PERMISSION_PROFILES]
   return [
     ...ALL_PERMISSION_PROFILES,
-    { id: current, title: approvalModeLabel(current), icon: 'approval', description: 'Set in config.toml.' },
+    { id: current, title: approvalModeLabel(current), icon: 'approval', description: 'Set in config.toml.', note: 'Set in config.toml' },
   ]
 }
 
