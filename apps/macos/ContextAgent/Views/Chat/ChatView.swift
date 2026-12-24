@@ -6,7 +6,8 @@ import AppKit
 // ⌘F find bar, the model-mismatch notice, the Retry / Continue action row and
 // the composer dock at the bottom.
 
-/// One chat session: transcript above, composer dock below.
+/// One chat session: the transcript fills the pane and the composer dock
+/// floats over its end.
 struct ChatView: View {
     var chat: ChatState
 
@@ -17,6 +18,8 @@ struct ChatView: View {
     @State private var findVisible = false
     @State private var findQuery = ""
     @State private var findCursor = 0
+    /// How much of the pane's bottom the dock covers.
+    @State private var dockHeight: CGFloat = 152
 
     init(chat: ChatState) {
         self.chat = chat
@@ -36,13 +39,17 @@ struct ChatView: View {
                     onClose: closeFind
                 )
             }
-            TranscriptPane(
-                chat: chat,
-                findQuery: findVisible ? trimmedQuery : "",
-                currentMatch: matches.isEmpty ? nil : matches[clampedCursor(matches.count)]
-            )
-            .id(chat.sessionId)
-            ComposerDock(chat: chat)
+            ZStack(alignment: .bottom) {
+                TranscriptPane(
+                    chat: chat,
+                    dockHeight: dockHeight,
+                    findQuery: findVisible ? trimmedQuery : "",
+                    currentMatch: matches.isEmpty ? nil : matches[clampedCursor(matches.count)]
+                )
+                .id(chat.sessionId)
+                ComposerDock(chat: chat)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+            }
         }
         .environment(\.fileReferences, fileReferences)
         .background(Theme.canvas)
@@ -313,6 +320,9 @@ struct LiveTurnView: View {
 
 private struct TranscriptPane: View {
     var chat: ChatState
+    /// The composer dock floats over this much of the pane's bottom; the
+    /// content ends with as much room, so the newest row stops above it.
+    var dockHeight: CGFloat
     var findQuery: String
     var currentMatch: FindMatch?
 
@@ -329,14 +339,16 @@ private struct TranscriptPane: View {
     /// The loaded rows' height plus one row spacing per row.
     @State private var rows = MeasuredRows()
 
-    init(chat: ChatState, findQuery: String, currentMatch: FindMatch?) {
+    init(chat: ChatState, dockHeight: CGFloat, findQuery: String, currentMatch: FindMatch?) {
         self.chat = chat
+        self.dockHeight = dockHeight
         self.findQuery = findQuery
         self.currentMatch = currentMatch
         _window = State(initialValue: TailWindow(count: TranscriptLayout(items: chat.transcript.items, isRunning: chat.status.isRunning).entries.count, page: 20, limit: 60))
     }
 
     private static let bottomId = "transcript-bottom"
+    private static let gapAboveDock: CGFloat = 22
 
     /// Unloaded messages, while the user scrolls to them: exchanges of
     /// varied shapes, 140 pt plus the space between.
@@ -402,13 +414,14 @@ private struct TranscriptPane: View {
                             ActionRow(chat: chat)
                                 .padding(.top, ChatMetrics.spacing)
                         }
+                        // Part of the bottom row, so that scrolling to it
+                        // brings the newest text above the dock.
                         Color.clear
-                            .frame(height: 1)
+                            .frame(height: dockHeight + Self.gapAboveDock)
                             .id(Self.bottomId)
                     }
                     .padding(.horizontal, ChatMetrics.margin(compact: isCompact))
                     .padding(.top, isCompact ? 16 : 28)
-                    .padding(.bottom, 14)
                     .frame(maxWidth: Theme.Metrics.contentMaxWidth + 2 * ChatMetrics.margin(compact: isCompact))
                     .frame(maxWidth: .infinity)
                     // Content growth (a card expanding in place, streamed
@@ -460,10 +473,10 @@ private struct TranscriptPane: View {
                         window.reveal(row, count: layout.entries.count)
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(34))
-                            proxy.scrollTo(id, anchor: .center)
+                            proxy.scrollTo(id, anchor: matchAnchor(outer.size.height))
                         }
                     } else {
-                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: matchAnchor(outer.size.height)) }
                     }
                 }
                 .onChange(of: outer.frame(in: .global)) { _, frame in
@@ -478,13 +491,18 @@ private struct TranscriptPane: View {
                 .overlay(alignment: .bottom) {
                     if !follow.atBottom {
                         JumpToLatestPill { scrollToBottom(proxy, animated: true, settle: true) }
-                            .padding(.bottom, 12)
+                            .padding(.bottom, dockHeight + 12)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: follow.atBottom)
             }
         }
+    }
+
+    /// The middle of what the dock leaves visible.
+    private func matchAnchor(_ height: CGFloat) -> UnitPoint {
+        UnitPoint(x: 0.5, y: height > dockHeight ? (height - dockHeight) / height / 2 : 0.5)
     }
 
     /// The row a find match is in.
@@ -769,7 +787,15 @@ private final class FollowState {
         guard !paneFrame.isEmpty, let window = event.window, let content = window.contentView else { return true }
         let local = content.convert(event.locationInWindow, from: nil)
         let point = CGPoint(x: local.x, y: content.isFlipped ? local.y : content.bounds.height - local.y)
-        return paneFrame.contains(point)
+        guard paneFrame.contains(point) else { return false }
+        // Over the composer, which floats on the pane, the wheel does not
+        // reach the transcript: the view there is outside its scroll view.
+        var view = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        while let current = view {
+            if current is NSScrollView, abs(current.frame.height - paneFrame.height) < 1, abs(current.frame.width - paneFrame.width) < 1 { return true }
+            view = current.superview
+        }
+        return false
     }
 }
 
@@ -993,6 +1019,8 @@ private struct JumpToLatestPill: View {
     var action: () -> Void
 
     var body: some View {
+        // Not a `Capsule`: its inner border draws stray lines at the ends.
+        let shape = RoundedRectangle(cornerRadius: 15, style: .circular)
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(icon: Icons.arrowDown)
@@ -1004,10 +1032,9 @@ private struct JumpToLatestPill: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            .floatingShadow()
-            .contentShape(Capsule())
+            .background { shape.fill(Theme.surface).floatingShadow() }
+            .overlay(shape.strokeBorder(Theme.borderStrong, lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Jump to latest")
@@ -1016,7 +1043,8 @@ private struct JumpToLatestPill: View {
 
 // MARK: - Composer dock
 
-/// The composer, centred under the transcript. The
+/// The composer, floating over the end of the transcript: text scrolls up to
+/// the card's own edge and on behind it. The
 /// "Queued · N" row is part of `ComposerView(chat:)` (V4), which renders it
 /// whenever `chat.queued` is non-empty, so it is not repeated here.
 private struct ComposerDock: View {
@@ -1034,10 +1062,14 @@ private struct ComposerDock: View {
             ComposerView(chat: chat)
         }
         .animation(.easeOut(duration: 0.18), value: chat.pendingQuestion?.requestId)
+        .padding(.bottom, isCompact ? 14 : 16)
+        .background {
+            // The text goes on behind the topmost card's corners, and shows
+            // neither between two cards nor under the last one.
+            Theme.canvas.padding(.top, Theme.Metrics.radiusLarge)
+        }
         .frame(maxWidth: Theme.Metrics.contentMaxWidth)
         .padding(.horizontal, ChatMetrics.margin(compact: isCompact))
-        .padding(.top, 8)
-        .padding(.bottom, isCompact ? 14 : 16)
         .frame(maxWidth: .infinity)
     }
 }

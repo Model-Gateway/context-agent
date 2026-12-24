@@ -48,9 +48,11 @@ private struct ChatComposer: View {
         VStack(alignment: .leading, spacing: 8) {
             if !chat.steering.isEmpty {
                 SteeringRow(chat: chat)
+                    .modifier(FloatingRow())
             }
             if !chat.queued.isEmpty {
                 QueueRow(chat: chat)
+                    .modifier(FloatingRow())
             }
             ComposerCard(project: project, chat: chat, text: $chat.draft, attachments: $chat.attachments)
         }
@@ -78,6 +80,19 @@ private struct DraftComposer: View {
     }
 }
 
+/// A row above a chat's composer: a small card of its own, as the
+/// transcript scrolls behind it.
+private struct FloatingRow: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Metrics.radius, style: .continuous)
+        content
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background { shape.fill(Theme.surface).floatingShadow() }
+            .overlay(shape.strokeBorder(Theme.borderStrong, lineWidth: 1))
+    }
+}
+
 // MARK: - The card
 
 private struct ComposerCard: View {
@@ -102,13 +117,22 @@ private struct ComposerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let hint = concurrentHint {
-                hintRow(hint)
+                if chat == nil {
+                    hintRow(hint)
+                } else {
+                    hintRow(hint).modifier(FloatingRow())
+                }
             }
             VStack(spacing: 0) {
                 card
                 ComposerStrip(project: project, isHome: chat == nil)
             }
-            .background(Theme.surfaceSunken, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusLarge, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: Theme.Metrics.radiusLarge, style: .continuous)
+                    .fill(Theme.surfaceSunken)
+                    // A chat's composer floats over its text.
+                    .shadow(color: .black.opacity(chat == nil ? 0 : 0.07), radius: 12, y: 2)
+            }
         }
         .onChange(of: appState.modelPickerVisible) { _, shown in
             // However the picker closed: a choice, Esc, a click elsewhere, ⌘⇧M.

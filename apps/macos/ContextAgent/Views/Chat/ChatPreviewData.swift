@@ -14,6 +14,8 @@ enum ChatPreviewData {
         case approval
         /// Sub-agents at work and questions for the user.
         case agents
+        /// A long answer with headings, lists and much **bold**.
+        case formatted
     }
 
     static func fill(_ chat: ChatState, with sample: Sample) {
@@ -29,6 +31,7 @@ enum ChatPreviewData {
         case .troubles: troubles(chat)
         case .approval: approval(chat)
         case .agents: agents(chat)
+        case .formatted: formatted(chat)
         }
     }
 
@@ -82,6 +85,47 @@ enum ChatPreviewData {
         chat.transcript.append(.user(UserTurn(text: "Return a Retry-After header too")))
         chat.status = .running(RunProgress(state: .investigating, step: 1, startedAt: Date()))
         chat.liveTools = ToolGroup(calls: [call("apply_patch", ["path": .string("services/api/app.py")], status: .running)])
+    }
+
+    private static func formatted(_ chat: ChatState) {
+        chat.transcript.append(.user(UserTurn(text: "Why can't I call the models?", messageId: 1)))
+        chat.transcript.append(group([call("execute_command", ["command": .string("python3 check_models.py")], "python3 check_models.py → exit 1", status: .failed, output: "Operation not allowed")]))
+        let answer = """
+        The models are **listed as available** in the account, but **invocation is blocked** with "Operation not allowed". This means:
+
+        ### The Problem
+
+        Your account can **see** the models in the catalogue (via `list_models`), but **cannot invoke** them. This is a **model access issue**.
+
+        There is a two-step process:
+
+        1. **Model visibility** — you have this (you can see 100 models)
+        2. **Model access** — you don't have this (can't actually use them)
+
+        ### Why This Happens
+
+        The service requires you to **explicitly request access** to each model family in the console before you can invoke them. This is separate from permissions: even with full admin rights, you can't invoke a model until you've clicked "Enable".
+
+        ## The **Fix**
+
+        You (or whoever owns the account) need to:
+
+        1. Go to **Console → Model access**
+        2. Click **"Manage model access"** or **"Enable specific models"**
+        3. Check the boxes for the models you want
+           - some have a **use-case form**
+        4. Click **"Save changes"**
+
+        #### Afterwards
+
+        For **most models**, access is usually **granted instantly**. For **the others** there may be a form to fill out, but approval is typically automatic.
+        """
+        chat.transcript.append(reply(answer))
+        chat.transcript.append(outcome(.completed))
+        chat.transcript.append(.user(UserTurn(text: "And then?")))
+        chat.transcript.append(reply(answer))
+        chat.transcript.append(outcome(.completed))
+        chat.status = .finished(.completed)
     }
 
     private static func troubles(_ chat: ChatState) {

@@ -87,10 +87,10 @@ extension MarkdownInline {
     /// relative links and bare `name.ext` words that resolve to a file).
     /// Memoized per project root: resolving references checks the disk, and
     /// rows re-render whenever they scroll back into view.
-    static func rendered(_ markdown: String, font: Font, files: FileReferenceContext?) -> RenderedInline {
-        guard let files else { return RenderedInline(text: Text(render(markdown, font: font)), paths: []) }
-        return renderedCache.value(for: RenderedKey(text: markdown, font: font, root: files.root)) {
-            uncachedRendered(markdown, font: font, files: files)
+    static func rendered(_ markdown: String, font: Font, strong: Font.Weight = .medium, files: FileReferenceContext?) -> RenderedInline {
+        guard let files else { return RenderedInline(text: Text(render(markdown, font: font, strong: strong)), paths: []) }
+        return renderedCache.value(for: RenderedKey(text: markdown, font: font, strong: strong, root: files.root)) {
+            uncachedRendered(markdown, font: font, strong: strong, files: files)
         }
     }
 
@@ -103,13 +103,14 @@ extension MarkdownInline {
     private struct RenderedKey: Hashable {
         var text: String
         var font: Font
+        var strong: Font.Weight
         var root: String
     }
 
     private static let renderedCache = RenderCache<RenderedKey, RenderedInline>(countLimit: 2048)
 
-    private static func uncachedRendered(_ markdown: String, font: Font, files: FileReferenceContext) -> RenderedInline {
-        let attributed = render(markdown, font: font)
+    private static func uncachedRendered(_ markdown: String, font: Font, strong: Font.Weight, files: FileReferenceContext) -> RenderedInline {
+        let attributed = render(markdown, font: font, strong: strong)
         let references = fileReferences(in: attributed, files: files)
         guard !references.isEmpty else { return RenderedInline(text: Text(attributed), paths: []) }
 

@@ -17,7 +17,7 @@ struct MarkdownView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             ForEach(blocks.indices, id: \.self) { index in
-                MarkdownBlockView(block: blocks[index])
+                MarkdownBlockView(block: blocks[index], isFirst: index == 0)
             }
         }
         .foregroundStyle(Theme.textPrimary)
@@ -27,20 +27,22 @@ struct MarkdownView: View {
 
 /// Inline markdown → `AttributedString` with the app's code and link styling.
 enum MarkdownInline {
-    /// `**strong**` runs are drawn in `font` at semibold rather than the
-    /// default bold, which reads too heavy beside 14 pt body text.
-    static func render(_ text: String, font: Font = Theme.Font.body) -> AttributedString {
-        renderCache.value(for: RenderKey(text: text, font: font)) { uncachedRender(text, font: font) }
+    /// `**strong**` runs are drawn in `font` at `strong`, medium rather than
+    /// the default bold: models mark a phrase in most sentences, and heavier
+    /// runs make the whole answer shout. A heading passes its own weight.
+    static func render(_ text: String, font: Font = Theme.Font.body, strong: Font.Weight = .medium) -> AttributedString {
+        renderCache.value(for: RenderKey(text: text, font: font, strong: strong)) { uncachedRender(text, font: font, strong: strong) }
     }
 
     private struct RenderKey: Hashable {
         var text: String
         var font: Font
+        var strong: Font.Weight
     }
 
     private static let renderCache = RenderCache<RenderKey, AttributedString>(countLimit: 2048)
 
-    private static func uncachedRender(_ text: String, font: Font) -> AttributedString {
+    private static func uncachedRender(_ text: String, font: Font, strong weight: Font.Weight) -> AttributedString {
         var result: AttributedString
         if let parsed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
             result = parsed
@@ -53,7 +55,7 @@ enum MarkdownInline {
                 result[range].font = Theme.Font.mono
                 result[range].backgroundColor = Theme.codeBackground
             } else if let intent, intent.contains(.stronglyEmphasized) {
-                let strong = font.weight(.semibold)
+                let strong = font.weight(weight)
                 result[range].font = intent.contains(.emphasized) ? strong.italic() : strong
                 result[range].inlinePresentationIntent = intent.subtracting([.stronglyEmphasized, .emphasized])
             }
@@ -70,12 +72,16 @@ enum MarkdownInline {
 
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    /// The first block of its text: a heading there needs no room above.
+    var isFirst = false
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            InlineText(text, font: headingFont(level))
-                .padding(.top, level <= 2 ? 8 : 5)
+            let style = headingStyle(level)
+            InlineText(text, font: .app(size: style.size, weight: style.weight), strong: style.weight)
+                .padding(.top, isFirst ? 0 : style.above)
+                .padding(.bottom, -3)
         case .paragraph(let text):
             InlineText(text, font: Theme.Font.body)
         case .bulletList(let items):
@@ -97,12 +103,14 @@ private struct MarkdownBlockView: View {
         }
     }
 
-    private func headingFont(_ level: Int) -> Font {
+    /// Close to the text in size: the room above a heading sets it apart,
+    /// and it sits nearer to what it introduces.
+    private func headingStyle(_ level: Int) -> (size: CGFloat, weight: Font.Weight, above: CGFloat) {
         switch level {
-        case 1: return .app(size: 18, weight: .semibold)
-        case 2: return .app(size: 16, weight: .semibold)
-        case 3: return .app(size: 15, weight: .semibold)
-        default: return .app(size: 14, weight: .semibold)
+        case 1: return (17, .semibold, 14)
+        case 2: return (15.5, .semibold, 12)
+        case 3: return (14.5, .semibold, 9)
+        default: return (14, .medium, 6)
         }
     }
 }
@@ -112,17 +120,19 @@ private struct MarkdownBlockView: View {
 private struct InlineText: View {
     let text: String
     let font: Font
+    let strong: Font.Weight
 
     @Environment(\.fileReferences) private var files
     @State private var hoveredReference: Int?
 
-    init(_ text: String, font: Font) {
+    init(_ text: String, font: Font, strong: Font.Weight = .medium) {
         self.text = text
         self.font = font
+        self.strong = strong
     }
 
     var body: some View {
-        let rendered = MarkdownInline.rendered(text, font: font, files: files)
+        let rendered = MarkdownInline.rendered(text, font: font, strong: strong, files: files)
         rendered.text
             .font(font)
             .lineSpacing(ChatMetrics.lineSpacing)
@@ -139,7 +149,7 @@ private struct MarkdownListView: View {
     let start: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(items.indices, id: \.self) { index in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(ordered ? "\(start + index)." : "•")
@@ -202,7 +212,7 @@ private struct MarkdownTableView: View {
         Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(headers.indices, id: \.self) { column in
-                    cell(headers[column], font: .app(size: 13, weight: .semibold))
+                    cell(headers[column], font: .app(size: 13, weight: .medium))
                         .background(Theme.surfaceRaised)
                 }
             }

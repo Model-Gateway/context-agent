@@ -156,6 +156,7 @@ private final class Session {
             ("06d-changes-look", { await self.changesLook() }),
             ("06e-changes-row-clicks", { await self.changesRowClicks() }),
             ("04b-chat-states", { await self.chatStates() }),
+            ("04c-chat-floating-composer", { await self.floatingComposer() }),
             ("06f-menus", { await self.menus() }),
             ("06g-change-marks", { await self.changeMarks("services/api/app.py") }),
             ("07-project", { await self.selectTab(.project, screenshot: "07-project.png") }),
@@ -1223,6 +1224,111 @@ private final class Session {
         chat.status = previous.status
         guard jumps.isEmpty else { return fail("the chat shrank during a run: \(jumps.joined(separator: "; "))") }
         return note("\(ChatPreviewData.Sample.allCases.count) samples, light and dark, wide and narrow; a live run only grows")
+    }
+
+    /// The composer floats over the transcript: at the end the content
+    /// rests above it (also after the draft grows), scrolled up the text
+    /// goes on behind it, "Jump to latest" comes back, and the wheel over
+    /// the transcript stops following while over the draft it does not.
+    private func floatingComposer() async -> Bool {
+        guard let chat = appState.selectedChat, let window = mainWindow() else { return fail("no chat") }
+        appState.sidebarItem = .chat
+        let previous = (transcript: chat.transcript, status: chat.status, draft: chat.draft, look: NSApp.appearance)
+        defer {
+            chat.transcript = previous.transcript
+            chat.status = previous.status
+            chat.draft = previous.draft
+            NSApp.appearance = previous.look
+            appState.preferences.applyAppearance()
+        }
+        func fromEnd() -> CGFloat {
+            guard let scroll = transcriptScrollView(), let document = scroll.documentView else { return -1 }
+            return (document.frame.height - scroll.contentView.bounds.maxY).rounded()
+        }
+        func scroll(by distance: CGFloat) async {
+            guard let scroll = transcriptScrollView() else { return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY - distance))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle(seconds: 0.4)
+        }
+        // Straight to the view AppKit would give the event to.
+        func wheel(_ delta: Int32, at point: NSPoint) async {
+            guard let content = window.contentView, let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point) else { return }
+            for (phase, delta) in [(Int64(1), Int32(0))] + Array(repeating: (Int64(2), delta), count: 8) + [(Int64(4), Int32(0))] {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else { return }
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                cg.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(delta))
+                guard let event = NSEvent(cgEvent: cg) else { return }
+                hit.scrollWheel(with: event)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            await settle(seconds: 0.4)
+        }
+        var notes: [String] = []
+        for (look, suffix) in [(NSAppearance.Name.aqua, ""), (.darkAqua, "-dark")] {
+            NSApp.appearance = NSAppearance(named: look)
+            chat.draft = ""
+            ChatPreviewData.fill(chat, with: .formatted)
+            await settle(seconds: 0.8)
+            guard abs(fromEnd()) <= 1 else { return fail("opened \(fromEnd()) pt from the end") }
+            guard capture("04c-end\(suffix).png") else { return false }
+            let before = transcriptScrollView()?.documentView?.frame.height ?? 0
+            chat.draft = (1...6).map { "Line \($0) of a longer message" }.joined(separator: "\n")
+            await settle(seconds: 0.6)
+            let grown = (transcriptScrollView()?.documentView?.frame.height ?? 0) - before
+            guard grown > 20, abs(fromEnd()) <= 1 else { return fail("a taller draft: content grew \(grown) pt, \(fromEnd()) pt from the end") }
+            guard capture("04c-tall-draft\(suffix).png") else { return false }
+            chat.draft = ""
+            await settle(seconds: 0.6)
+            await scroll(by: 330)
+            guard fromEnd() > 200 else { return fail("scrolling up was undone: \(fromEnd()) pt from the end") }
+            guard capture("04c-behind\(suffix).png") else { return false }
+            guard clickAccessibilityButton(labelContaining: "Jump to latest") else { return fail("no Jump to latest") }
+            await settle(seconds: 0.8)
+            guard abs(fromEnd()) <= 1 else { return fail("Jump to latest stopped \(fromEnd()) pt from the end") }
+        }
+        // A question and a queued message above the card: no text between them.
+        NSApp.appearance = NSAppearance(named: .aqua)
+        ChatPreviewData.fill(chat, with: .agents)
+        let question = chat.pendingQuestion
+        ChatPreviewData.fill(chat, with: .formatted)
+        chat.pendingQuestion = question
+        chat.queued = [OutgoingPrompt(text: "Then update the README")]
+        await settle(seconds: 0.8)
+        let stacked = fromEnd()
+        if let pane = transcriptScrollView() {
+            let frame = pane.convert(pane.bounds, to: nil)
+            await wheel(37, at: NSPoint(x: frame.midX, y: frame.maxY - 80))
+        }
+        let away = fromEnd()
+        let drawn = capture("04c-stacked.png")
+        chat.pendingQuestion = nil
+        chat.queued = []
+        await settle(seconds: 0.5)
+        guard drawn, abs(stacked) <= 1, away > 100 else { return fail("with a question: \(stacked) pt from the end, \(away) after scrolling up") }
+        _ = clickAccessibilityButton(labelContaining: "Jump to latest")
+        await settle(seconds: 0.8)
+        guard let content = window.contentView, let pane = transcriptScrollView() else { return fail("no transcript") }
+        let frame = pane.convert(pane.bounds, to: nil)
+        // Over the text: up leaves the end and stays there.
+        await wheel(20, at: NSPoint(x: frame.midX, y: frame.midY))
+        let left = fromEnd()
+        notes.append("wheel over the text \(Int(left)) pt")
+        guard left > 20 else { return fail("the wheel over the text moved it \(left) pt") }
+        _ = clickAccessibilityButton(labelContaining: "Jump to latest")
+        await settle(seconds: 0.8)
+        // Over the draft, the card's empty row and the strip.
+        for (name, y) in [("draft", CGFloat(125)), ("controls", 72), ("strip", 32)] {
+            let point = NSPoint(x: frame.midX, y: frame.minY + y)
+            let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+            await wheel(20, at: point)
+            notes.append("\(name) (\(hit.map { String(describing: type(of: $0)).prefix(24) } ?? "nothing")) \(Int(fromEnd())) pt")
+            _ = clickAccessibilityButton(labelContaining: "Jump to latest")
+            await settle(seconds: 0.6)
+            guard abs(fromEnd()) <= 1 else { return fail("after the wheel over the \(name): \(fromEnd()) pt from the end") }
+        }
+        return note(notes.joined(separator: "; "))
     }
 
     /// The steps of a run, one by one: a live line that turns into its
