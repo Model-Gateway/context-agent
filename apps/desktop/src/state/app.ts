@@ -86,6 +86,7 @@ import {
   setProjectCollapsed,
 } from '../models/preferences'
 import { lastPathComponent, RecentProjects, standardizePath, type RecentProject } from '../models/recentProject'
+import { surfaceChat } from '../models/sidebarOrder'
 import { chatStatusIsRunning, type LogLine } from '../models/reducer'
 import { decodeRemoteProject, hostDisplayName, hostIsValid, hostTarget, isRemoteProjectKey, normalizeHost, projectKey, sameHost, SSHHosts, type SSHHost } from '../models/sshHost'
 import { TranscriptFormat, makeNoticeItem, makeUserTurn, outgoingPrompt, userTurnIsRewindable, type OutgoingPrompt, type UserTurn } from '../models/transcript'
@@ -251,6 +252,10 @@ export interface AppFields {
   /** The terminal under the open file. */
   editorTerminalVisible: boolean
   sidebarVisible: boolean
+  /** The sidebar's "Show more" under Projects is open (`splitFold`). */
+  showsAllProjects: boolean
+  /** The projects (ids) whose "Show more" under Chats is open. */
+  showsAllChats: ReadonlySet<string>
   inspectorVisible: boolean
   inspectorWidth: number
   inspectorTab: InspectorTab
@@ -354,6 +359,8 @@ export interface AppActions {
   moveDraft: (from: ProjectState, to: ProjectState) => void
   setRewindRequest: (request: RewindRequest | null) => void
   setCollapsed: (collapsed: boolean, project: ProjectState) => void
+  toggleAllProjects: () => void
+  toggleAllChats: (projectId: string) => void
 
   // Workspaces
   runInTerminal: (command: string) => void
@@ -1677,6 +1684,7 @@ async function run(prompt: OutgoingPrompt, chat: ChatState, project: ProjectStat
   })
   project.addRunning(chat.sessionId)
   project.touchSession(chat.sessionId, prompt.text)
+  surfaceChat(chat.sessionId, project.key)
   refreshAttention()
 
   const options: TaskRunOptions = {
@@ -3111,6 +3119,12 @@ const actions: AppActions = {
   moveDraft,
   setRewindRequest: (request) => patch({ rewindRequest: request }),
   setCollapsed,
+  toggleAllProjects: () => patch({ showsAllProjects: !get().showsAllProjects }),
+  toggleAllChats: (projectId) => {
+    const open = new Set(get().showsAllChats)
+    if (!open.delete(projectId)) open.add(projectId)
+    patch({ showsAllChats: open })
+  },
   runInTerminal,
   showAgent,
   browser,
@@ -3210,6 +3224,8 @@ function initialFields(): AppFields {
     editorChatVisible: true,
     editorTerminalVisible: false,
     sidebarVisible: getPref('sidebarVisible'),
+    showsAllProjects: false,
+    showsAllChats: new Set(),
     inspectorVisible: getPref('inspectorVisible'),
     inspectorWidth: getPref('inspectorWidth'),
     inspectorTab: 'run',

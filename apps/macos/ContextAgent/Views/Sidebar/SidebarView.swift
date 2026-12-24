@@ -59,55 +59,22 @@ struct SidebarView: View {
 
     // MARK: - Projects
 
-    private var openRoots: Set<String> {
-        Set(appState.projects.map(\.key))
-    }
-
-    /// Pinned local recents that are not open (remote ones list under their host).
-    private var pinnedNotOpen: [RecentProject] {
-        let open = openRoots.union(appState.openingProjectPaths)
-        return appState.recents.pinned.filter { !$0.isRemote && !open.contains($0.id) }
-    }
-
-    /// An open project, or a folder still opening shown as a loading row.
-    private enum ProjectEntry: Identifiable {
-        case open(ProjectState)
-        case opening(String)
-
-        var id: String {
-            switch self {
-            case .open(let project): return project.id
-            case .opening(let path): return "opening:" + path
-            }
-        }
-
-        @MainActor var root: String {
-            switch self {
-            case .open(let project): return project.root
-            case .opening(let path): return path
-            }
-        }
-    }
-
-    /// Open local projects with the folders still opening slotted in at their
-    /// remembered launch position (new opens go last), so rows fill in place.
-    private var projectEntries: [ProjectEntry] {
-        var entries = appState.topLevelProjects.map(ProjectEntry.open)
-        for path in appState.pendingProjectPaths where !RemoteProjectRef.isRemote(path) {
-            let rank = appState.restoreRank(of: path)
-            let index = entries.firstIndex { appState.restoreRank(of: $0.root) > rank } ?? entries.endIndex
-            entries.insert(.opening(path), at: index)
-        }
-        return entries
+    /// The open project of an entry with its worktrees.
+    private func checkouts(_ entry: SidebarProjectEntry) -> [ProjectState] {
+        guard case .open(let project) = entry else { return [] }
+        return [project] + appState.worktrees(of: project)
     }
 
     @State private var projectsHeaderHovering = false
 
     @ViewBuilder
     private var projectsSection: some View {
-        let pinned = pinnedNotOpen
-        let entries = projectEntries
-        if !entries.isEmpty || !pinned.isEmpty {
+        let entries = appState.sidebarProjects(on: nil)
+        // The selected project, or the one holding the selected worktree, never folds away.
+        let fold = SidebarFold.split(entries, limit: SidebarFold.projectLimit) { entry in
+            checkouts(entry).contains { $0.id == appState.selectedProjectId }
+        }
+        if !entries.isEmpty {
             SidebarSectionHeader("Projects") {
                 // Fades in while any part of the row is hovered, like the Chats header's.
                 IconButton(Icons.newChat, label: "Open a project…", size: 11) {
@@ -120,19 +87,20 @@ struct SidebarView: View {
             .onHover { inside in
                 withAnimation(.easeOut(duration: 0.12)) { projectsHeaderHovering = inside }
             }
-            ForEach(entries) { entry in
-                switch entry {
-                case .open(let project):
-                    ProjectRow(project: project)
-                    ForEach(appState.visibleWorktrees(of: project)) { worktree in
-                        WorktreeRow(project: worktree)
-                    }
-                case .opening(let path):
-                    OpeningProjectRow(path: path)
+            let folded = !appState.showsAllProjects && !fold.hidden.isEmpty
+            SidebarProjectRows(entries: folded ? fold.shown : entries, hostId: nil, lastTarget: folded ? SidebarFold.projectLimit - 1 : nil)
+            if !fold.hidden.isEmpty {
+                let hidden = fold.hidden.flatMap(checkouts)
+                ShowMoreRow(
+                    hiddenCount: fold.hidden.count,
+                    isExpanded: appState.showsAllProjects,
+                    noun: "projects",
+                    indented: true,
+                    showsSpinner: hidden.contains(where: \.isRunning),
+                    unseenCount: hidden.reduce(0) { $0 + $1.unseenCount }
+                ) {
+                    appState.showsAllProjects.toggle()
                 }
-            }
-            ForEach(pinned) { recent in
-                PinnedRecentRow(recent: recent)
             }
         }
     }
@@ -180,8 +148,23 @@ struct SidebarView: View {
                         .frame(height: 32)
                 }
             } else {
-                ForEach(project.sessions) { session in
+                let chats = appState.sidebarChats(of: project)
+                // The chat on show and the ones with a spinner or a dot never fold away.
+                let fold = SidebarFold.split(chats, limit: SidebarFold.chatLimit) { session in
+                    let chat = project.existingChat(for: session.id)
+                    return session.id == appState.selectedSessionId || project.isRunning(session: session.id) || chat?.needsHelp == true || chat?.unseen != nil
+                }
+                let folded = !project.showsAllChats && !fold.hidden.isEmpty
+                ReorderableRows(rows: folded ? fold.shown : chats, lastTarget: folded ? SidebarFold.chatLimit - 1 : nil, height: { _ in SidebarFold.rowHeight }) { id, index in
+                    appState.moveSidebarChat(id, to: index, in: project)
+                } content: { session in
                     SessionRow(session: session, project: project)
+                }
+                .id(project.id)
+                if !fold.hidden.isEmpty {
+                    ShowMoreRow(hiddenCount: fold.hidden.count, isExpanded: project.showsAllChats, noun: "chats") {
+                        project.showsAllChats.toggle()
+                    }
                 }
                 if let error = project.sessionsError {
                     sessionsError(error, project: project)

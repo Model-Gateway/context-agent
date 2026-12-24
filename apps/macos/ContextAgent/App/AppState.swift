@@ -175,6 +175,8 @@ final class AppState {
     /// The terminal under the editor.
     var editorTerminalVisible = false
     var sidebarVisible: Bool { didSet { preferences.sidebarVisible = sidebarVisible } }
+    /// The sidebar's "Show more" under Projects is open (`SidebarFold`).
+    var showsAllProjects = false
     var inspectorVisible: Bool { didSet { preferences.inspectorVisible = inspectorVisible } }
     var inspectorWidth: CGFloat { didSet { preferences.inspectorWidth = Double(inspectorWidth) } }
     var inspectorTab: InspectorTab = .run
@@ -1380,6 +1382,7 @@ final class AppState {
         chat.status = .running(RunProgress(state: .preparing, step: 0, startedAt: Date()))
         project.runningSessionIds.insert(chat.sessionId)
         project.touchSession(chat.sessionId, firstPrompt: prompt.text)
+        preferences.surfaceChat(chat.sessionId, project: project.key)
 
         let options = TaskRunOptions(proactiveRetrieval: preferences.contextEngineEnabled ? nil : false, debugPrompt: preferences.developerMode ? true : nil)
         do {

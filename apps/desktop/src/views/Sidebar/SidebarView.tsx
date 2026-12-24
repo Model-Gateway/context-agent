@@ -5,8 +5,9 @@ import { IconButton } from '../../components/IconButton'
 import { MenuButton, type MenuItem } from '../../components/Menu'
 import { Tooltip } from '../../components/Tooltip'
 import { usePref } from '../../models/preferences'
-import { lastPathComponent, pinnedRecentProjects, RecentProjects } from '../../models/recentProject'
+import { lastPathComponent, pinnedRecentProjects, recentProjectId, RecentProjects, type RecentProject } from '../../models/recentProject'
 import type { Unseen } from '../../models/reducer'
+import { arrange, CHAT_LIMIT, moveSidebarChat, moveSidebarProject, projectOrderKey } from '../../models/sidebarOrder'
 import { isProjectTab, restoreRank, useApp, type AppStore } from '../../state/app'
 import type { ChatState } from '../../state/chat'
 import type { ProjectState } from '../../state/project'
@@ -15,7 +16,8 @@ import { useGateway, type GatewayStore } from '../../state/gateway'
 import { Icon } from '../../theme/icons'
 import { SETTINGS_TABS, settingsTabTitle } from '../Settings/SettingsView'
 import { RemoteHostsSection } from './HostRows'
-import { NavRow, OpeningProjectRow, PinnedRecentRow, ProjectRow, SessionRow, SessionRowsSkeleton, SidebarSectionHeader, WorktreeRow, type SessionIndicator } from './SidebarRows'
+import { NavRow, OpeningProjectRow, PinnedRecentRow, PROJECT_LIMIT, ProjectRow, SessionRow, SessionRowsSkeleton, ShowMoreRow, SidebarSectionHeader, splitFold, WorktreeRow, type SessionIndicator } from './SidebarRows'
+import { ReorderableRows, ROW_HEIGHT, ROW_SPACING, type ReorderableRow } from './SidebarReorder'
 import styles from './SidebarView.module.css'
 
 /**
@@ -125,8 +127,10 @@ function projectsSignature(state: AppStore): string {
 function ProjectsSection() {
   const signature = useApp(projectsSignature)
   const recents = usePref('recents')
+  const order = usePref('projectOrder')
   const [headerHovering, setHeaderHovering] = useState(false)
   const ready = useApp((state) => state.connection.kind === 'ready')
+  const showsAll = useApp((state) => state.showsAllProjects)
 
   // `signature` stands for everything read from the store below.
   const content = useMemo(() => {
@@ -138,7 +142,36 @@ function ProjectsSection() {
   }, [signature, recents])
 
   const { entries, pinned, state } = content
-  if (entries.length === 0 && pinned.length === 0) return null
+  const natural: SidebarEntry[] = [...entries, ...pinned.map((recent) => ({ kind: 'pinned' as const, recent }))]
+  const rows = arrange(natural, order[projectOrderKey(null)] ?? [], entryKey)
+  if (rows.length === 0) return null
+  // The selected project, or the one holding the selected worktree, never folds away.
+  const fold = splitFold(rows, PROJECT_LIMIT, (row) => checkouts(state, row).some((project) => project.id === state.selectedProjectId))
+  const hidden = fold.hidden.flatMap((row) => checkouts(state, row))
+  const folded = !showsAll && fold.hidden.length > 0
+  const draw = (entry: SidebarEntry): ReorderableRow => {
+    const id = entryKey(entry)
+    switch (entry.kind) {
+      case 'pinned':
+        return { id, height: ROW_HEIGHT, content: <PinnedRecentRow recent={entry.recent} ready={ready} /> }
+      case 'opening':
+        return {
+          id,
+          height: ROW_HEIGHT,
+          content: (
+            <div data-no-reorder="">
+              <OpeningProjectRow path={entry.path} name={RecentProjects.item(entry.path)?.name ?? lastPathComponent(entry.path)} />
+            </div>
+          ),
+        }
+      case 'open':
+        return {
+          id,
+          height: ROW_HEIGHT + visibleWorktrees(state, entry.project).length * (ROW_HEIGHT + ROW_SPACING),
+          content: <ProjectWithWorktrees project={entry.project} state={state} recentsPinned={isPinned(recents, entry.project.root)} />,
+        }
+    }
+  }
   return (
     <>
       <SidebarSectionHeader
@@ -150,18 +183,44 @@ function ProjectsSection() {
           </span>
         }
       />
-      {entries.map((entry) =>
-        entry.kind === 'opening' ? (
-          <OpeningProjectRow key={`opening:${entry.path}`} path={entry.path} name={RecentProjects.item(entry.path)?.name ?? lastPathComponent(entry.path)} />
-        ) : (
-          <ProjectWithWorktrees key={entry.project.id} project={entry.project} state={state} recentsPinned={isPinned(recents, entry.project.root)} />
-        ),
-      )}
-      {pinned.map((recent) => (
-        <PinnedRecentRow key={recent.path} recent={recent} ready={ready} />
-      ))}
+      <ReorderableRows
+        rows={(folded ? fold.shown : rows).map(draw)}
+        lastTarget={folded ? PROJECT_LIMIT - 1 : null}
+        onMove={(id, index) => moveSidebarProject(rows.map(entryKey), id, index, null)}
+      />
+      {fold.hidden.length > 0 ? (
+        <ShowMoreRow
+          hiddenCount={fold.hidden.length}
+          isExpanded={showsAll}
+          noun="projects"
+          indented
+          showsSpinner={hidden.some((project) => project.isRunning)}
+          unseenCount={hidden.reduce((sum, project) => sum + project.unseenCount, 0)}
+          onToggle={() => useApp.getState().toggleAllProjects()}
+        />
+      ) : null}
     </>
   )
+}
+
+/** A row of the section: a project entry, or a pinned recent that is not open. */
+type SidebarEntry = ProjectEntry | { kind: 'pinned'; recent: RecentProject }
+
+/** `SidebarProjectEntry.key`: what the order is remembered by. */
+function entryKey(entry: SidebarEntry): string {
+  switch (entry.kind) {
+    case 'open':
+      return entry.project.key
+    case 'opening':
+      return entry.path
+    case 'pinned':
+      return recentProjectId(entry.recent)
+  }
+}
+
+/** The open project of a row with its worktrees. */
+function checkouts(state: AppStore, entry: SidebarEntry): ProjectState[] {
+  return entry.kind === 'open' ? [entry.project, ...worktreesOf(state, entry.project)] : []
 }
 
 function isPinned(recents: ReturnType<typeof RecentProjects.items>, root: string): boolean {
@@ -190,19 +249,20 @@ function ProjectWithWorktrees({ project, state, recentsPinned }: { project: Proj
       {visibleWorktrees(state, project).map((worktree) => {
         const parent = parentProject(state, worktree)
         return (
-          <WorktreeRow
-            key={worktree.id}
-            project={worktree}
-            label={worktree.worktreeLabel}
-            branch={worktree.branch}
-            root={worktree.root}
-            isSelected={state.selectedProjectId === worktree.id}
-            isRunning={worktree.isRunning}
-            dirtyCount={worktree.dirtyCount}
-            unseenCount={worktree.unseenCount}
-            parentBranch={parent?.branch ?? parent?.name ?? 'parent'}
-            canMerge={!worktree.isRunning && !(parent?.isRunning ?? false)}
-          />
+          <div key={worktree.id} data-no-reorder="">
+            <WorktreeRow
+              project={worktree}
+              label={worktree.worktreeLabel}
+              branch={worktree.branch}
+              root={worktree.root}
+              isSelected={state.selectedProjectId === worktree.id}
+              isRunning={worktree.isRunning}
+              dirtyCount={worktree.dirtyCount}
+              unseenCount={worktree.unseenCount}
+              parentBranch={parent?.branch ?? parent?.name ?? 'parent'}
+              canMerge={!worktree.isRunning && !(parent?.isRunning ?? false)}
+            />
+          </div>
         )
       })}
     </>
@@ -268,7 +328,7 @@ function shownSessionId(state: AppStore): string | null {
 function chatsSignature(state: AppStore): string {
   const project = selectedProject(state)
   if (!project) return `none:${pendingProjectPaths(state).length > 0}`
-  const parts = [project.id, shownSessionId(state) ?? '', `${project.sessionsLoading}`, project.sessionsError ?? '']
+  const parts = [project.id, state.selectedSessionId ?? '', shownSessionId(state) ?? '', `${project.sessionsLoading}`, project.sessionsError ?? '']
   for (const session of project.sessions) {
     const running = project.isRunningSession(session.id)
     parts.push(`${session.id}:${session.title}:${session.updated_at}:${running}:${indicatorKey(sessionIndicator(project.existingChat(session.id), running))}`)
@@ -278,16 +338,18 @@ function chatsSignature(state: AppStore): string {
 
 function ChatsSection() {
   const signature = useApp(chatsSignature)
+  const order = usePref('chatOrder')
   const [headerHovering, setHeaderHovering] = useState(false)
 
   // `signature` stands for everything read from the store below.
   const content = useMemo(() => {
     const state = useApp.getState()
     const project = selectedProject(state)
-    return { project, selectedSessionId: shownSessionId(state), pending: pendingProjectPaths(state).length > 0 }
+    return { project, selectedSessionId: shownSessionId(state), openSessionId: state.selectedSessionId, pending: pendingProjectPaths(state).length > 0 }
   }, [signature])
 
-  const { project, selectedSessionId, pending } = content
+  const showsAll = useApp((state) => content.project !== null && state.showsAllChats.has(content.project.id))
+  const { project, selectedSessionId, openSessionId, pending } = content
   if (!project) {
     if (!pending) return null
     // The project about to be selected is still opening.
@@ -299,7 +361,10 @@ function ChatsSection() {
     )
   }
 
-  const sessions = project.sessions
+  const sessions = arrange(project.sessions, order[project.key] ?? [], (session) => session.id, true)
+  // The chat on show and the ones with a spinner or a dot never fold away.
+  const fold = splitFold(sessions, CHAT_LIMIT, (session) => session.id === openSessionId || sessionIndicator(project.existingChat(session.id), project.isRunningSession(session.id)) !== null)
+  const folded = !showsAll && fold.hidden.length > 0
   return (
     <>
       <SidebarSectionHeader
@@ -331,18 +396,30 @@ function ChatsSection() {
         )
       ) : (
         <>
-          {sessions.map((session) => {
-            const running = project.isRunningSession(session.id)
-            return (
-              <SessionRow
-                key={session.id}
-                session={session}
-                isSelected={selectedSessionId === session.id}
-                isRunning={running}
-                indicator={sessionIndicator(project.existingChat(session.id), running)}
-              />
-            )
-          })}
+          <ReorderableRows
+            key={project.id}
+            rows={(folded ? fold.shown : sessions).map((session) => {
+              const running = project.isRunningSession(session.id)
+              return {
+                id: session.id,
+                height: ROW_HEIGHT,
+                content: (
+                  <SessionRow
+                    session={session}
+                    projectKey={project.key}
+                    isSelected={selectedSessionId === session.id}
+                    isRunning={running}
+                    indicator={sessionIndicator(project.existingChat(session.id), running)}
+                  />
+                ),
+              }
+            })}
+            lastTarget={folded ? CHAT_LIMIT - 1 : null}
+            onMove={(id, index) => moveSidebarChat(sessions.map((session) => session.id), id, index, project.key)}
+          />
+          {fold.hidden.length > 0 ? (
+            <ShowMoreRow hiddenCount={fold.hidden.length} isExpanded={showsAll} noun="chats" onToggle={() => useApp.getState().toggleAllChats(project.id)} />
+          ) : null}
           {project.sessionsError !== null ? <SessionsError error={project.sessionsError} project={project} /> : null}
         </>
       )}

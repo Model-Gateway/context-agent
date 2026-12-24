@@ -56,6 +56,8 @@ final class Preferences: @MainActor BackendLocatorPreferences {
         static let useMockBackend = "useMockBackend"
         static let openProjectPaths = "openProjectPaths"
         static let collapsedProjects = "collapsedProjects"
+        static let projectOrder = "projectOrder"
+        static let chatOrder = "chatOrder"
         static let autoInitGit = "autoInitGit"
         static let defaultEditorPath = "defaultEditorPath"
         static let editorAutoSave = "editorAutoSave"
@@ -178,6 +180,18 @@ final class Preferences: @MainActor BackendLocatorPreferences {
         didSet { defaults.set(Array(collapsedProjects).sorted(), forKey: Key.collapsedProjects) }
     }
 
+    /// Host id ("local" for this Mac) → the `ProjectState.key`s of its
+    /// sidebar rows, as they were dragged.
+    var projectOrder: [String: [String]] {
+        didSet { defaults.set(projectOrder, forKey: Key.projectOrder) }
+    }
+
+    /// `ProjectState.key` → its chats' ids, as they were dragged in the
+    /// sidebar. Without an entry the chats are listed newest first.
+    var chatOrder: [String: [String]] {
+        didSet { defaults.set(chatOrder, forKey: Key.chatOrder) }
+    }
+
     /// Settings → General "Initialize a Git repository in projects that have
     /// none": `project/open` runs `git init` for a folder outside any
     /// repository, so the undo snapshots taken before every run exist. On
@@ -261,6 +275,8 @@ final class Preferences: @MainActor BackendLocatorPreferences {
         useMockBackend = defaults.bool(forKey: Key.useMockBackend)
         openProjectPaths = defaults.stringArray(forKey: Key.openProjectPaths) ?? []
         collapsedProjects = Set(defaults.stringArray(forKey: Key.collapsedProjects) ?? [])
+        projectOrder = defaults.dictionary(forKey: Key.projectOrder) as? [String: [String]] ?? [:]
+        chatOrder = defaults.dictionary(forKey: Key.chatOrder) as? [String: [String]] ?? [:]
         autoInitGit = defaults.object(forKey: Key.autoInitGit) as? Bool ?? true
         defaultEditorPath = defaults.string(forKey: Key.defaultEditorPath)
         editorAutoSave = defaults.object(forKey: Key.editorAutoSave) as? Bool ?? false
@@ -326,6 +342,13 @@ final class Preferences: @MainActor BackendLocatorPreferences {
 
     func forgetOpenProject(path: String) {
         openProjectPaths.removeAll { $0 == path }
+    }
+
+    /// A chat was used: one ordered below the sidebar's fold loses its place,
+    /// so it is back on top instead of out of sight.
+    func surfaceChat(_ sessionId: String, project key: String) {
+        guard let index = chatOrder[key]?.firstIndex(of: sessionId), index >= SidebarFold.chatLimit else { return }
+        chatOrder[key]?.remove(at: index)
     }
 
     private func write(_ value: String?, _ key: String) {

@@ -107,6 +107,7 @@ apps/desktop/
     views/MainWindow.tsx                   # V1  TopBar + Sidebar | Detail | Inspector, toasts, window controls
     views/TopBar.tsx                       # V1
     views/Sidebar/SidebarView.tsx  SidebarRows.tsx  HostRows.tsx   # V1 (HostRows: the "Remote" section, one host row with its projects beneath it)
+    views/Sidebar/SidebarReorder.tsx       # ReorderableRows: dragging projects and chats (order in models/sidebarOrder.ts)
     views/Remote/RemoteFolderPicker.tsx    # the remote folder picker sheet over `fs/list {dirs_only}`
     views/Welcome/WelcomeView.tsx          # V1  hero, Open a project…, recents, Connect-a-model card, backend failure panel, drop target
     views/Palette/CommandPalette.tsx       # V1

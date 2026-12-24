@@ -86,6 +86,12 @@ export interface PreferenceValues {
   openProjectPaths: string[]
   /** Repository roots whose worktree rows are folded away in the sidebar (Swift `Set<String>`, kept sorted). */
   collapsedProjects: string[]
+  /// Host id ("local" for this computer) → the `ProjectState.key`s of its
+  /// sidebar rows, as they were dragged; see models/sidebarOrder.ts.
+  projectOrder: Record<string, string[]>
+  /// `ProjectState.key` → its chats' ids, as they were dragged in the
+  /// sidebar. Without an entry the chats are listed newest first.
+  chatOrder: Record<string, string[]>
   /// Settings → General "Initialize a Git repository in projects that have
   /// none": `project/open` runs `git init` for a folder outside any
   /// repository, so the undo snapshots taken before every run exist. On
@@ -159,6 +165,8 @@ export const PREFERENCE_DEFAULTS: Readonly<PreferenceValues> = Object.freeze({
   useMockBackend: false,
   openProjectPaths: [],
   collapsedProjects: [],
+  projectOrder: {},
+  chatOrder: {},
   autoInitGit: true,
   defaultEditorPath: null,
   editorAutoSave: false,
@@ -276,6 +284,8 @@ const DECODERS: { [K in PrefKey]: Decoder<PreferenceValues[K]> } = {
   useMockBackend: bool,
   openProjectPaths: stringArray,
   collapsedProjects: stringSet,
+  projectOrder: stringListMap,
+  chatOrder: stringListMap,
   autoInitGit: bool,
   defaultEditorPath: optionalString,
   editorAutoSave: bool,

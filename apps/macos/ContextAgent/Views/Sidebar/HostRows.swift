@@ -24,33 +24,12 @@ struct RemoteHostsSection: View {
             }
             ForEach(hosts) { host in
                 HostRow(host: host)
-                ForEach(appState.topLevelProjects(on: host.id)) { project in
-                    ProjectRow(project: project)
-                        .padding(.leading, 14)
-                    ForEach(appState.visibleWorktrees(of: project)) { worktree in
-                        WorktreeRow(project: worktree)
-                            .padding(.leading, 14)
-                    }
-                }
-                ForEach(openingRows(on: host), id: \.self) { key in
-                    OpeningProjectRow(path: key)
-                        .padding(.leading, 14)
-                }
-                ForEach(pinnedNotOpen(on: host)) { recent in
-                    PinnedRecentRow(recent: recent)
-                        .padding(.leading, 14)
+                let entries = appState.sidebarProjects(on: host.id)
+                if !entries.isEmpty {
+                    SidebarProjectRows(entries: entries, hostId: host.id)
                 }
             }
         }
-    }
-
-    private func openingRows(on host: SSHHost) -> [String] {
-        appState.pendingProjectPaths.filter { RemoteProjectRef(encoded: $0)?.hostId == host.id }
-    }
-
-    private func pinnedNotOpen(on host: SSHHost) -> [RecentProject] {
-        let open = Set(appState.projects.map(\.key)).union(appState.openingProjectPaths)
-        return appState.recents.pinned.filter { $0.hostId == host.id && !open.contains($0.id) }
     }
 }
 

@@ -101,6 +101,30 @@
   transform: rotate(90deg);
 }
 
+/* ShowMoreRow: HStack(spacing 6), tertiary; under projects the text lines up with their names. */
+.showMore {
+  gap: 6px;
+  color: var(--text-tertiary);
+}
+
+.showMore:hover {
+  color: var(--text-secondary);
+}
+
+.showMoreIndented {
+  padding-left: 36px;
+}
+
+.showMoreChevron {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-reveal) ease-in-out;
+}
+
+.showMoreExpanded .showMoreChevron {
+  transform: rotate(180deg);
+}
+
 /* ZStack(alignment: .trailing) of the status (spinner + badge) and the hover ×. */
 .trailingSlot {
   display: grid;

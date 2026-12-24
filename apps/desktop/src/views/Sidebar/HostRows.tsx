@@ -14,6 +14,7 @@ import { toasts } from '../../components/toasts'
 import { Tooltip } from '../../components/Tooltip'
 import { pinnedRecentProjects, recentProjectId, type RecentProject } from '../../models/recentProject'
 import { usePref } from '../../models/preferences'
+import { arrange, moveSidebarProject, projectOrderKey } from '../../models/sidebarOrder'
 import { decodeRemoteProject, hostDisplayName, hostTarget, useSSHHosts, type SSHHost } from '../../models/sshHost'
 import { lastPathComponent } from '../../models/recentProject'
 import { remoteConnection, SETTINGS_TAB_REMOTE_HOSTS, useApp, type AppStore } from '../../state/app'
@@ -22,6 +23,7 @@ import type { RemoteConnection } from '../../state/remote'
 import { hiddenWorktrees, isCollapsed, parentProject, pendingProjectPathsOn, projectsOn, topLevelProjects, visibleWorktrees, worktreesOf } from '../../state/selectors'
 import { Icon } from '../../theme/icons'
 import { OpeningProjectRow, PinnedRecentRow, ProjectRow, RowIcon, SidebarSectionHeader, WorktreeRow } from './SidebarRows'
+import { ReorderableRows, ROW_HEIGHT, ROW_SPACING, type ReorderableRow } from './SidebarReorder'
 import rows from './SidebarRows.module.css'
 import sidebar from './SidebarView.module.css'
 import styles from './HostRows.module.css'
@@ -88,26 +90,43 @@ export function RemoteHostsSection() {
 function HostGroup({ host, state, recents, pinned }: { host: SSHHost; state: AppStore; recents: readonly RecentProject[]; pinned: RecentProject[] }) {
   const connection = remoteConnection(host.id)
   const ready = connection?.isReady ?? false
+  const order = usePref('projectOrder')
+  const natural: ReorderableRow[] = [
+    ...topLevelProjects(state, host.id).map((project) => ({
+      id: project.key,
+      height: ROW_HEIGHT + visibleWorktrees(state, project).length * (ROW_HEIGHT + ROW_SPACING),
+      content: (
+        <RemoteProjectWithWorktrees project={project} state={state} recentsPinned={recents.some((recent) => recent.hostId === host.id && recent.path === project.root && recent.pinned)} />
+      ),
+    })),
+    ...pendingProjectPathsOn(state, host.id).map((key) => {
+      const path = decodeRemoteProject(key)?.path ?? key
+      const recent = recents.find((candidate) => recentProjectId(candidate) === key)
+      return {
+        id: key,
+        height: ROW_HEIGHT,
+        content: (
+          <div className={styles.nested} data-no-reorder="">
+            <OpeningProjectRow path={path} name={recent?.name ?? lastPathComponent(path)} />
+          </div>
+        ),
+      }
+    }),
+    ...pinned.map((recent) => ({
+      id: recentProjectId(recent),
+      height: ROW_HEIGHT,
+      content: (
+        <div className={styles.nested}>
+          <PinnedRecentRow recent={recent} ready={ready} />
+        </div>
+      ),
+    })),
+  ]
+  const arranged = arrange(natural, order[projectOrderKey(host.id)] ?? [], (row) => row.id)
   return (
     <>
       <HostRow host={host} connection={connection} version={connection?.version ?? 0} openCount={projectsOn(state, host.id).length} />
-      {topLevelProjects(state, host.id).map((project) => (
-        <RemoteProjectWithWorktrees key={project.id} project={project} state={state} recentsPinned={recents.some((recent) => recent.hostId === host.id && recent.path === project.root && recent.pinned)} />
-      ))}
-      {pendingProjectPathsOn(state, host.id).map((key) => {
-        const path = decodeRemoteProject(key)?.path ?? key
-        const recent = recents.find((candidate) => recentProjectId(candidate) === key)
-        return (
-          <div key={`opening:${key}`} className={styles.nested}>
-            <OpeningProjectRow path={path} name={recent?.name ?? lastPathComponent(path)} />
-          </div>
-        )
-      })}
-      {pinned.map((recent) => (
-        <div key={recentProjectId(recent)} className={styles.nested}>
-          <PinnedRecentRow recent={recent} ready={ready} />
-        </div>
-      ))}
+      <ReorderableRows rows={arranged} onMove={(id, index) => moveSidebarProject(arranged.map((row) => row.id), id, index, host.id)} />
     </>
   )
 }
@@ -136,7 +155,7 @@ function RemoteProjectWithWorktrees({ project, state, recentsPinned }: { project
       {visibleWorktrees(state, project).map((worktree) => {
         const parent = parentProject(state, worktree)
         return (
-          <div key={worktree.id} className={styles.nested}>
+          <div key={worktree.id} className={styles.nested} data-no-reorder="">
             <WorktreeRow
               project={worktree}
               label={worktree.worktreeLabel}

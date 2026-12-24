@@ -1,0 +1,25 @@
+/* SidebarReorder.swift: one row of a list that can be reordered (a project with its worktree rows, a chat). */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius-small);
+}
+
+/* While a row is in hand the others move out of its way. */
+.active {
+  transition: transform 150ms ease-in-out;
+}
+
+/* The row in hand: lifted above the others, on the pointer (`.following`) until it is let go. */
+.held {
+  z-index: 1;
+  background: var(--surface-raised);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
+}
+
+.following {
+  transition: none;
+}

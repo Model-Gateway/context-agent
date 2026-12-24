@@ -26,6 +26,8 @@ import { Skeleton } from '../../components/Skeleton'
 import { toasts } from '../../components/toasts'
 import { Tooltip } from '../../components/Tooltip'
 import { abbreviatedPath, RecentProjects, type RecentProject } from '../../models/recentProject'
+import { getPref } from '../../models/preferences'
+import { clearChatOrder } from '../../models/sidebarOrder'
 import { TranscriptFormat } from '../../models/transcript'
 import { useApp } from '../../state/app'
 import type { ProjectState } from '../../state/project'
@@ -103,6 +105,52 @@ export function SidebarSectionHeader({ title, trailing, onHoverChange }: Sidebar
       <span className={styles.spacer} />
       {trailing}
     </div>
+  )
+}
+
+// MARK: - Show more
+
+export const PROJECT_LIMIT = 5
+
+/// `SidebarFold.split`: the first `limit` rows plus the later ones `keep`
+/// wants on show, in their order, and the rows left out. A single leftover is
+/// shown: the "Show more" row would take its place anyway.
+export function splitFold<Row>(rows: readonly Row[], limit: number, keep: (row: Row) => boolean): { shown: readonly Row[]; hidden: readonly Row[] } {
+  if (rows.length <= limit + 1) return { shown: rows, hidden: [] }
+  const hidden = rows.filter((row, index) => index >= limit && !keep(row))
+  if (hidden.length <= 1) return { shown: rows, hidden: [] }
+  return { shown: rows.filter((row, index) => index < limit || keep(row)), hidden }
+}
+
+export interface ShowMoreRowProps {
+  hiddenCount: number
+  isExpanded: boolean
+  /** What the rows are, for screen readers ("projects", "chats"). */
+  noun: string
+  /** Lines the text up with the names of rows that have an icon. */
+  indented?: boolean
+  showsSpinner?: boolean
+  unseenCount?: number
+  onToggle: () => void
+}
+
+/// `ShowMoreRow`: "Show 4 more" / "Show less" under a folded list. Folded,
+/// the spinner and unseen count of the rows it hides roll up into it.
+export function ShowMoreRow({ hiddenCount, isExpanded, noun, indented = false, showsSpinner = false, unseenCount = 0, onToggle }: ShowMoreRowProps) {
+  return (
+    <button
+      type="button"
+      className={rowClass(false, [styles.showMore, indented ? styles.showMoreIndented : '', isExpanded ? styles.showMoreExpanded : ''].filter(Boolean).join(' '))}
+      aria-expanded={isExpanded}
+      aria-label={isExpanded ? `Show fewer ${noun}` : `Show ${hiddenCount} more ${noun}`}
+      onClick={onToggle}
+    >
+      <span className={styles.title}>{isExpanded ? 'Show less' : `Show ${hiddenCount} more`}</span>
+      <Icon name="chevronDown" size={10} className={styles.showMoreChevron} />
+      <span className={styles.spacer} />
+      {!isExpanded && showsSpinner ? <RunningSpinner /> : null}
+      {!isExpanded && unseenCount > 0 ? <Chip variant="badge">{unseenCount}</Chip> : null}
+    </button>
   )
 }
 
@@ -492,6 +540,8 @@ export type SessionIndicator =
 
 export interface SessionRowProps {
   session: SessionSummary
+  /** `ProjectState.key` of its project. */
+  projectKey: string
   isSelected: boolean
   isRunning: boolean
   indicator: SessionIndicator
@@ -502,7 +552,7 @@ export interface SessionRowProps {
 /// needs the user, a blue dot when it finished unseen and a red one after an
 /// error; inline rename (Return commits, Esc cancels, double-click starts
 /// it) and a destructive delete confirmation.
-export const SessionRow = memo(function SessionRow({ session, isSelected, isRunning, indicator }: SessionRowProps) {
+export const SessionRow = memo(function SessionRow({ session, projectKey, isSelected, isRunning, indicator }: SessionRowProps) {
   const [hovering, hover] = useHover()
   /** Over the dot / spinner, whose own help says why: the row's title tooltip stands down. */
   const [overIndicator, setOverIndicator] = useState(false)
@@ -557,6 +607,7 @@ export const SessionRow = memo(function SessionRow({ session, isSelected, isRunn
   const menu = (): MenuItems => [
     { label: 'Rename', icon: 'edit', onSelect: startRename },
     { label: 'Copy title', icon: 'copy', onSelect: () => useApp.getState().copyToPasteboard(session.title) },
+    projectKey in getPref('chatOrder') && { label: 'Sort chats by most recent', icon: 'commits', onSelect: () => clearChatOrder(projectKey) },
     { type: 'separator' },
     { label: 'Delete…', icon: 'trash', destructive: true, disabled: isRunning, help: isRunning ? 'Finish or cancel the running task first' : undefined, onSelect: () => void askDelete() },
   ]

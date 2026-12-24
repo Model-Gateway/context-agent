@@ -173,6 +173,7 @@ private final class Session {
             ("09h-editor-left-edge", { await self.editorLeftEdge() }),
             ("10-profile", { await self.profilePage(screenshot: "10-profile.png", compact: "10b-profile-compact.png") }),
             ("11-sidebar", { await self.rightSidebar() }),
+            ("11b-sidebar-reorder", { await self.sidebarReorder() }),
             ("12-window", { await self.windowFrame() }),
             ("click-search", clickSearchField),
             ("double-click-bar", doubleClickTopBar),
@@ -952,7 +953,7 @@ private final class Session {
     /// The mouse pressed at `from`, moved to `to` in steps, and let go
     /// (window coordinates). SwiftUI ignores drags in a background app, so
     /// callers check `NSApp.isActive` first.
-    private func drag(from: NSPoint, to: NSPoint, in window: NSWindow) async {
+    private func drag(from: NSPoint, to: NSPoint, in window: NSWindow, beforeRelease: (() async -> Void)? = nil) async {
         func send(_ type: NSEvent.EventType, _ point: NSPoint) {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { return }
             // Through the queue, as from the mouse: SwiftUI's drags miss events sent to the window.
@@ -965,7 +966,84 @@ private final class Session {
             send(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
         }
         await settle(seconds: 0.05)
+        await beforeRelease?()
         send(.leftMouseUp, to)
+    }
+
+    /// Rows of the left sidebar dragged to another place with the mouse: a
+    /// chat and a project take the place they are dropped at, neither drag
+    /// counts as a click, and a click still does.
+    private func sidebarReorder() async -> Bool {
+        guard let project = appState.selectedProject, let window = mainWindow(), let content = window.contentView else { return fail("no project") }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await settle(seconds: 0.4)
+        guard NSApp.isActive else { return note("skipped: the app is not in front") }
+        let previous = (sessions: project.sessions, session: appState.selectedSessionId, item: appState.sidebarItem)
+        let pins = (1...3).map { "/tmp/ctx-reorder-\($0)" }
+        defer {
+            project.sessions = previous.sessions
+            appState.selectedSessionId = previous.session
+            appState.sidebarItem = previous.item
+            appState.preferences.chatOrder[project.key] = nil
+            appState.preferences.projectOrder = [:]
+            for pin in pins { appState.recents.remove(path: pin) }
+        }
+        for pin in pins {
+            appState.recents.touch(path: pin, name: (pin as NSString).lastPathComponent)
+            appState.recents.setPinned(true, path: pin)
+        }
+        let format = ISO8601DateFormatter()
+        project.sessions = (1...20).map { index in
+            let stamp = format.string(from: Date().addingTimeInterval(-60 * Double(index)))
+            return SessionSummary(id: "r\(index)", model: "m", mode: "desktop", title: "Chat \(index)", createdAt: stamp, updatedAt: stamp, activeTaskId: nil, taskCount: 1, lastStatus: nil)
+        }
+        appState.sidebarItem = .chat
+        appState.selectedSessionId = nil
+        await settle(seconds: 0.5)
+
+        // The top bar, the three navigation rows and the section header lie above the rows.
+        let entries = appState.sidebarProjects(on: nil)
+        let step: CGFloat = SidebarFold.rowHeight + ReorderDrag.spacing
+        let projectsTop: CGFloat = 52 + 10 + 3 * step - 1 + 43
+        let chatsTop = projectsTop + step * CGFloat(entries.count) + 43
+        func point(_ top: CGFloat, _ row: Int) -> NSPoint {
+            NSPoint(x: 90, y: content.bounds.height - (top + step * CGFloat(row) + 16))
+        }
+
+        let chats = appState.sidebarChats(of: project).map(\.id)
+        await drag(from: point(chatsTop, 0), to: point(chatsTop, 3), in: window) { _ = self.capture("11b-1-chat-in-hand.png") }
+        await settle(seconds: 0.6)
+        var expected = SidebarOrder.moved(chats, key: chats[0], to: 3)
+        guard appState.sidebarChats(of: project).map(\.id) == expected else { return fail("chat dragged down: \(appState.sidebarChats(of: project).prefix(6).map(\.id))") }
+        guard appState.selectedSessionId == nil else { return fail("dragging a chat opened it") }
+
+        await drag(from: point(chatsTop, 4), to: point(chatsTop, 1), in: window)
+        await settle(seconds: 0.6)
+        expected = SidebarOrder.moved(expected, key: expected[4], to: 1)
+        guard appState.sidebarChats(of: project).map(\.id) == expected else { return fail("chat dragged up: \(appState.sidebarChats(of: project).prefix(6).map(\.id))") }
+
+        let last = entries.count - 1
+        await drag(from: point(projectsTop, last), to: point(projectsTop, 0), in: window) { _ = self.capture("11b-2-project-in-hand.png") }
+        await settle(seconds: 0.6)
+        guard appState.sidebarProjects(on: nil).map(\.id) == SidebarOrder.moved(entries.map(\.id), key: entries[last].id, to: 0) else { return fail("project order: \(appState.sidebarProjects(on: nil).map(\.id))") }
+        guard appState.selectedProjectId == project.id, appState.openingProjectPaths.isEmpty else { return fail("dragging a project opened it") }
+
+        // A chat started since is on top; one from below the fold comes back there when used.
+        project.sessions.insert(SessionSummary(id: "new", model: "m", mode: "desktop", title: "New", createdAt: format.string(from: Date()), updatedAt: format.string(from: Date()), activeTaskId: nil, taskCount: 0, lastStatus: nil), at: 0)
+        guard appState.sidebarChats(of: project).map(\.id) == ["new"] + expected else { return fail("a new chat is not on top") }
+        appState.preferences.surfaceChat(expected[15], project: project.key)
+        guard appState.sidebarChats(of: project).prefix(2).contains(where: { $0.id == expected[15] }) else { return fail("a used chat stayed below the fold") }
+        project.sessions.removeFirst()
+        appState.preferences.chatOrder[project.key] = expected
+        await settle(seconds: 0.4)
+
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: point(chatsTop, 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(event, atStart: false) }
+        }
+        await settle(seconds: 0.5)
+        guard appState.selectedSessionId == expected[2] else { return fail("a click opened \(appState.selectedSessionId ?? "nothing"), not \(expected[2])") }
+        return capture("11b-3-reordered.png")
     }
 
     /// The effort slider: its arrow keys, the mouse, Ultra and Auto, light and dark.

@@ -15,6 +15,8 @@ final class ProjectState: Identifiable {
     var sessionsLoading = false
     /// Inline error of the last `sessions/list`.
     var sessionsError: String?
+    /// The sidebar's "Show more" under this project's chats is open (`SidebarFold`).
+    var showsAllChats = false
 
     private var chats: [String: ChatState] = [:]
 

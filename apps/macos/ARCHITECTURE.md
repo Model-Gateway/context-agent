@@ -177,6 +177,8 @@ apps/macos/
       MainWindow.swift                        # V1  HStack: SidebarView | DetailView | InspectorView; toasts overlay; openURL handler
       Sidebar/SidebarView.swift               # V1  nav items, Projects section, Recents, account button
       Sidebar/SidebarRows.swift               # V1  NavRow, ProjectRow, WorktreeRow (nested under its parent; merge / remove confirms), SessionRow (hover, badges, context menus, inline rename, delete confirm)
+      Sidebar/SidebarProjects.swift           #     SidebarProjectEntry, the project rows of one host in their dragged order
+      Sidebar/SidebarReorder.swift            #     SidebarOrder, ReorderDrag, ReorderableRows, reorderSource(): dragging rows
       Sidebar/HostRows.swift                  #     the "Remote" section: HostRow per configured SSH host (status dot / spinner, click → folder picker, Connect / Reconnect / Disconnect / Remove) with its projects, opening rows and pinned remote recents nested under it
       Remote/RemoteFolderPicker.swift         #     the remote folder picker sheet (`AppState.remotePicker`): host picker, path field, parent / home, `fs/list` directory rows with a git glyph, Open
       Remote/RemoteHostsSettingsSection.swift #     Settings → Remote hosts: host rows with state and hint, Add host… (with ~/.ssh/config aliases), the editor sheet with Test connection
@@ -426,7 +428,17 @@ visible and hidden ones roll their spinner and unseen count into the project
 row); spinner when it is running and not selected; a count chip of its unseen chats; close × on hover; context
 menu Pin/Unpin, Reveal in Finder, Close…; the × and Close… confirm first,
 naming the running task that closing cancels); pinned recents that are not open
-appear muted below (click opens). Section "Recents": the selected project's
+appear muted below (click opens). Past 5 rows (`SidebarFold`) the rest fold
+behind "Show N more" / "Show less" (`ShowMoreRow`, which carries the hidden
+rows' spinner and unseen count); the selected project always shows. Chats fold
+the same way past 12, keeping the selected one and any with a spinner or dot.
+Project rows (with their worktrees; pinned and remote ones too, within their
+host) and chats can be dragged to another place in their list
+(`ReorderableRows`, SidebarReorder.swift; Esc puts the row back, the list
+scrolls at its edges). The order is `Preferences.projectOrder` / `chatOrder`:
+once chats were dragged they keep their places, new ones come in on top, one
+used from below the fold returns to the top, and "Sort chats by most recent" in
+a chat's menu forgets the order. Section "Recents": the selected project's
 sessions (title truncated; relative time on hover; spinner while running; a
 7 pt dot: `warning` (orange) while `chat.needsHelp` — a pending approval or
 `ask_user` question, or an unseen blocked finish — shown even while the run

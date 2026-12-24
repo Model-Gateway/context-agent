@@ -47,6 +47,84 @@ struct RowIcon: View {
     }
 }
 
+// MARK: - Show more
+
+/// Long sidebar lists show their first rows and fold the rest behind a
+/// `ShowMoreRow`.
+enum SidebarFold {
+    static let projectLimit = 5
+    static let chatLimit = 12
+    /// `sidebarRow`'s height.
+    static let rowHeight: CGFloat = 32
+
+    /// The first `limit` rows plus the later ones `keep` wants on show, in
+    /// their order, and the rows left out. A single leftover is shown: the
+    /// "Show more" row would take its place anyway.
+    static func split<Row>(_ rows: [Row], limit: Int, keep: (Row) -> Bool) -> (shown: [Row], hidden: [Row]) {
+        guard rows.count > limit + 1 else { return (rows, []) }
+        var shown = Array(rows.prefix(limit))
+        var hidden: [Row] = []
+        for row in rows.dropFirst(limit) {
+            if keep(row) { shown.append(row) } else { hidden.append(row) }
+        }
+        return hidden.count > 1 ? (shown, hidden) : (rows, [])
+    }
+}
+
+/// "Show 4 more" / "Show less" under a folded list. Folded, the spinner and
+/// unseen count of the rows it hides roll up into it.
+struct ShowMoreRow: View {
+    var hiddenCount: Int
+    var isExpanded: Bool
+    /// What the rows are, for VoiceOver ("projects", "chats").
+    var noun: String
+    /// Lines the text up with the names of rows that have an icon.
+    var indented = false
+    var showsSpinner = false
+    var unseenCount = 0
+    var toggle: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18), toggle)
+        } label: {
+            HStack(spacing: 6) {
+                Text(isExpanded ? "Show less" : "Show \(hiddenCount) more")
+                    .font(Theme.Font.sidebar)
+                    .foregroundStyle(hovering ? Theme.textSecondary : Theme.textTertiary)
+                    .lineLimit(1)
+                Image(icon: Icons.chevronDown)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                if !isExpanded {
+                    if showsSpinner {
+                        BrailleSpinner(size: 11)
+                            .help("A task is running")
+                    }
+                    if unseenCount > 0 {
+                        Chip("\(unseenCount)", style: .badge)
+                            .fixedSize()
+                            .help("\(unseenCount) chat\(unseenCount == 1 ? "" : "s") with news")
+                    }
+                }
+            }
+            .padding(.leading, indented ? 26 : 0)
+            .sidebarRow(selected: false, hovering: hovering)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
+        }
+        .accessibilityLabel(isExpanded ? "Show fewer \(noun)" : "Show \(hiddenCount) more \(noun)")
+    }
+}
+
 // MARK: - NavRow
 
 /// New chat · Projects · Apps, and Welcome while no project is open.
@@ -200,6 +278,7 @@ struct ProjectRow: View {
             .sidebarRow(selected: false, hovering: hovering)
         }
         .buttonStyle(.plain)
+        .reorderSource()
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
         }
@@ -442,6 +521,7 @@ struct PinnedRecentRow: View {
             .sidebarRow(selected: false, hovering: hovering)
         }
         .buttonStyle(.plain)
+        .reorderSource()
         .disabled(!(recent.isRemote || appState.connection.isReady))
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
@@ -511,6 +591,7 @@ struct SessionRow: View {
                         startRename()
                     }
                 )
+                .reorderSource()
             }
         }
         .onHover { inside in
@@ -519,6 +600,11 @@ struct SessionRow: View {
         .rightClickMenu {
             MenuEntry("Rename", icon: Icons.edit) { startRename() }
             MenuEntry("Copy title", icon: Icons.copy) { appState.copyToPasteboard(session.title) }
+            if appState.preferences.chatOrder[project.key] != nil {
+                MenuEntry("Sort chats by most recent", icon: Icons.commits) {
+                    appState.preferences.chatOrder[project.key] = nil
+                }
+            }
             MenuEntry.divider
             MenuEntry("Delete…", icon: Icons.trash, isDestructive: true) { confirmDelete = true }
                 .disabled(isRunning)
